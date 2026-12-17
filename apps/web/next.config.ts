@@ -26,6 +26,11 @@ for (const filename of [".env.local", ".env"]) {
   }
 }
 
+const resolvedSupabaseUrl =
+  process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
+const resolvedSupabaseAnon =
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
+
 const nextConfig: NextConfig = {
   transpilePackages: ["@video-gen/shared", "@video-gen/remotion"],
   serverExternalPackages: ["msedge-tts"],
@@ -33,11 +38,11 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   env: {
-    NEXT_PUBLIC_SUPABASE_URL:
-      process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL || "",
-    NEXT_PUBLIC_SUPABASE_ANON_KEY:
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "",
-    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
+    ...(resolvedSupabaseUrl ? { NEXT_PUBLIC_SUPABASE_URL: resolvedSupabaseUrl } : {}),
+    ...(resolvedSupabaseAnon ? { NEXT_PUBLIC_SUPABASE_ANON_KEY: resolvedSupabaseAnon } : {}),
+    ...(process.env.NEXT_PUBLIC_APP_URL
+      ? { NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL }
+      : {}),
   },
 };
 

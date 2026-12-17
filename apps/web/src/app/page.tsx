@@ -9,7 +9,7 @@ import {
   Volume2,
   Youtube,
 } from "lucide-react";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseServerClient, getSupabasePublicEnv } from "@/lib/supabase/server";
 
 const PIPELINE_STEPS = [
   {
@@ -40,13 +40,21 @@ const PIPELINE_STEPS = [
 ];
 
 export default async function HomePage() {
-  const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (user) {
-    redirect("/studio");
+  const hasSupabaseEnv = Boolean(getSupabasePublicEnv());
+  if (hasSupabaseEnv) {
+    let isAuthenticated = false;
+    try {
+      const supabase = await createSupabaseServerClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      isAuthenticated = Boolean(user);
+    } catch {
+      // Render public landing cleanly if session lookup fails
+    }
+    if (isAuthenticated) {
+      redirect("/studio");
+    }
   }
 
   return (
