@@ -1,0 +1,30 @@
+{
+  "name": "@video-gen/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/tests/worker.test.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@remotion/bundler": "^4.0.550",
+    "@remotion/renderer": "^4.0.550",
+    "@supabase/supabase-js": "^2.48.0",
+    "@video-gen/remotion": "*",
+    "@video-gen/shared": "*",
+    "dotenv": "^16.4.7",
+    "ffmpeg-static": "^5.2.0",
+    "msedge-tts": "^2.0.3",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

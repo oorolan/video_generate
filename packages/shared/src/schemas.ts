@@ -1,0 +1,403 @@
+import { z } from "zod";
+
+export const TemplateIdSchema = z.enum([
+  "animated_story",
+  "narrative_scenes",
+  "gameplay_pixelated",
+]);
+export type TemplateId = z.infer<typeof TemplateIdSchema>;
+
+export const CharacterArchetypeSchema = z.enum([
+  "angel",
+  "sage",
+  "explorer",
+  "scientist",
+  "guardian",
+  "robot",
+  "knight",
+  "astronaut",
+  "villain",
+  "narrator",
+  "none",
+]);
+export type CharacterArchetype = z.infer<typeof CharacterArchetypeSchema>;
+
+export const CharacterPoseSchema = z.enum([
+  "pointing",
+  "explaining",
+  "celebrating",
+  "thinking",
+  "floating",
+]);
+export type CharacterPose = z.infer<typeof CharacterPoseSchema>;
+
+export const SceneMoodSchema = z.enum([
+  "celestial",
+  "mystery",
+  "energy",
+  "tech",
+  "nature",
+  "dramatic",
+]);
+export type SceneMood = z.infer<typeof SceneMoodSchema>;
+
+export const CameraMoveSchema = z.enum([
+  "punch_in",
+  "pan_left",
+  "pan_right",
+  "shake_impact",
+  "parallax_float",
+  "zoom_out",
+]);
+export type CameraMove = z.infer<typeof CameraMoveSchema>;
+
+export const SfxCueSchema = z.enum(["none", "whoosh", "whip", "ding", "vineBoom", "uiSwitch"]);
+export type SfxCue = z.infer<typeof SfxCueSchema>;
+
+export const VisualFxSchema = z.enum([
+  "none",
+  "light_burst",
+  "speed_lines",
+  "floating_embers",
+  "shockwave_ring",
+  "lightning",
+]);
+export type VisualFx = z.infer<typeof VisualFxSchema>;
+
+export const ShotTypeSchema = z.enum([
+  "establishing_wide",
+  "medium_shot",
+  "two_shot",
+  "over_shoulder",
+  "low_angle_hero",
+  "close_up",
+  "dynamic_action",
+]);
+export type ShotType = z.infer<typeof ShotTypeSchema>;
+
+export const SceneActorSchema = z.object({
+  id: z.string(),
+  archetype: CharacterArchetypeSchema,
+  pose: CharacterPoseSchema.default("explaining"),
+  roleLabel: z.string().optional(),
+  xPercent: z.number().min(12).max(88).default(50),
+  yPercent: z.number().min(20).max(85).default(64),
+  scale: z.number().min(0.45).max(1.75).default(1),
+  flipX: z.boolean().default(false),
+});
+export type SceneActor = z.infer<typeof SceneActorSchema>;
+
+export const SceneAnimationSpecSchema = z.object({
+  narratorVisible: z.boolean().default(false),
+  character: CharacterArchetypeSchema.default("none"),
+  characterPose: CharacterPoseSchema.default("explaining"),
+  actors: z.array(SceneActorSchema).max(3).default([]),
+  shotType: ShotTypeSchema.optional(),
+  mood: SceneMoodSchema.default("dramatic"),
+  accentColor: z.string().default("#FACC15"),
+  calloutBadge: z.string().optional(),
+  cameraMove: CameraMoveSchema.default("parallax_float"),
+  sfxCue: SfxCueSchema.default("whoosh"),
+  visualFx: VisualFxSchema.default("none"),
+  svgMarkup: z.string().optional(),
+  sceneBackgroundSvg: z.string().optional(),
+});
+export type SceneAnimationSpec = z.infer<typeof SceneAnimationSpecSchema>;
+
+export const PlatformSchema = z.enum(["youtube"]);
+export type SocialPlatform = z.infer<typeof PlatformSchema>;
+
+export const PublishModeSchema = z.enum(["review_first", "auto_publish", "scheduled"]);
+export type PublishMode = z.infer<typeof PublishModeSchema>;
+
+export const TtsProviderSchema = z.enum(["edge_tts", "openai", "elevenlabs"]);
+export type TtsProvider = z.infer<typeof TtsProviderSchema>;
+
+export const StageNameSchema = z.enum([
+  "research",
+  "script",
+  "scenes",
+  "assets",
+  "voice_subtitles",
+  "render",
+  "copy_qa",
+  "publish",
+]);
+export type StageName = z.infer<typeof StageNameSchema>;
+
+export const StageStatusSchema = z.enum([
+  "pending",
+  "running",
+  "completed",
+  "needs_review",
+  "failed",
+]);
+export type StageStatus = z.infer<typeof StageStatusSchema>;
+
+export const SubtitleStyleSchema = z.object({
+  fontFamily: z.string().default("Inter, system-ui, sans-serif"),
+  fontSize: z.number().min(28).max(110).default(64),
+  highlightColor: z.string().default("#FACC15"),
+  textColor: z.string().default("#FFFFFF"),
+  strokeColor: z.string().default("#000000"),
+  backgroundColor: z.string().default("rgba(0,0,0,0.45)"),
+  position: z.enum(["top", "center", "bottom"]).default("center"),
+  wordsPerLine: z.number().int().min(1).max(6).default(3),
+  uppercase: z.boolean().default(true),
+});
+export type SubtitleStyle = z.infer<typeof SubtitleStyleSchema>;
+
+export const WordTimingSchema = z.object({
+  word: z.string(),
+  startMs: z.number().min(0),
+  endMs: z.number().min(0),
+});
+export type WordTiming = z.infer<typeof WordTimingSchema>;
+
+export const ResearchStageOutputSchema = z.object({
+  niche: z.string(),
+  angle: z.string(),
+  trendingHooks: z.array(z.string()).min(1),
+  keyFacts: z.array(z.string()).min(1),
+  recommendedTemplate: TemplateIdSchema,
+  sources: z.array(z.object({ title: z.string(), url: z.string().optional() })).default([]),
+});
+export type ResearchStageOutput = z.infer<typeof ResearchStageOutputSchema>;
+
+export const ScriptBeatSchema = z.object({
+  id: z.string(),
+  label: z.enum(["hook", "context", "body", "twist", "cta"]),
+  text: z.string().min(1),
+  durationSec: z.number().positive(),
+  visualCue: z.string(),
+});
+export type ScriptBeat = z.infer<typeof ScriptBeatSchema>;
+
+export const ScriptStageOutputSchema = z.object({
+  title: z.string().min(1),
+  hook: z.string().min(1),
+  beats: z.array(ScriptBeatSchema).min(2),
+  fullNarration: z.string().min(10),
+  estimatedDurationSec: z.number().min(5).max(3600),
+  cta: z.string(),
+});
+export type ScriptStageOutput = z.infer<typeof ScriptStageOutputSchema>;
+
+export const ScenePlanItemSchema = z.object({
+  id: z.string(),
+  beatId: z.string(),
+  startSec: z.number().min(0),
+  endSec: z.number().positive(),
+  visualType: z.enum(["gameplay_loop", "pixel_art", "stock_video", "ai_image"]),
+  searchQuery: z.string(),
+  imagePrompt: z.string(),
+  transition: z.enum(["cut", "fade", "zoom_in", "zoom_out", "slide"]).default("zoom_in"),
+  pixelEffect: z.boolean().default(false),
+  overlayText: z.string().optional(),
+  animation: SceneAnimationSpecSchema.optional(),
+});
+export type ScenePlanItem = z.infer<typeof ScenePlanItemSchema>;
+
+export const ScenesStageOutputSchema = z.object({
+  templateId: TemplateIdSchema,
+  musicMood: z.string(),
+  pixelIntensity: z.number().int().min(0).max(16).default(6),
+  crtEffect: z.boolean().default(false),
+  scenes: z.array(ScenePlanItemSchema).min(1),
+});
+export type ScenesStageOutput = z.infer<typeof ScenesStageOutputSchema>;
+
+export const ResolvedSceneAssetSchema = z.object({
+  sceneId: z.string(),
+  assetType: z.enum(["video", "image", "gradient"]),
+  url: z.string(),
+  source: z.enum(["library", "pexels", "pixabay", "gemini_imagen", "pollinations", "openverse", "fallback"]),
+  assetId: z.string().optional(),
+  fallbackColors: z.tuple([z.string(), z.string()]).default(["#0f172a", "#312e81"]),
+});
+export type ResolvedSceneAsset = z.infer<typeof ResolvedSceneAssetSchema>;
+
+export const AssetsStageOutputSchema = z.object({
+  backgroundLoopUrl: z.string().optional(),
+  musicUrl: z.string().optional(),
+  sceneAssets: z.array(ResolvedSceneAssetSchema),
+});
+export type AssetsStageOutput = z.infer<typeof AssetsStageOutputSchema>;
+
+export const VoiceSubtitlesStageOutputSchema = z.object({
+  audioUrl: z.string(),
+  audioStoragePath: z.string().optional(),
+  audioDurationSec: z.number().positive(),
+  ttsProvider: TtsProviderSchema,
+  voiceId: z.string(),
+  alignmentMethod: z.enum(["whisper_cpp", "openai_whisper", "estimated"]),
+  words: z.array(WordTimingSchema),
+});
+export type VoiceSubtitlesStageOutput = z.infer<typeof VoiceSubtitlesStageOutputSchema>;
+
+export const CopyQaPlatformSchema = z.object({
+  platform: PlatformSchema,
+  title: z.string(),
+  caption: z.string(),
+  hashtags: z.array(z.string()),
+  qaWarnings: z.array(z.string()).default([]),
+  isCompliant: z.boolean().default(true),
+});
+export type CopyQaPlatform = z.infer<typeof CopyQaPlatformSchema>;
+
+export const CopyQaStageOutputSchema = z.object({
+  platforms: z.array(CopyQaPlatformSchema).min(1),
+});
+export type CopyQaStageOutput = z.infer<typeof CopyQaStageOutputSchema>;
+
+export const RemotionScenePropSchema = z.object({
+  id: z.string(),
+  startFrame: z.number().int().min(0),
+  endFrame: z.number().int().min(1),
+  assetType: z.enum(["video", "image", "gradient"]),
+  assetUrl: z.string(),
+  fallbackColors: z.tuple([z.string(), z.string()]).default(["#0f172a", "#312e81"]),
+  transition: z.enum(["cut", "fade", "zoom_in", "zoom_out", "slide"]).default("zoom_in"),
+  pixelEffect: z.boolean().default(false),
+  overlayText: z.string().optional(),
+  animation: SceneAnimationSpecSchema.optional(),
+});
+export type RemotionSceneProp = z.infer<typeof RemotionScenePropSchema>;
+
+export const RemotionVideoPropsSchema = z.object({
+  templateId: TemplateIdSchema,
+  title: z.string(),
+  width: z.number().int().default(1080),
+  height: z.number().int().default(1920),
+  fps: z.number().int().default(30),
+  durationInFrames: z.number().int().min(30).default(900),
+  audioUrl: z.string().optional(),
+  musicUrl: z.string().optional(),
+  musicVolume: z.number().min(0).max(1).default(0.14),
+  backgroundLoopUrl: z.string().optional(),
+  pixelIntensity: z.number().int().min(0).max(16).default(0),
+  crtEffect: z.boolean().default(false),
+  subtitleStyle: SubtitleStyleSchema.default({}),
+  words: z.array(WordTimingSchema).default([]),
+  scenes: z.array(RemotionScenePropSchema).default([]),
+});
+export type RemotionVideoProps = z.infer<typeof RemotionVideoPropsSchema>;
+
+export const ProjectConfigSchema = z.object({
+  language: z.string().default("es"),
+  tone: z.string().default("dinamico y directo"),
+  ttsProvider: TtsProviderSchema.default("edge_tts"),
+  voiceId: z.string().default("es-MX-DaliaNeural"),
+  targetDurationSec: z.number().int().min(15).max(60).default(45),
+  pixelIntensity: z.number().int().min(0).max(16).default(0),
+  crtEffect: z.boolean().default(false),
+  enableResearch: z.boolean().default(true),
+  hashtags: z.array(z.string()).default([]),
+  providedScript: z.string().optional(),
+  preserveVerbatimScript: z.boolean().default(false),
+  referenceContext: z.string().optional(),
+  subtitleStyle: SubtitleStyleSchema.default({}),
+});
+export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
+
+export const SemanticIntentSchema = z.enum([
+  "single_topic",
+  "batch_topics",
+  "provided_script",
+  "reference_url",
+]);
+export type SemanticIntent = z.infer<typeof SemanticIntentSchema>;
+
+export const PromptExecutionDecisionSchema = z.enum([
+  "series",
+  "single_summary",
+  "full_video",
+]);
+export type PromptExecutionDecision = z.infer<typeof PromptExecutionDecisionSchema>;
+
+export const CreateFromPromptInputSchema = z.object({
+  prompt: z.string().trim().min(3).max(50000),
+  publishMode: z.enum(["review_first", "auto_publish"]).default("review_first"),
+  decision: PromptExecutionDecisionSchema.optional(),
+  seriesCount: z.number().int().min(2).max(12).optional(),
+});
+
+export const BulkProjectsActionSchema = z.object({
+  action: z.enum(["publish", "cancel", "delete"]),
+  projectIds: z.array(z.string().uuid()).min(1).max(30),
+  privacyStatus: z.enum(["private", "unlisted", "public"]).default("private"),
+  scheduledFor: z.string().datetime().nullable().optional(),
+});
+export type BulkProjectsActionInput = z.infer<typeof BulkProjectsActionSchema>;
+export type CreateFromPromptInput = z.infer<typeof CreateFromPromptInputSchema>;
+
+export const TrendingVideoSummarySchema = z.object({
+  videoId: z.string().optional(),
+  title: z.string(),
+  channelTitle: z.string().optional(),
+  viewCount: z.string().optional(),
+});
+export type TrendingVideoSummary = z.infer<typeof TrendingVideoSummarySchema>;
+
+export const BatchIdeaDraftSchema = z.object({
+  topic: z.string().min(3),
+  title: z.string().min(3),
+  instruction: z.string().min(3),
+  hashtags: z.array(z.string()).default([]),
+  recommendedCharacter: CharacterArchetypeSchema.default("narrator"),
+});
+export type BatchIdeaDraft = z.infer<typeof BatchIdeaDraftSchema>;
+
+export const EnhancePromptInputSchema = z.object({
+  mode: z.enum(["single", "batch"]).default("single"),
+  topic: z.string().default(""),
+  instruction: z.string().min(3).max(2000),
+  count: z.number().int().min(2).max(5).default(3),
+  language: z.string().default("es"),
+});
+export type EnhancePromptInput = z.infer<typeof EnhancePromptInputSchema>;
+
+export const EnhancePromptOutputSchema = z.object({
+  improvedTopic: z.string(),
+  improvedInstruction: z.string(),
+  hashtags: z.array(z.string()).min(3),
+  recommendedVoiceId: z.string(),
+  recommendedTone: z.string(),
+  recommendedCharacter: CharacterArchetypeSchema.default("narrator"),
+  trendInsights: z.string(),
+  trendingVideos: z.array(TrendingVideoSummarySchema).default([]),
+  batchIdeas: z.array(BatchIdeaDraftSchema).optional(),
+});
+export type EnhancePromptOutput = z.infer<typeof EnhancePromptOutputSchema>;
+
+export const CreateProjectInputSchema = z.object({
+  topic: z.string().min(3).max(240),
+  userInstruction: z.string().min(3).max(2000),
+  templateId: TemplateIdSchema.default("animated_story"),
+  publishMode: PublishModeSchema.default("review_first"),
+  scheduledFor: z.string().datetime().nullable().optional(),
+  targetPlatforms: z.array(PlatformSchema).min(1).default(["youtube"]),
+  config: ProjectConfigSchema.partial().optional(),
+});
+export type CreateProjectInput = z.infer<typeof CreateProjectInputSchema>;
+
+export const CreateBatchInputSchema = z.object({
+  prompt: z.string().min(5).max(2000),
+  count: z.number().int().min(2).max(5).default(3),
+  enableResearch: z.boolean().default(true),
+  templateId: TemplateIdSchema.default("animated_story"),
+  publishMode: PublishModeSchema.default("review_first"),
+  targetPlatforms: z.array(PlatformSchema).min(1).default(["youtube"]),
+  config: ProjectConfigSchema.partial().optional(),
+  ideas: z.array(BatchIdeaDraftSchema).min(2).max(5).optional(),
+});
+export type CreateBatchInput = z.infer<typeof CreateBatchInputSchema>;
+
+export const JobTypeSchema = z.enum([
+  "run_batch_ideation",
+  "run_full_pipeline",
+  "regenerate_stage",
+  "render_video",
+  "publish_social",
+]);
+export type JobType = z.infer<typeof JobTypeSchema>;

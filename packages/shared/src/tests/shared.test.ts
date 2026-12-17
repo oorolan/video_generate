@@ -1,0 +1,188 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  BulkProjectsActionSchema,
+  CURATED_VOICES,
+  CreateBatchInputSchema,
+  CreateFromPromptInputSchema,
+  EnhancePromptOutputSchema,
+  RemotionVideoPropsSchema,
+  analyzeTextLength,
+  extractUrlsFromText,
+  findCuratedVoice,
+  formatDurationLabel,
+  getDownstreamStages,
+  isDisallowedIp,
+  parseStructuredJsonResponse,
+  parseYoutubeVideoId,
+  sanitizeVectorSvg,
+  splitScriptIntoContinuousParts,
+} from "../index.js";
+import { buildCachedAssetTag, computeAssetFingerprintKey } from "../cacheKey.js";
+import { decryptSecret, encryptSecret } from "../crypto.js";
+
+const TEST_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+test("encryptSecret and decryptSecret roundtrip", () => {
+  const raw = "ya29.a0AfH6SMBx-secret-oauth-token";
+  const encrypted = encryptSecret(raw, TEST_KEY);
+  assert.notEqual(encrypted, raw);
+  assert.equal(encrypted.split(".").length, 3);
+  assert.equal(decryptSecret(encrypted, TEST_KEY), raw);
+});
+
+test("RemotionVideoPropsSchema applies 9:16 defaults", () => {
+  const parsed = RemotionVideoPropsSchema.parse({
+    templateId: "gameplay_pixelated",
+    title: "Test Short",
+  });
+  assert.equal(parsed.width, 1080);
+  assert.equal(parsed.height, 1920);
+  assert.equal(parsed.fps, 30);
+  assert.equal(parsed.subtitleStyle.wordsPerLine, 3);
+});
+
+test("CreateBatchInputSchema clamps batch size to 2-5", () => {
+  assert.throws(() =>
+    CreateBatchInputSchema.parse({ prompt: "Curiosidades del espacio", count: 8 }),
+  );
+  const ok = CreateBatchInputSchema.parse({ prompt: "Curiosidades del espacio", count: 4 });
+  assert.equal(ok.count, 4);
+});
+
+test("getDownstreamStages returns dependent stages", () => {
+  const downstream = getDownstreamStages("script");
+  assert.deepEqual(downstream, ["scenes", "assets", "voice_subtitles", "render", "copy_qa"]);
+});
+
+test("sanitizeVectorSvg strips scripts/events and preserves clean shapes", () => {
+  const dirty =
+    'Here is SVG: ```xml <svg onclick="alert(1)"><script>evil()</script><circle cx="200" cy="200" r="80" fill="#FACC15" /></svg> ```';
+  const clean = sanitizeVectorSvg(dirty);
+  assert.ok(clean);
+  assert.ok(!clean.includes("<script>"));
+  assert.ok(!clean.includes("onclick"));
+  assert.ok(clean.includes('viewBox="0 0 400 400"'));
+  assert.ok(clean.includes("<circle"));
+});
+
+test("sanitizeVectorSvg rejects empty or non-svg strings", () => {
+  assert.equal(sanitizeVectorSvg("no svg here"), null);
+  assert.equal(sanitizeVectorSvg("<svg></svg>"), null);
+});
+
+test("CURATED_VOICES and findCuratedVoice resolve Spanish and fallback voices", () => {
+  assert.ok(CURATED_VOICES.length >= 8);
+  assert.equal(findCuratedVoice("es-MX-JorgeNeural").name, "Jorge");
+  assert.equal(findCuratedVoice("unknown-voice").id, CURATED_VOICES[0].id);
+});
+
+test("EnhancePromptOutputSchema validates trend insights and batch ideas", () => {
+  const parsed = EnhancePromptOutputSchema.parse({
+    improvedTopic: "3 secretos ocultos de Minecraft",
+    improvedInstruction: "Abre con pregunta intrigante en 2s y ritmo rápido.",
+    hashtags: ["#Shorts", "#Minecraft", "#Curiosidades"],
+    recommendedVoiceId: "es-MX-JorgeNeural",
+    recommendedTone: "misterioso y rápido",
+    trendInsights: "Los títulos con números y secretos retienen más.",
+    batchIdeas: [
+      {
+        topic: "El bloque eliminado",
+        title: "El bloque secreto de Minecraft",
+        instruction: "Cuenta por qué Mojang lo borró.",
+        hashtags: ["#Minecraft", "#Shorts"],
+      },
+      {
+        topic: "La semilla maldita",
+        title: "La semilla más rara",
+        instruction: "Explica su generación procedural.",
+        hashtags: ["#Minecraft", "#Gaming"],
+      },
+    ],
+  });
+  assert.equal(parsed.batchIdeas?.length, 2);
+});
+
+test("parseYoutubeVideoId and extractUrlsFromText handle watch, shorts, and youtu.be links", () => {
+  const urls = extractUrlsFromText("Haz un video como https://youtu.be/dQw4w9WgXcQ?t=5 o https://www.youtube.com/shorts/abcDEF12345!");
+  assert.equal(urls.length, 2);
+  assert.equal(parseYoutubeVideoId(urls[0]), "dQw4w9WgXcQ");
+  assert.equal(parseYoutubeVideoId(urls[1]), "abcDEF12345");
+  assert.equal(parseYoutubeVideoId("https://evil.example.com/watch?v=dQw4w9WgXcQ"), null);
+});
+
+test("isDisallowedIp blocks loopback, metadata, and private networks", () => {
+  assert.equal(isDisallowedIp("127.0.0.1"), true);
+  assert.equal(isDisallowedIp("169.254.169.254"), true);
+  assert.equal(isDisallowedIp("10.0.0.5"), true);
+  assert.equal(isDisallowedIp("::1"), true);
+  assert.equal(isDisallowedIp("8.8.8.8"), false);
+});
+
+test("CreateFromPromptInputSchema restricts publishMode and accepts long prompts up to 50k chars", () => {
+  const ok = CreateFromPromptInputSchema.parse({ prompt: "Crea un short del espacio" });
+  assert.equal(ok.publishMode, "review_first");
+  const longPrompt = "Este es un guion muy largo de prueba. ".repeat(400);
+  const parsedLong = CreateFromPromptInputSchema.parse({ prompt: longPrompt });
+  assert.ok(parsedLong.prompt.length > 10000);
+  assert.throws(() =>
+    CreateFromPromptInputSchema.parse({ prompt: "Crea un short", publishMode: "scheduled" }),
+  );
+});
+
+test("computeAssetFingerprintKey normalizes whitespace/case deterministically", () => {
+  const k1 = computeAssetFingerprintKey({
+    engine: "Gemini-2.5-Flash-Image",
+    prompt: "  Neon   city  at   night ",
+  });
+  const k2 = computeAssetFingerprintKey({
+    engine: "gemini-2.5-flash-image",
+    prompt: "Neon city at night",
+  });
+  assert.equal(k1, k2);
+  assert.ok(buildCachedAssetTag(k1).startsWith("cache:"));
+});
+
+test("parseStructuredJsonResponse handles trailing prose, extra braces, and trailing commas", () => {
+  const noisy = `Aquí tienes la respuesta:
+  {"title": "Hola {mundo}", "tags": ["#a", "#b",],}
+  Nota extra con llaves {no es json válido} al final.`;
+  const parsed = parseStructuredJsonResponse<{ title: string; tags: string[] }>(noisy);
+  assert.equal(parsed.title, "Hola {mundo}");
+  assert.deepEqual(parsed.tags, ["#a", "#b"]);
+});
+
+test("analyzeTextLength and splitScriptIntoContinuousParts handle long scripts cleanly", () => {
+  const sentence = "Esta es una parte emocionante de la historia. ";
+  const longText = sentence.repeat(80); // 640 words
+  const analysis = analyzeTextLength(longText);
+  assert.equal(analysis.isLongText, true);
+  assert.ok(analysis.estimatedSeconds >= 240);
+  assert.ok(analysis.maxShortsPossible >= 4);
+  assert.ok(formatDurationLabel(analysis.estimatedSeconds).includes("min"));
+
+  const parts = splitScriptIntoContinuousParts(longText, 5);
+  assert.equal(parts.length, 5);
+  assert.equal(parts[0].index, 1);
+  assert.equal(parts[4].index, 5);
+  const rejoinedWords = parts.map((p) => p.text).join(" ").split(/\s+/).length;
+  assert.equal(rejoinedWords, analysis.wordCount);
+});
+
+test("BulkProjectsActionSchema validates publish visibility, cancel, and delete", () => {
+  const pub = BulkProjectsActionSchema.parse({
+    action: "publish",
+    projectIds: ["e63bca5c-f52c-482d-b825-b43fcf4b6f5c"],
+    privacyStatus: "public",
+    scheduledFor: "2026-12-20T15:00:00.000Z",
+  });
+  assert.equal(pub.privacyStatus, "public");
+  const cancel = BulkProjectsActionSchema.parse({
+    action: "cancel",
+    projectIds: ["e63bca5c-f52c-482d-b825-b43fcf4b6f5c"],
+  });
+  assert.equal(cancel.action, "cancel");
+  assert.throws(() =>
+    BulkProjectsActionSchema.parse({ action: "publish", projectIds: ["not-a-uuid"] }),
+  );
+});

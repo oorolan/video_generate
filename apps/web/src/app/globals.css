@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --vf-obsidian: #06080d;
+  --vf-slate: #0d121d;
+  --vf-surface: #141b2b;
+  --vf-amber: #f59e0b;
+  --vf-crimson: #ef4444;
+}
+
+body {
+  background-color: var(--vf-obsidian);
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(245, 158, 11, 0.08), transparent),
+    radial-gradient(ellipse 60% 40% at 90% 10%, rgba(239, 68, 68, 0.05), transparent);
+  color: #f1f5f9;
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display), system-ui, sans-serif;
+}
+
+code, pre, .font-mono {
+  font-family: var(--font-mono), ui-monospace, monospace;
+}

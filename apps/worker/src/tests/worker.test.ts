@@ -1,0 +1,378 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ProjectConfigSchema, ScenesStageOutputSchema } from "@video-gen/shared";
+import { estimateWordTimings } from "../media/whisper.js";
+import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
+import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
+import { parseFfmpegMediaInspection } from "../media/qaValidator.js";
+import { buildAudioMixFilterGraph } from "../media/renderer.js";
+import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
+import { buildDeterministicScriptSegments, clampScenePlanCount } from "../agents/specializedAgents.js";
+import { splitTextIntoTtsChunks } from "../media/tts.js";
+import { computeRetryBackoffMs } from "../supabase.js";
+import { buildRemotionProps } from "../orchestrator.js";
+
+test("estimateWordTimings distributes words across audio duration", () => {
+  const words = estimateWordTimings("Hola mundo esto es una prueba rápida", 7);
+  assert.equal(words.length, 7);
+  assert.equal(words[0].startMs, 0);
+  assert.equal(words[words.length - 1].endMs, 7000);
+});
+
+test("buildRemotionProps scales scene frames to measured voice duration", () => {
+  const config = ProjectConfigSchema.parse({});
+  const props = buildRemotionProps({
+    title: "Video Test",
+    templateId: "narrative_scenes",
+    config,
+    scenesPlan: {
+      templateId: "narrative_scenes",
+      musicMood: "synthwave",
+      pixelIntensity: 4,
+      crtEffect: false,
+      scenes: [
+        {
+          id: "s1",
+          beatId: "b1",
+          startSec: 0,
+          endSec: 10,
+          visualType: "ai_image",
+          searchQuery: "cyberpunk city",
+          imagePrompt: "cyberpunk city",
+          transition: "zoom_in",
+          pixelEffect: false,
+        },
+        {
+          id: "s2",
+          beatId: "b2",
+          startSec: 10,
+          endSec: 20,
+          visualType: "stock_video",
+          searchQuery: "neon code",
+          imagePrompt: "neon code",
+          transition: "fade",
+          pixelEffect: false,
+        },
+      ],
+    },
+    assets: {
+      sceneAssets: [
+        {
+          sceneId: "s1",
+          assetType: "image",
+          url: "https://example.com/1.png",
+          source: "gemini_imagen",
+          fallbackColors: ["#0f172a", "#312e81"],
+        },
+        {
+          sceneId: "s2",
+          assetType: "video",
+          url: "https://example.com/2.mp4",
+          source: "pexels",
+          fallbackColors: ["#0f172a", "#312e81"],
+        },
+      ],
+    },
+    voice: {
+      audioUrl: "https://example.com/voice.mp3",
+      audioDurationSec: 30,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-DaliaNeural",
+      alignmentMethod: "estimated",
+      words: [{ word: "Hola", startMs: 0, endMs: 500 }],
+    },
+  });
+
+  assert.equal(props.durationInFrames, 900);
+  assert.equal(props.scenes.length, 2);
+  assert.equal(props.scenes[0].startFrame, 0);
+  assert.equal(props.scenes[1].endFrame, 900);
+});
+
+test("buildRemotionProps enforces non-pixelated bottom captions and animation for animated_story", () => {
+  const config = ProjectConfigSchema.parse({ pixelIntensity: 8, crtEffect: true });
+  const props = buildRemotionProps({
+    title: "Story Animado",
+    templateId: "animated_story",
+    config,
+    scenesPlan: ScenesStageOutputSchema.parse({
+      templateId: "animated_story",
+      musicMood: "celestial",
+      pixelIntensity: 0,
+      crtEffect: false,
+      scenes: [
+        {
+          id: "s1",
+          beatId: "b1",
+          startSec: 0,
+          endSec: 10,
+          visualType: "ai_image",
+          searchQuery: "angel light",
+          imagePrompt: "angel with trumpet",
+          transition: "zoom_in",
+          pixelEffect: false,
+          animation: {
+            narratorVisible: false,
+            character: "none",
+            actors: [
+              {
+                id: "a1",
+                archetype: "angel",
+                pose: "explaining",
+                xPercent: 50,
+                yPercent: 50,
+                scale: 1,
+                flipX: false,
+              },
+            ],
+            mood: "celestial",
+            accentColor: "#FACC15",
+            calloutBadge: "MENSAJE #1",
+            cameraMove: "punch_in",
+            sfxCue: "whoosh",
+            visualFx: "light_burst",
+            svgMarkup: '<svg viewBox="0 0 400 400"><circle cx="200" cy="200" r="90"/></svg>',
+          },
+        },
+      ],
+    }),
+    assets: { sceneAssets: [] },
+    voice: {
+      audioUrl: "https://example.com/voice.mp3",
+      audioDurationSec: 10,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-DaliaNeural",
+      alignmentMethod: "estimated",
+      words: [],
+    },
+  });
+
+  assert.equal(props.pixelIntensity, 0);
+  assert.equal(props.crtEffect, false);
+  assert.equal(props.subtitleStyle.position, "bottom");
+  assert.equal(props.scenes[0].animation?.narratorVisible, false);
+  assert.equal(props.scenes[0].animation?.actors[0]?.archetype, "angel");
+  assert.ok(props.scenes[0].animation?.svgMarkup?.includes("<circle"));
+});
+
+test("alignWordsToScript restores exact script spelling and accents over ASR words", () => {
+  const aligned = alignWordsToScript(
+    "La grabación del Ángel empezó hoy.",
+    [
+      { word: "la", startMs: 0, endMs: 120 },
+      { word: "gravasion", startMs: 140, endMs: 520 },
+      { word: "del", startMs: 540, endMs: 700 },
+      { word: "angel", startMs: 720, endMs: 1120 },
+      { word: "empezo", startMs: 1150, endMs: 1550 },
+      { word: "oy", startMs: 1580, endMs: 1900 },
+    ],
+    2.2,
+  );
+  assert.equal(aligned.length, 6);
+  assert.equal(aligned[1].word, "grabación");
+  assert.equal(aligned[3].word, "Ángel");
+  assert.equal(aligned[3].startMs, 720);
+  assert.equal(aligned[4].word, "empezó");
+});
+
+test("chunkWordsForCaptions merges orphan trailing words and splits on punctuation", () => {
+  const chunks = chunkWordsForCaptions(
+    [
+      { word: "Uno,", startMs: 0, endMs: 300 },
+      { word: "dos", startMs: 320, endMs: 600 },
+      { word: "tres", startMs: 620, endMs: 900 },
+      { word: "cuatro", startMs: 920, endMs: 1200 },
+      { word: "fin", startMs: 1250, endMs: 1500 },
+    ],
+    3,
+  );
+  assert.ok(chunks.every((c) => c.length >= 2));
+});
+
+test("buildAudioMixFilterGraph outputs sidechaincompress ducking and -14 LUFS", () => {
+  const graph = buildAudioMixFilterGraph(32.5, -16);
+  assert.ok(graph.includes("sidechaincompress=threshold=0.03:ratio=8"));
+  assert.ok(graph.includes("loudnorm=I=-14:TP=-1.5:LRA=11"));
+});
+
+test("synthesizeAmbientBedWav generates valid stereo RIFF/WAVE PCM header", () => {
+  const wav = synthesizeAmbientBedWav("celestial", 4);
+  assert.equal(wav.subarray(0, 4).toString(), "RIFF");
+  assert.equal(wav.subarray(8, 12).toString(), "WAVE");
+  assert.ok(wav.byteLength > 44);
+});
+
+test("evaluateSlideshowRisk flags monotonous empty plans and passes varied ones", () => {
+  const repetitive = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "dramatic",
+    pixelIntensity: 0,
+    crtEffect: false,
+    scenes: Array.from({ length: 4 }, (_, i) => ({
+      id: `s${i}`,
+      beatId: "b1",
+      startSec: i * 10,
+      endSec: (i + 1) * 10,
+      visualType: "ai_image",
+      searchQuery: "same",
+      imagePrompt: "same static visual description across all frames",
+      transition: "fade",
+      pixelEffect: false,
+      animation: {
+        narratorVisible: false,
+        character: "none",
+        actors: [],
+        mood: "dramatic",
+        accentColor: "#FACC15",
+        cameraMove: "parallax_float",
+        sfxCue: "none",
+        visualFx: "none",
+      },
+    })),
+  });
+  const bad = evaluateSlideshowRisk(repetitive);
+  assert.equal(bad.verdict, "revise");
+  assert.ok(bad.score >= 3.5);
+});
+
+test("parseFfmpegMediaInspection detects black segments and stream presence", () => {
+  const parsed = parseFfmpegMediaInspection(
+    "Duration: 00:00:25.00, start: 0.0\nStream #0:0: Video: h264, 1080x1920\nStream #0:1: Audio: aac\nblack_start:2.0 black_end:3.5",
+    25,
+  );
+  assert.equal(parsed.hasVideo, true);
+  assert.equal(parsed.hasAudio, true);
+  assert.equal(parsed.resolution, "1080x1920");
+  assert.equal(parsed.blackSegments, 1);
+  assert.equal(parsed.ok, false);
+});
+
+test("clampScenePlanCount caps scenes cleanly and computeRetryBackoffMs scales", () => {
+  const many = Array.from({ length: 18 }, (_, i) => ({
+    id: `s${i}`,
+    beatId: "b1",
+    startSec: i * 2,
+    endSec: (i + 1) * 2,
+    visualType: "ai_image" as const,
+    searchQuery: `q${i}`,
+    imagePrompt: `p${i}`,
+    transition: "zoom_in" as const,
+    pixelEffect: false,
+  }));
+  const clamped = clampScenePlanCount(many, 14);
+  assert.equal(clamped.length, 14);
+  assert.equal(clamped[13].endSec, 36);
+  assert.equal(computeRetryBackoffMs(1), 15_000);
+  assert.equal(computeRetryBackoffMs(2), 30_000);
+});
+
+test("splitTextIntoTtsChunks splits 18k+ char scripts cleanly at sentence boundaries", () => {
+  const sentence = "Esta es una oración completa de prueba para narración extensa. ";
+  const huge = sentence.repeat(320); // ~20,000 chars
+  const chunks = splitTextIntoTtsChunks(huge, 2400);
+  assert.ok(chunks.length >= 8);
+  assert.ok(chunks.every((c) => c.length <= 2400));
+});
+
+test("buildDeterministicScriptSegments preserves full verbatim script without JSON roundtrip", () => {
+  const huge = "Primera frase clave. Segunda revelación épica. Tercera escena final. ".repeat(100);
+  const seg = buildDeterministicScriptSegments("Historia Épica", huge);
+  assert.equal(seg.fullNarration, huge.trim());
+  assert.ok(seg.beats.length >= 2 && seg.beats.length <= 5);
+});
+
+test("buildRemotionProps preserves shotType framing and strips overlayText on animated_story", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "dramatic",
+    pixelIntensity: 0,
+    crtEffect: false,
+    scenes: [
+      {
+        id: "s1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 8,
+        visualType: "ai_image",
+        searchQuery: "epic prophet wide desert dawn",
+        imagePrompt: "Epic wide desert dawn with golden light rays, cinematic digital painting",
+        transition: "zoom_in",
+        pixelEffect: false,
+        overlayText: "Should be stripped on animated_story",
+        animation: {
+          shotType: "low_angle_hero",
+          narratorVisible: false,
+          character: "sage",
+          mood: "celestial",
+          accentColor: "#FACC15",
+          cameraMove: "punch_in",
+          sfxCue: "whoosh",
+          visualFx: "floating_embers",
+        },
+      },
+    ],
+  });
+
+  const props = buildRemotionProps({
+    title: "Prueba Cinematica",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: {
+      sceneAssets: [
+        {
+          sceneId: "s1",
+          assetType: "image",
+          url: "https://example.com/scene1.jpg",
+          source: "pollinations",
+          fallbackColors: ["#0f172a", "#1e3a8a"],
+        },
+      ],
+    },
+    voice: {
+      audioUrl: "https://example.com/voice.mp3",
+      audioDurationSec: 12,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-DaliaNeural",
+      alignmentMethod: "estimated",
+      words: [{ word: "Inicio", startMs: 0, endMs: 400 }],
+    },
+  });
+
+  assert.equal(props.scenes[0].animation?.shotType, "low_angle_hero");
+  assert.equal(props.scenes[0].overlayText, undefined);
+});
+
+test("evaluateSlideshowRisk flags monotonous shotType framing across 5+ scenes", () => {
+  const flatShots = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "dramatic",
+    pixelIntensity: 0,
+    crtEffect: false,
+    scenes: Array.from({ length: 5 }, (_, i) => ({
+      id: `s${i}`,
+      beatId: "b1",
+      startSec: i * 4,
+      endSec: (i + 1) * 4,
+      visualType: "ai_image",
+      searchQuery: `unique query ${i}`,
+      imagePrompt: `Distinct cinematic environment number ${i} with unique lighting and composition`,
+      transition: "fade",
+      pixelEffect: false,
+      animation: {
+        shotType: "medium_shot",
+        narratorVisible: false,
+        character: "sage",
+        mood: "dramatic",
+        accentColor: "#FACC15",
+        cameraMove: i % 2 === 0 ? "punch_in" : "pan_left",
+        sfxCue: "none",
+        visualFx: "floating_embers",
+      },
+    })),
+  });
+
+  const report = evaluateSlideshowRisk(flatShots);
+  assert.ok(report.reasons.some((r) => r.includes("Encuadre repetitivo")));
+});

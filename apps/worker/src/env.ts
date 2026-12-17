@@ -1,0 +1,60 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { config } from "dotenv";
+
+const candidates = [
+  path.resolve(process.cwd(), ".env.local"),
+  path.resolve(process.cwd(), ".env"),
+  path.resolve(process.cwd(), "../../.env.local"),
+  path.resolve(process.cwd(), "../../.env"),
+];
+
+for (const file of candidates) {
+  if (existsSync(file)) {
+    config({ path: file, override: false });
+  }
+}
+
+function optionalEnv(name: string, fallback = ""): string {
+  return process.env[name]?.trim() || fallback;
+}
+
+export const workerEnv = {
+  supabaseUrl: optionalEnv("NEXT_PUBLIC_SUPABASE_URL"),
+  supabaseServiceKey: optionalEnv("SUPABASE_SERVICE_ROLE_KEY"),
+  geminiApiKey: optionalEnv("GEMINI_API_KEY"),
+  geminiModel: optionalEnv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+  geminiProModel: optionalEnv("GEMINI_PRO_MODEL", "gemini-3.5-flash"),
+  geminiImageModel: optionalEnv("GEMINI_IMAGE_MODEL", "gemini-2.5-flash-image"),
+  defaultTtsProvider: optionalEnv("DEFAULT_TTS_PROVIDER", "edge_tts"),
+  openaiApiKey: optionalEnv("OPENAI_API_KEY"),
+  elevenlabsApiKey: optionalEnv("ELEVENLABS_API_KEY"),
+  whisperMode: optionalEnv("WHISPER_MODE", "estimated"),
+  whisperCppBin: optionalEnv("WHISPER_CPP_BIN"),
+  whisperCppModel: optionalEnv("WHISPER_CPP_MODEL"),
+  pexelsApiKey: optionalEnv("PEXELS_API_KEY"),
+  pixabayApiKey: optionalEnv("PIXABAY_API_KEY"),
+  freesoundApiKey: optionalEnv("FREESOUND_API_KEY"),
+  tokenEncryptionKey: optionalEnv(
+    "TOKEN_ENCRYPTION_KEY",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  ),
+  googleClientId: optionalEnv("GOOGLE_CLIENT_ID"),
+  googleClientSecret: optionalEnv("GOOGLE_CLIENT_SECRET"),
+  youtubeDefaultPrivacy: (optionalEnv("YOUTUBE_DEFAULT_PRIVACY", "private") as
+    | "private"
+    | "unlisted"
+    | "public"),
+  workerId: optionalEnv("WORKER_ID", `worker-${process.pid}`),
+  pollIntervalMs: Number(optionalEnv("WORKER_POLL_MS", "2500")),
+};
+
+export function assertWorkerEnv(): void {
+  const missing: string[] = [];
+  if (!workerEnv.supabaseUrl) missing.push("NEXT_PUBLIC_SUPABASE_URL");
+  if (!workerEnv.supabaseServiceKey) missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  if (!workerEnv.geminiApiKey) missing.push("GEMINI_API_KEY");
+  if (missing.length > 0) {
+    throw new Error(`Missing required worker environment variables: ${missing.join(", ")}`);
+  }
+}

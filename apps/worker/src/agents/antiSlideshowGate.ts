@@ -1,0 +1,89 @@
+import type { ScenesStageOutput } from "@video-gen/shared";
+
+export interface SlideshowRiskReport {
+  score: number;
+  verdict: "strong" | "acceptable" | "revise";
+  reasons: string[];
+}
+
+function dominantRatio(values: string[]): { value: string; ratio: number } {
+  if (values.length === 0) return { value: "none", ratio: 0 };
+  const counts = new Map<string, number>();
+  for (const v of values) {
+    counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  let topVal = "none";
+  let topCount = 0;
+  for (const [k, count] of counts.entries()) {
+    if (count > topCount) {
+      topVal = k;
+      topCount = count;
+    }
+  }
+  return { value: topVal, ratio: topCount / values.length };
+}
+
+/**
+ * Cleanroom deterministic scorer checking whether a scene plan risks feeling
+ * like a repetitive static slideshow instead of dynamic YouTube Shorts pacing.
+ */
+export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskReport {
+  const scenes = plan.scenes;
+  if (scenes.length === 0) {
+    return { score: 5, verdict: "revise", reasons: ["Sin escenas planificadas."] };
+  }
+
+  let score = 0;
+  const reasons: string[] = [];
+
+  // 1. Camera movement variety
+  const cameraMoves = scenes.map((s) => s.animation?.cameraMove || "parallax_float");
+  const topCam = dominantRatio(cameraMoves);
+  if (scenes.length >= 4 && topCam.ratio > 0.65) {
+    score += 1.6;
+    reasons.push(`Movimiento de cámara repetitivo (${topCam.value} en ${Math.round(topCam.ratio * 100)}%).`);
+  }
+
+  // 2. Shot framing variety & cinematic FX presence (animated_story / narrative_scenes)
+  if (plan.templateId !== "gameplay_pixelated") {
+    const shotTypes = scenes.map((s) => s.animation?.shotType || "medium_shot");
+    const topShot = dominantRatio(shotTypes);
+    if (scenes.length >= 5 && topShot.ratio > 0.65) {
+      score += 1.4;
+      reasons.push(`Encuadre repetitivo (${topShot.value} en ${Math.round(topShot.ratio * 100)}%). Alterna establishing_wide, close_up, two_shot y low_angle_hero.`);
+    }
+
+    const emptyFx = scenes.filter((s) => {
+      const hasActors = (s.animation?.actors?.length ?? 0) > 0;
+      const hasFx = s.animation?.visualFx && s.animation.visualFx !== "none";
+      return !hasActors && !hasFx;
+    });
+    if (emptyFx.length / scenes.length > 0.6) {
+      score += 1.0;
+      reasons.push("Agrega movimiento visualFx o actores en escena para mayor dinamismo.");
+    }
+  }
+
+  // 3. Unique search queries / prompt diversity
+  const promptHeads = new Set(scenes.map((s) => s.imagePrompt.trim().toLowerCase().slice(0, 48)));
+  if (scenes.length >= 4 && promptHeads.size / scenes.length < 0.6) {
+    score += 1.2;
+    reasons.push("Prompts visuales demasiado similares entre escenas.");
+  }
+
+  // 4. Retention pacing cadence for Shorts
+  if (plan.templateId === "animated_story") {
+    const totalDur = Math.max(1, scenes[scenes.length - 1].endSec - scenes[0].startSec);
+    const avgSceneDur = totalDur / scenes.length;
+    if (scenes.length < 5 || avgSceneDur > 6.5) {
+      score += 1.2;
+      reasons.push(`Ritmo lento para Shorts (${scenes.length} escenas, promedio ${avgSceneDur.toFixed(1)}s).`);
+    }
+  }
+
+  const finalScore = Number(Math.min(5, score).toFixed(2));
+  const verdict: SlideshowRiskReport["verdict"] =
+    finalScore < 2.0 ? "strong" : finalScore < 3.5 ? "acceptable" : "revise";
+
+  return { score: finalScore, verdict, reasons };
+}

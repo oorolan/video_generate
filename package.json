@@ -1,0 +1,19 @@
+{
+  "name": "video-generate-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=@video-gen/web",
+    "dev:worker": "npm run dev --workspace=@video-gen/worker",
+    "build": "npm run build --workspace=@video-gen/shared && npm run build --workspace=@video-gen/remotion && npm run build --workspace=@video-gen/worker && npm run build --workspace=@video-gen/web",
+    "typecheck": "npm run typecheck --workspace=@video-gen/shared && npm run typecheck --workspace=@video-gen/remotion && npm run typecheck --workspace=@video-gen/worker && npm run typecheck --workspace=@video-gen/web",
+    "test": "npm run test --workspace=@video-gen/shared && npm run test --workspace=@video-gen/worker"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

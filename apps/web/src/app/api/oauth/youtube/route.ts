@@ -1,0 +1,48 @@
+import { randomBytes } from "node:crypto";
+import { NextResponse } from "next/server";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+
+export async function GET() {
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.redirect(new URL("/login", baseUrl));
+
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const redirectUri =
+    process.env.GOOGLE_REDIRECT_URI || `${baseUrl}/api/oauth/youtube/callback`;
+
+  if (!clientId) {
+    return NextResponse.redirect(
+      new URL("/social?error=Falta+GOOGLE_CLIENT_ID+en+.env.local", baseUrl),
+    );
+  }
+
+  // CSRF state bound to authenticated user
+  const nonce = randomBytes(24).toString("base64url");
+  const statePayload = `${user.id}.${nonce}`;
+
+  const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+  url.searchParams.set("client_id", clientId);
+  url.searchParams.set("redirect_uri", redirectUri);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set(
+    "scope",
+    "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly",
+  );
+  url.searchParams.set("access_type", "offline");
+  url.searchParams.set("prompt", "consent");
+  url.searchParams.set("state", statePayload);
+
+  const response = NextResponse.redirect(url);
+  response.cookies.set("vf_yt_oauth_state", statePayload, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 600,
+    path: "/",
+  });
+  return response;
+}
