@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { encryptSecret } from "@video-gen/shared/crypto";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
 const FALLBACK_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -46,15 +47,17 @@ export async function GET(req: Request) {
     return NextResponse.redirect(new URL("/login", baseUrl));
   }
 
-  const redirectUri = process.env.GOOGLE_REDIRECT_URI || `${baseUrl}/api/oauth/youtube/callback`;
+  const userKeys = await getUserResolvedKeys(supabase, user.id);
+  const redirectUri =
+    userKeys.googleRedirectUri || `${baseUrl}/api/oauth/youtube/callback`;
 
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       code,
-      client_id: process.env.GOOGLE_CLIENT_ID || "",
-      client_secret: process.env.GOOGLE_CLIENT_SECRET || "",
+      client_id: userKeys.googleClientId,
+      client_secret: userKeys.googleClientSecret,
       redirect_uri: redirectUri,
       grant_type: "authorization_code",
     }),

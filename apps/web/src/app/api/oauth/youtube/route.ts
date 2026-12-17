@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
 export async function GET() {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
@@ -10,13 +11,17 @@ export async function GET() {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.redirect(new URL("/login", baseUrl));
 
-  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const userKeys = await getUserResolvedKeys(supabase, user.id);
+  const clientId = userKeys.googleClientId;
   const redirectUri =
-    process.env.GOOGLE_REDIRECT_URI || `${baseUrl}/api/oauth/youtube/callback`;
+    userKeys.googleRedirectUri || `${baseUrl}/api/oauth/youtube/callback`;
 
   if (!clientId) {
     return NextResponse.redirect(
-      new URL("/social?error=Falta+GOOGLE_CLIENT_ID+en+.env.local", baseUrl),
+      new URL(
+        "/settings?error=Falta+Google+Client+ID.+Configúralo+en+Configuración+o+en+.env.local",
+        baseUrl,
+      ),
     );
   }
 

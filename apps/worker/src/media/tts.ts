@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import type { TtsProvider, WordTiming } from "@video-gen/shared";
 import ffmpegStatic from "ffmpeg-static";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
-import { workerEnv } from "../env.js";
+import { getActiveUserKeys } from "../userKeysContext.js";
 import { measureAudioDurationSec } from "./whisper.js";
 
 const execFileAsync = promisify(execFile);
@@ -91,11 +91,12 @@ export async function synthesizeVoice(params: {
   voiceId: string;
   outDir: string;
 }): Promise<TtsSynthesisResult> {
-  if (params.provider === "openai" && workerEnv.openaiApiKey) {
-    return synthesizeOpenAi(params.text, params.voiceId, params.outDir);
+  const keys = getActiveUserKeys();
+  if (params.provider === "openai" && keys.openaiApiKey) {
+    return synthesizeOpenAi(params.text, params.voiceId, params.outDir, keys.openaiApiKey);
   }
-  if (params.provider === "elevenlabs" && workerEnv.elevenlabsApiKey) {
-    return synthesizeElevenLabs(params.text, params.voiceId, params.outDir);
+  if (params.provider === "elevenlabs" && keys.elevenlabsApiKey) {
+    return synthesizeElevenLabs(params.text, params.voiceId, params.outDir, keys.elevenlabsApiKey);
   }
   return synthesizeEdgeTts(params.text, params.voiceId || "es-MX-DaliaNeural", params.outDir);
 }
@@ -191,6 +192,7 @@ async function synthesizeOpenAi(
   text: string,
   voiceId: string,
   outDir: string,
+  apiKey: string,
 ): Promise<TtsSynthesisResult> {
   const outPath = path.join(outDir, "voiceover.mp3");
   const chunks = splitTextIntoTtsChunks(text, 3500);
@@ -201,7 +203,7 @@ async function synthesizeOpenAi(
     const res = await fetch("https://api.openai.com/v1/audio/speech", {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${workerEnv.openaiApiKey}`,
+        Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -230,12 +232,13 @@ async function synthesizeElevenLabs(
   text: string,
   voiceId: string,
   outDir: string,
+  apiKey: string,
 ): Promise<TtsSynthesisResult> {
   const targetVoice = voiceId || "21m00Tcm4TlvDq8ikWAM";
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${targetVoice}`, {
     method: "POST",
     headers: {
-      "xi-api-key": workerEnv.elevenlabsApiKey,
+      "xi-api-key": apiKey,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({

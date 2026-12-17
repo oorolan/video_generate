@@ -42,6 +42,7 @@ import {
   upsertStage,
   type JobRow,
 } from "./supabase.js";
+import { loadUserKeysForJob, runWithUserKeys } from "./userKeysContext.js";
 
 interface ProjectRow {
   id: string;
@@ -319,6 +320,11 @@ async function syncPublishJobs(params: {
 }
 
 export async function processWorkerJob(job: JobRow): Promise<void> {
+  const userKeys = await loadUserKeysForJob(job.user_id);
+  return runWithUserKeys(userKeys, () => processWorkerJobInternal(job));
+}
+
+async function processWorkerJobInternal(job: JobRow): Promise<void> {
   const supabase = getSupabaseAdmin();
 
   if (job.job_type === "run_batch_ideation") {

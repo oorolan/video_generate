@@ -11,6 +11,7 @@ import {
   splitScriptIntoContinuousParts,
 } from "@video-gen/shared";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getUserResolvedKeys } from "@/lib/userApiKeys";
 import { extractReferenceContextFromPrompt } from "@/lib/urlContext";
 
 const SemanticPlanZodSchema = z.object({
@@ -184,9 +185,16 @@ export async function POST(req: Request) {
     );
   }
 
-  const geminiKey = process.env.GEMINI_API_KEY;
+  const userKeys = await getUserResolvedKeys(supabase, user.id);
+  const geminiKey = userKeys.geminiApiKey;
   if (!geminiKey) {
-    return NextResponse.json({ error: "Falta GEMINI_API_KEY en el servidor." }, { status: 500 });
+    return NextResponse.json(
+      {
+        error:
+          "Falta tu Gemini API Key. Configúrala en Configuración (/settings) o define GEMINI_API_KEY en el servidor.",
+      },
+      { status: 400 },
+    );
   }
 
   const voiceCatalogStr = CURATED_VOICES.map(
@@ -196,7 +204,7 @@ export async function POST(req: Request) {
   const ai = new GoogleGenAI({ apiKey: geminiKey });
   const models = Array.from(
     new Set([
-      process.env.GEMINI_MODEL || "gemini-3.1-flash-lite",
+      userKeys.geminiModel || "gemini-3.1-flash-lite",
       "gemini-flash-lite-latest",
       "gemini-3.5-flash-lite",
     ]),

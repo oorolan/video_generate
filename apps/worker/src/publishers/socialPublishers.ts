@@ -2,6 +2,7 @@ import type { SocialPlatform } from "@video-gen/shared";
 import { decryptSecret, encryptSecret } from "@video-gen/shared/crypto";
 import { workerEnv } from "../env.js";
 import { getSupabaseAdmin } from "../supabase.js";
+import { getActiveUserKeys } from "../userKeysContext.js";
 
 export interface PublishInput {
   publishJobId: string;
@@ -38,12 +39,13 @@ async function refreshGoogleTokenIfNeeded(account: {
     account.encrypted_refresh_token,
     workerEnv.tokenEncryptionKey,
   );
+  const { googleClientId, googleClientSecret } = getActiveUserKeys();
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      client_id: workerEnv.googleClientId,
-      client_secret: workerEnv.googleClientSecret,
+      client_id: googleClientId,
+      client_secret: googleClientSecret,
       refresh_token: refreshToken,
       grant_type: "refresh_token",
     }),

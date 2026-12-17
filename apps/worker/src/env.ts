@@ -20,8 +20,8 @@ function optionalEnv(name: string, fallback = ""): string {
 }
 
 export const workerEnv = {
-  supabaseUrl: optionalEnv("NEXT_PUBLIC_SUPABASE_URL"),
-  supabaseServiceKey: optionalEnv("SUPABASE_SERVICE_ROLE_KEY"),
+  supabaseUrl: optionalEnv("NEXT_PUBLIC_SUPABASE_URL") || optionalEnv("SUPABASE_URL"),
+  supabaseServiceKey: optionalEnv("SUPABASE_SERVICE_ROLE_KEY") || optionalEnv("SUPABASE_SECRET_KEY"),
   geminiApiKey: optionalEnv("GEMINI_API_KEY"),
   geminiModel: optionalEnv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
   geminiProModel: optionalEnv("GEMINI_PRO_MODEL", "gemini-3.5-flash"),
@@ -53,8 +53,12 @@ export function assertWorkerEnv(): void {
   const missing: string[] = [];
   if (!workerEnv.supabaseUrl) missing.push("NEXT_PUBLIC_SUPABASE_URL");
   if (!workerEnv.supabaseServiceKey) missing.push("SUPABASE_SERVICE_ROLE_KEY");
-  if (!workerEnv.geminiApiKey) missing.push("GEMINI_API_KEY");
   if (missing.length > 0) {
     throw new Error(`Missing required worker environment variables: ${missing.join(", ")}`);
+  }
+  if (!workerEnv.geminiApiKey) {
+    console.warn(
+      "[worker] Sin GEMINI_API_KEY global; se usará la clave configurada por cada usuario en /settings.",
+    );
   }
 }

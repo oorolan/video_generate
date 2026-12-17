@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Clapperboard, FolderKanban, LogOut, Plus, Youtube } from "lucide-react";
+import { Clapperboard, FolderKanban, KeyRound, LogOut, Plus, Youtube } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const NAV_ITEMS = [
   { href: "/studio/new", label: "Crear video", icon: Plus },
   { href: "/studio", label: "Mis videos", icon: FolderKanban },
   { href: "/social", label: "Canal YouTube", icon: Youtube },
+  { href: "/settings", label: "APIs", icon: KeyRound },
 ];
 
 export function Navbar() {

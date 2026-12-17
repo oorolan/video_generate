@@ -1,0 +1,84 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { decryptSecret } from "@video-gen/shared/crypto";
+import { workerEnv } from "./env.js";
+import { getSupabaseAdmin } from "./supabase.js";
+
+export interface ActiveUserKeys {
+  geminiApiKey: string;
+  geminiModel: string;
+  geminiImageModel: string;
+  openaiApiKey: string;
+  elevenlabsApiKey: string;
+  pexelsApiKey: string;
+  pixabayApiKey: string;
+  googleClientId: string;
+  googleClientSecret: string;
+}
+
+const keyStorage = new AsyncLocalStorage<ActiveUserKeys>();
+
+function defaultWorkerKeys(): ActiveUserKeys {
+  return {
+    geminiApiKey: workerEnv.geminiApiKey,
+    geminiModel: workerEnv.geminiModel,
+    geminiImageModel: workerEnv.geminiImageModel,
+    openaiApiKey: workerEnv.openaiApiKey,
+    elevenlabsApiKey: workerEnv.elevenlabsApiKey,
+    pexelsApiKey: workerEnv.pexelsApiKey,
+    pixabayApiKey: workerEnv.pixabayApiKey,
+    googleClientId: workerEnv.googleClientId,
+    googleClientSecret: workerEnv.googleClientSecret,
+  };
+}
+
+function tryDecrypt(encrypted: string | null | undefined): string {
+  if (!encrypted) return "";
+  try {
+    return decryptSecret(encrypted, workerEnv.tokenEncryptionKey).trim();
+  } catch {
+    return "";
+  }
+}
+
+export function getActiveUserKeys(): ActiveUserKeys {
+  return keyStorage.getStore() ?? defaultWorkerKeys();
+}
+
+export async function runWithUserKeys<T>(
+  keys: ActiveUserKeys,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return keyStorage.run(keys, fn);
+}
+
+export async function loadUserKeysForJob(userId: string): Promise<ActiveUserKeys> {
+  const defaults = defaultWorkerKeys();
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from("user_api_keys")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+
+    if (error || !data) {
+      return defaults;
+    }
+
+    const row = data as Record<string, string | null | undefined>;
+    return {
+      geminiApiKey: tryDecrypt(row.encrypted_gemini_api_key) || defaults.geminiApiKey,
+      geminiModel: row.gemini_model?.trim() || defaults.geminiModel,
+      geminiImageModel: row.gemini_image_model?.trim() || defaults.geminiImageModel,
+      openaiApiKey: tryDecrypt(row.encrypted_openai_api_key) || defaults.openaiApiKey,
+      elevenlabsApiKey: tryDecrypt(row.encrypted_elevenlabs_api_key) || defaults.elevenlabsApiKey,
+      pexelsApiKey: tryDecrypt(row.encrypted_pexels_api_key) || defaults.pexelsApiKey,
+      pixabayApiKey: tryDecrypt(row.encrypted_pixabay_api_key) || defaults.pixabayApiKey,
+      googleClientId: row.google_client_id?.trim() || defaults.googleClientId,
+      googleClientSecret:
+        tryDecrypt(row.encrypted_google_client_secret) || defaults.googleClientSecret,
+    };
+  } catch {
+    return defaults;
+  }
+}

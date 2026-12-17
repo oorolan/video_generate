@@ -1,5 +1,5 @@
 import { generateImageWithGemini } from "./geminiClient.js";
-import { workerEnv } from "../env.js";
+import { getActiveUserKeys } from "../userKeysContext.js";
 
 const CINEMA_STYLE_SUFFIX =
   "cinematic animated film frame, dramatic volumetric lighting, rich color grading, deep atmospheric perspective, crisp 4k detail, vertical 9:16 framing, no text, no watermarks, no UI boxes";
@@ -82,13 +82,15 @@ export async function searchStockMediaFallback(
   assetType: "video" | "image";
   source: "pexels" | "pixabay" | "openverse";
 } | null> {
-  if (workerEnv.pexelsApiKey) {
+  const { pexelsApiKey, pixabayApiKey } = getActiveUserKeys();
+
+  if (pexelsApiKey) {
     try {
       const endpoint = preferVideo
         ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=3`
         : `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=3`;
       const res = await fetch(endpoint, {
-        headers: { Authorization: workerEnv.pexelsApiKey },
+        headers: { Authorization: pexelsApiKey },
         signal: AbortSignal.timeout(6000),
       });
       if (res.ok) {
@@ -109,11 +111,11 @@ export async function searchStockMediaFallback(
     }
   }
 
-  if (workerEnv.pixabayApiKey) {
+  if (pixabayApiKey) {
     try {
       const endpoint = preferVideo
-        ? `https://pixabay.com/api/videos/?key=${workerEnv.pixabayApiKey}&q=${encodeURIComponent(query)}&per_page=3`
-        : `https://pixabay.com/api/?key=${workerEnv.pixabayApiKey}&q=${encodeURIComponent(query)}&orientation=vertical&per_page=3`;
+        ? `https://pixabay.com/api/videos/?key=${pixabayApiKey}&q=${encodeURIComponent(query)}&per_page=3`
+        : `https://pixabay.com/api/?key=${pixabayApiKey}&q=${encodeURIComponent(query)}&orientation=vertical&per_page=3`;
       const res = await fetch(endpoint, { signal: AbortSignal.timeout(6000) });
       if (res.ok) {
         const json = (await res.json()) as Record<string, unknown>;

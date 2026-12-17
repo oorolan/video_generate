@@ -1,15 +1,23 @@
 import { GoogleGenAI } from "@google/genai";
 import { parseStructuredJsonResponse } from "@video-gen/shared";
 import type { z } from "zod";
-import { workerEnv } from "../env.js";
+import { getActiveUserKeys } from "../userKeysContext.js";
 
-let _ai: GoogleGenAI | null = null;
+const clientCache = new Map<string, GoogleGenAI>();
 
 export function getGeminiClient(): GoogleGenAI {
-  if (!_ai) {
-    _ai = new GoogleGenAI({ apiKey: workerEnv.geminiApiKey });
+  const apiKey = getActiveUserKeys().geminiApiKey;
+  if (!apiKey) {
+    throw new Error(
+      "Falta tu Gemini API Key. Configúrala en Configuración (/settings) o en .env.local.",
+    );
   }
-  return _ai;
+  let client = clientCache.get(apiKey);
+  if (!client) {
+    client = new GoogleGenAI({ apiKey });
+    clientCache.set(apiKey, client);
+  }
+  return client;
 }
 
 function isTransientGeminiError(err: unknown): boolean {
@@ -40,7 +48,7 @@ export async function generateStructuredJson<T>(params: {
   useSearchGrounding?: boolean;
 }): Promise<{ data: T; groundingSources: Array<{ title: string; url?: string }> }> {
   const ai = getGeminiClient();
-  const primaryModel = params.model || workerEnv.geminiModel;
+  const primaryModel = params.model || getActiveUserKeys().geminiModel;
   const candidateModels = Array.from(
     new Set([
       primaryModel,
@@ -121,11 +129,12 @@ export async function generateStructuredJson<T>(params: {
 export async function generateImageWithGemini(prompt: string): Promise<Buffer | null> {
   try {
     const ai = getGeminiClient();
+    const imageModel = getActiveUserKeys().geminiImageModel;
     const fullPrompt = `${prompt}. Vertical 9:16 composition, vibrant lighting, crisp details, no text overlays.`;
 
-    if (workerEnv.geminiImageModel.startsWith("imagen-")) {
+    if (imageModel.startsWith("imagen-")) {
       const res = await ai.models.generateImages({
-        model: workerEnv.geminiImageModel,
+        model: imageModel,
         prompt: fullPrompt,
         config: {
           numberOfImages: 1,
@@ -138,7 +147,7 @@ export async function generateImageWithGemini(prompt: string): Promise<Buffer | 
     }
 
     const res = await ai.models.generateContent({
-      model: workerEnv.geminiImageModel,
+      model: imageModel,
       contents: fullPrompt,
       config: {
         abortSignal: AbortSignal.timeout(20_000),

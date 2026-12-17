@@ -9,12 +9,15 @@ import {
 } from "@video-gen/shared";
 import { decryptSecret, encryptSecret } from "@video-gen/shared/crypto";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
 const FALLBACK_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 async function fetchYoutubeTrendingVideos(
   query: string,
   userId: string,
+  googleClientId: string,
+  googleClientSecret: string,
 ): Promise<TrendingVideoSummary[]> {
   try {
     const supabase = await createSupabaseServerClient();
@@ -40,8 +43,8 @@ async function fetchYoutubeTrendingVideos(
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams({
-            client_id: process.env.GOOGLE_CLIENT_ID || "",
-            client_secret: process.env.GOOGLE_CLIENT_SECRET || "",
+            client_id: googleClientId,
+            client_secret: googleClientSecret,
             refresh_token: refreshToken,
             grant_type: "refresh_token",
           }),
@@ -139,12 +142,24 @@ export async function POST(req: Request) {
   }
 
   const input = parsed.data;
+  const userKeys = await getUserResolvedKeys(supabase, user.id);
   const searchQuery = (input.topic || input.instruction).slice(0, 80);
-  const trendingVideos = await fetchYoutubeTrendingVideos(searchQuery, user.id);
+  const trendingVideos = await fetchYoutubeTrendingVideos(
+    searchQuery,
+    user.id,
+    userKeys.googleClientId,
+    userKeys.googleClientSecret,
+  );
 
-  const geminiKey = process.env.GEMINI_API_KEY;
+  const geminiKey = userKeys.geminiApiKey;
   if (!geminiKey) {
-    return NextResponse.json({ error: "Falta GEMINI_API_KEY en el servidor" }, { status: 500 });
+    return NextResponse.json(
+      {
+        error:
+          "Falta tu Gemini API Key. Configúrala en /settings o define GEMINI_API_KEY en el servidor.",
+      },
+      { status: 400 },
+    );
   }
 
   const ai = new GoogleGenAI({ apiKey: geminiKey });
@@ -180,7 +195,7 @@ ${
 }`;
 
   const models = [
-    process.env.GEMINI_MODEL || "gemini-3.1-flash-lite",
+    userKeys.geminiModel || "gemini-3.1-flash-lite",
     "gemini-flash-lite-latest",
     "gemini-3.5-flash-lite",
   ];
