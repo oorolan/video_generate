@@ -91,9 +91,9 @@ export default function SocialConsolePage() {
   return (
     <div className="min-h-screen pb-16">
       <Navbar />
-      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-        <div className="flex flex-wrap items-end justify-between gap-4 pb-5">
-          <div>
+      <main className="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8">
+        <div className="flex flex-col items-start justify-between gap-3 pb-5 sm:flex-row sm:items-end sm:gap-4">
+          <div className="min-w-0">
             <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900">
               Canal de YouTube
             </h1>
@@ -103,7 +103,7 @@ export default function SocialConsolePage() {
           </div>
           <a
             href="/api/oauth/youtube"
-            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-700 sm:text-sm"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-red-700 sm:w-auto sm:py-2 sm:text-sm"
           >
             <Link2 className="h-4 w-4" />
             Conectar canal
@@ -128,7 +128,7 @@ export default function SocialConsolePage() {
           </div>
         )}
 
-        <div className="divide-y divide-gray-200 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+        <div className="divide-y divide-gray-200 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
           <section className="pb-6">
             <h2 className="font-display text-sm font-bold text-gray-900">Canales vinculados</h2>
 
@@ -147,9 +147,9 @@ export default function SocialConsolePage() {
                       key={acc.id}
                       className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center"
                     >
-                      <div>
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-sm font-semibold text-gray-900">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <span className="break-words text-sm font-semibold text-gray-900">
                             {acc.account_name}
                           </span>
                           <span
@@ -160,7 +160,7 @@ export default function SocialConsolePage() {
                             {needsReauth ? "Requiere reconectar" : "Activo"}
                           </span>
                         </div>
-                        <p className="mt-0.5 font-mono text-xs text-gray-500">
+                        <p className="mt-0.5 break-all font-mono text-xs text-gray-500">
                           {acc.external_account_id}
                         </p>
                         {needsReauth && acc.metadata?.lastRefreshError && (
@@ -209,58 +209,103 @@ export default function SocialConsolePage() {
                 Todavía no hay publicaciones registradas.
               </p>
             ) : (
-              <div className="mt-4 overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-gray-200 text-gray-500">
-                    <tr>
-                      <th className="py-2 pr-4 font-semibold">Video</th>
-                      <th className="py-2 pr-4 font-semibold">Estado</th>
-                      <th className="py-2 pr-4 font-semibold">Modo</th>
-                      <th className="py-2 font-semibold">Enlace</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {publishJobs.map((pj) => {
-                      const meta = STATUS_META[pj.status] ?? {
-                        label: pj.status,
-                        cls: "text-gray-700",
-                      };
-                      return (
-                        <tr key={pj.id}>
-                          <td className="py-3 pr-4 font-semibold text-gray-900">
+              <>
+                {/* Vista móvil en tarjetas limpias (sin desborde ni scroll lateral) */}
+                <ul className="mt-4 divide-y divide-gray-100 sm:hidden">
+                  {publishJobs.map((pj) => {
+                    const meta = STATUS_META[pj.status] ?? {
+                      label: pj.status,
+                      cls: "text-gray-700",
+                    };
+                    return (
+                      <li key={pj.id} className="space-y-1.5 py-3 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="min-w-0 flex-1 break-words font-semibold text-gray-900">
                             {pj.projects?.title || pj.title || "Video"}
-                          </td>
-                          <td className="py-3 pr-4">
-                            <span className={`font-semibold ${meta.cls}`}>{meta.label}</span>
-                            {pj.error_message && (
-                              <p className="mt-0.5 max-w-xs truncate text-[11px] text-rose-600">
-                                {pj.error_message}
-                              </p>
-                            )}
-                          </td>
-                          <td className="py-3 pr-4 text-gray-600">
-                            {pj.dry_run ? "Simulación" : "Real"}
-                          </td>
-                          <td className="py-3">
-                            {pj.external_post_url ? (
-                              <a
-                                href={pj.external_post_url}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
-                              >
-                                Ver <ExternalLink className="h-3 w-3" />
-                              </a>
-                            ) : (
-                              <span className="text-gray-400">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                          </span>
+                          <span className={`shrink-0 font-semibold ${meta.cls}`}>
+                            {meta.label}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-gray-600">
+                          <span>Modo: {pj.dry_run ? "Simulación" : "Real"}</span>
+                          {pj.external_post_url ? (
+                            <a
+                              href={pj.external_post_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
+                            >
+                              Ver <ExternalLink className="h-3 w-3" />
+                            </a>
+                          ) : (
+                            <span className="text-gray-400">Sin enlace</span>
+                          )}
+                        </div>
+                        {pj.error_message && (
+                          <p className="break-words text-[11px] text-rose-600">
+                            {pj.error_message}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {/* Vista tabla en escritorio */}
+                <div className="mt-4 hidden overflow-x-auto sm:block">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-gray-200 text-gray-500">
+                      <tr>
+                        <th className="py-2 pr-4 font-semibold">Video</th>
+                        <th className="py-2 pr-4 font-semibold">Estado</th>
+                        <th className="py-2 pr-4 font-semibold">Modo</th>
+                        <th className="py-2 font-semibold">Enlace</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {publishJobs.map((pj) => {
+                        const meta = STATUS_META[pj.status] ?? {
+                          label: pj.status,
+                          cls: "text-gray-700",
+                        };
+                        return (
+                          <tr key={pj.id}>
+                            <td className="py-3 pr-4 font-semibold text-gray-900">
+                              {pj.projects?.title || pj.title || "Video"}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <span className={`font-semibold ${meta.cls}`}>{meta.label}</span>
+                              {pj.error_message && (
+                                <p className="mt-0.5 max-w-xs truncate text-[11px] text-rose-600">
+                                  {pj.error_message}
+                                </p>
+                              )}
+                            </td>
+                            <td className="py-3 pr-4 text-gray-600">
+                              {pj.dry_run ? "Simulación" : "Real"}
+                            </td>
+                            <td className="py-3">
+                              {pj.external_post_url ? (
+                                <a
+                                  href={pj.external_post_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
+                                >
+                                  Ver <ExternalLink className="h-3 w-3" />
+                                </a>
+                              ) : (
+                                <span className="text-gray-400">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
         </div>

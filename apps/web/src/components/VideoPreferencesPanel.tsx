@@ -271,19 +271,19 @@ function SectionCard({
   children: React.ReactNode;
 }) {
   return (
-    <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+    <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 pb-3.5">
-        <div className="flex items-start gap-3">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700">
             {icon}
           </div>
-          <div>
+          <div className="min-w-0">
             <h2 className="font-display text-base font-bold text-gray-900">{title}</h2>
             <p className="text-xs text-gray-600">{subtitle}</p>
           </div>
         </div>
         {badge && (
-          <span className="rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
+          <span className="shrink-0 rounded-full bg-zinc-100 px-2.5 py-0.5 text-[11px] font-medium text-zinc-700">
             {badge}
           </span>
         )}
@@ -679,11 +679,11 @@ export function VideoPreferencesPanel({
         title="Voz de narración y mezcla de audio"
         subtitle="Filtra por proveedor real y escucha una muestra con tus parámetros aplicados."
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex rounded-xl border border-gray-200 bg-gray-100 p-1">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <div className="grid w-full grid-cols-3 rounded-xl border border-gray-200 bg-gray-100 p-1 sm:inline-flex sm:w-auto">
             {(
               [
-                { id: "edge_tts", label: "Edge-TTS (Gratis)" },
+                { id: "edge_tts", label: "Edge-TTS" },
                 { id: "openai", label: "OpenAI TTS" },
                 { id: "elevenlabs", label: "ElevenLabs" },
               ] as const
@@ -701,7 +701,7 @@ export function VideoPreferencesPanel({
                       default_voice_id: nextVoices[0]?.id ?? prefs.default_voice_id,
                     });
                   }}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`truncate rounded-lg px-2 py-1.5 text-center text-xs font-semibold transition sm:px-3 ${
                     active ? "bg-white text-gray-900 shadow-sm" : "text-gray-600 hover:text-gray-900"
                   }`}
                 >
@@ -766,10 +766,10 @@ export function VideoPreferencesPanel({
                     : "border-gray-200 hover:border-gray-300"
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-semibold text-gray-900">{v.name}</span>
-                    <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="truncate text-sm font-semibold text-gray-900">{v.name}</span>
+                    <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
                       {v.accentLabel}
                     </span>
                   </div>
@@ -1255,11 +1255,11 @@ export function VideoPreferencesPanel({
       </SectionCard>
 
       {/* Barra de acciones */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+      <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 sm:w-auto"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Restablecer valores
@@ -1268,7 +1268,7 @@ export function VideoPreferencesPanel({
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 sm:w-auto"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Guardar preferencias

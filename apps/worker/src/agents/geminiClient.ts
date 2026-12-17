@@ -129,6 +129,7 @@ export async function generateStructuredJson<T>(params: {
 export async function generateImageWithGemini(
   prompt: string,
   aspectRatio: "9:16" | "1:1" | "16:9" = "9:16",
+  styleHint?: string,
 ): Promise<Buffer | null> {
   try {
     const ai = getGeminiClient();
@@ -139,7 +140,8 @@ export async function generateImageWithGemini(
         : aspectRatio === "1:1"
           ? "Square 1:1 balanced composition"
           : "Vertical 9:16 composition";
-    const fullPrompt = `${prompt}. ${orientationLabel}, vibrant lighting, crisp details, no text overlays.`;
+    const visualStyle = styleHint || "cinematic editorial illustration, vibrant lighting, crisp details";
+    const fullPrompt = `${prompt}. ${visualStyle}, ${orientationLabel}, high visual richness, no text overlays, no watermarks.`;
 
     if (imageModel.startsWith("imagen-")) {
       const res = await ai.models.generateImages({

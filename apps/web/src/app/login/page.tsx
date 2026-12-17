@@ -55,8 +55,8 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-12">
-      <div className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">
+    <main className="flex min-h-screen items-center justify-center px-3.5 py-8 sm:px-4 sm:py-12">
+      <div className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-7">
         <Link
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900"

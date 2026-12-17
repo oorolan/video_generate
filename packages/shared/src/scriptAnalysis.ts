@@ -32,6 +32,24 @@ export function formatDurationLabel(totalSeconds: number): string {
   return `${mins} min ${rem} s`;
 }
 
+export function sanitizeSourceTextForPrompt(raw: string): string {
+  return raw
+    .replace(
+      /^\s*(?:por\s+favor\s+)?(?:genera|crea|haz|hazme|produce|arma)\s+(?:un\s+|una\s+|unos\s+|\d+\s+)?(?:videos?|shorts?|reels?|episodios?|series?)\s+(?:de|sobre|acerca\s+de|con)?\s*(?:este\s+tema|esto|el\s+siguiente\s+texto)?\s*[:\-–—]?\s*/i,
+      "",
+    )
+    .replace(/[\uF0B7\u2022\u25AA\u25AB\u25CF\u25CB]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function detectExplicitVerbatimIntent(raw: string): boolean {
+  const head = raw.slice(0, 260).toLowerCase();
+  return /\b(usa\s+este\s+guion(\s+exacto)?|narra\s+literalmente|texto\s+exacto|palabra\s+por\s+palabra|tal\s+cual(\s+est[aá])?|sin\s+cambiar\s+palabras)\b/i.test(
+    head,
+  );
+}
+
 export function analyzeTextLength(rawText: string): TextLengthAnalysis {
   const cleanSpoken = rawText.replace(/https?:\/\/\S+/gi, " ").trim();
   const words = cleanSpoken.split(/\s+/).filter(Boolean);

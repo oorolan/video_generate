@@ -65,7 +65,7 @@ interface ProjectRow {
   youtubePublish: YoutubePublishInfo | null;
 }
 
-type ExecutionDecision = "series" | "single_summary" | "full_video";
+type ExecutionDecision = "series" | "single_summary" | "full_video" | "verbatim_script";
 
 const EXAMPLES = [
   {
@@ -399,11 +399,11 @@ export default function StudioDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen pb-32">
+    <div className="min-h-screen pb-36">
       <Navbar />
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
         {/* Bloque 1: Compositor compacto arriba */}
-        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+        <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
           {pendingAnalysis ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -433,7 +433,12 @@ export default function StudioDashboardPage() {
               <div className="grid gap-3 md:grid-cols-3">
                 <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4">
                   <p className="text-xs font-bold text-blue-700">Recomendado</p>
-                  <h2 className="mt-0.5 text-sm font-bold text-gray-900">Serie continua</h2>
+                  <h2 className="mt-0.5 text-sm font-bold text-gray-900">
+                    Serie investigada y guionizada
+                  </h2>
+                  <p className="mt-1 text-xs text-gray-600">
+                    Cada episodio se investiga, contextualiza y redacta con intro, cuerpo y cierre.
+                  </p>
                   <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                     {availableSeriesOptions.map((n) => (
                       <button
@@ -465,15 +470,15 @@ export default function StudioDashboardPage() {
                     ) : (
                       <Layers className="h-3.5 w-3.5" />
                     )}
-                    Crear {seriesCount} partes
+                    Crear {seriesCount} episodios
                   </button>
                 </div>
 
                 <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-gray-50 p-4">
                   <div>
-                    <h2 className="text-sm font-bold text-gray-900">1 Short resumen (~50 s)</h2>
+                    <h2 className="text-sm font-bold text-gray-900">1 Video resumen (~50 s)</h2>
                     <p className="mt-1 text-xs text-gray-600">
-                      Condensa las ideas clave en un solo video directo.
+                      Investiga el tema y condensa las ideas clave en un guion completo.
                     </p>
                   </div>
                   <button
@@ -489,20 +494,30 @@ export default function StudioDashboardPage() {
                 <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-gray-50 p-4">
                   <div>
                     <h2 className="text-sm font-bold text-gray-900">
-                      Video completo (~{pendingAnalysis.formattedDuration})
+                      Video desarrollado (~{Math.min(120, Math.max(45, pendingAnalysis.estimatedSeconds))} s)
                     </h2>
                     <p className="mt-1 text-xs text-gray-600">
-                      Narra todo tu texto íntegro de principio a fin.
+                      Investiga y guioniza todo tu material con intro, contexto, desarrollo y cierre.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => void submitCreation("full_video")}
-                    className="mt-3 w-full rounded-lg border border-gray-300 bg-white py-2 text-xs font-semibold text-gray-900 hover:bg-gray-100 disabled:opacity-50"
-                  >
-                    Crear completo
-                  </button>
+                  <div className="mt-3 space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void submitCreation("full_video")}
+                      className="w-full rounded-lg border border-gray-300 bg-white py-2 text-xs font-semibold text-gray-900 hover:bg-gray-100 disabled:opacity-50"
+                    >
+                      Desarrollar video completo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() => void submitCreation("verbatim_script")}
+                      className="w-full text-center text-[11px] font-medium text-gray-500 underline hover:text-gray-800 disabled:opacity-50"
+                    >
+                      ¿Ya es tu guion final? Narrar palabra por palabra
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -545,9 +560,9 @@ export default function StudioDashboardPage() {
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-600">
-                  <div className="flex items-center gap-2">
+              <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-gray-600 sm:gap-x-4">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-gray-500">Ejemplos:</span>
                     {EXAMPLES.map((ex) => (
                       <button
@@ -579,7 +594,7 @@ export default function StudioDashboardPage() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:opacity-50"
+                  className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:opacity-50 sm:w-auto"
                 >
                   {submitting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -616,8 +631,8 @@ export default function StudioDashboardPage() {
 
         {/* Bloque 2: Lista de videos */}
         <section className="mt-8" aria-live="polite">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
-            <div className="flex flex-wrap items-center gap-5">
+          <div className="flex flex-col gap-3 border-b border-gray-200 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+            <div className="flex items-center gap-4 overflow-x-auto pb-1 sm:flex-wrap sm:gap-5 sm:pb-0">
               {[
                 { id: "all", label: `Todos (${projects.length})` },
                 { id: "running", label: `En proceso (${runningCount})` },
@@ -629,7 +644,7 @@ export default function StudioDashboardPage() {
                   key={tab.id}
                   type="button"
                   onClick={() => setFilter(tab.id)}
-                  className={`border-b-2 pb-1 text-xs font-semibold transition sm:text-sm ${
+                  className={`whitespace-nowrap border-b-2 pb-1 text-xs font-semibold transition sm:text-sm ${
                     filter === tab.id
                       ? "border-zinc-900 text-gray-900"
                       : "border-transparent text-gray-500 hover:text-gray-900"
@@ -640,21 +655,23 @@ export default function StudioDashboardPage() {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <Link
                 href="/social"
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900"
               >
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     hasActiveYoutube ? "bg-emerald-500" : "bg-amber-500"
                   }`}
                 />
-                {hasActiveYoutube ? youtubeAccountName || "YouTube conectado" : "Modo simulación"}
+                <span className="truncate max-w-[180px]">
+                  {hasActiveYoutube ? youtubeAccountName || "YouTube conectado" : "Modo simulación"}
+                </span>
               </Link>
 
               {projects.length > 2 && (
-                <div className="relative">
+                <div className="relative w-full sm:w-44">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
                   <input
                     type="search"
@@ -662,7 +679,7 @@ export default function StudioDashboardPage() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Buscar..."
                     aria-label="Buscar proyectos"
-                    className="w-44 rounded-lg border border-gray-300 bg-white py-1 pl-8 pr-2.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                    className="w-full rounded-lg border border-gray-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600 sm:py-1"
                   />
                 </div>
               )}
@@ -724,16 +741,16 @@ export default function StudioDashboardPage() {
                 return (
                   <article
                     key={p.id}
-                    className={`flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition ${
+                    className={`flex min-w-0 flex-col justify-between overflow-hidden rounded-2xl border bg-white p-3.5 shadow-sm transition sm:p-4 ${
                       selected
                         ? "border-zinc-900 ring-1 ring-zinc-900"
                         : "border-gray-200 hover:border-gray-300"
                     }`}
                   >
-                    <div className="flex gap-3.5">
+                    <div className="flex min-w-0 gap-3 sm:gap-3.5">
                       <Link
                         href={`/projects/${p.id}`}
-                        className="relative flex aspect-[9/16] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-900 text-white"
+                        className="relative flex aspect-[9/16] w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-900 text-white sm:w-[72px]"
                         aria-label={`Abrir ${p.title}`}
                       >
                         {p.thumbnail_url ? (
@@ -783,11 +800,13 @@ export default function StudioDashboardPage() {
                           )}
                         </div>
 
-                        <Link href={`/projects/${p.id}`} className="group mt-2 block">
-                          <h3 className="line-clamp-2 font-display text-sm font-bold leading-snug text-gray-900 group-hover:text-blue-600">
+                        <Link href={`/projects/${p.id}`} className="group mt-2 block min-w-0">
+                          <h3 className="line-clamp-2 break-words font-display text-sm font-bold leading-snug text-gray-900 group-hover:text-blue-600">
                             {p.title}
                           </h3>
-                          <p className="mt-1 line-clamp-2 text-xs text-gray-600">{p.topic}</p>
+                          <p className="mt-1 line-clamp-2 break-words text-xs text-gray-600">
+                            {p.topic}
+                          </p>
                         </Link>
                       </div>
                     </div>
@@ -864,8 +883,8 @@ export default function StudioDashboardPage() {
       </main>
 
       {selectedIds.size > 0 && (
-        <div className="fixed inset-x-0 bottom-4 z-50 mx-auto max-w-4xl px-4">
-          <div className="flex flex-col gap-3 rounded-2xl border border-gray-300 bg-white/95 p-4 shadow-xl backdrop-blur-md">
+        <div className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-4xl px-3 sm:px-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-gray-300 bg-white/95 p-3.5 shadow-xl backdrop-blur-md sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-3 font-medium text-gray-700">
                 <span className="font-bold text-gray-900">{selectedIds.size} seleccionado(s)</span>
@@ -921,7 +940,7 @@ export default function StudioDashboardPage() {
                       value={scheduledFor}
                       onChange={(e) => setScheduledFor(e.target.value)}
                       aria-label="Fecha y hora de publicación"
-                      className="rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-900"
+                      className="w-full max-w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 sm:w-auto sm:py-1"
                     />
                   )}
 
@@ -929,7 +948,7 @@ export default function StudioDashboardPage() {
                     type="button"
                     disabled={bulkBusy}
                     onClick={() => void runBulkAction("publish")}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50 sm:w-auto sm:py-1.5"
                   >
                     {bulkBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -487,6 +487,7 @@ export const PromptExecutionDecisionSchema = z.enum([
   "series",
   "single_summary",
   "full_video",
+  "verbatim_script",
 ]);
 export type PromptExecutionDecision = z.infer<typeof PromptExecutionDecisionSchema>;
 

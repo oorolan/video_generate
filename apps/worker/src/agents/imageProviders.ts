@@ -1,8 +1,25 @@
 import { generateImageWithGemini } from "./geminiClient.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
-const CINEMA_STYLE_BASE =
+const DEFAULT_CINEMA_STYLE =
   "cinematic animated film frame, dramatic volumetric lighting, rich color grading, deep atmospheric perspective, crisp 4k detail, no text, no watermarks, no UI boxes";
+
+export function resolveVisualStylePromptHint(visualStyle?: string): string {
+  switch (visualStyle) {
+    case "flat_vector":
+      return "clean stylized 2D flat vector editorial illustration in Kurzgesagt aesthetic, rich geometric depth, vibrant atmospheric lighting, crisp silhouettes, no text, no watermarks";
+    case "vector_characters":
+      return "stylized 2D animated storytelling background scene, rich atmospheric storybook depth, clean editorial lighting, room in foreground, no text, no watermarks";
+    case "isometric":
+      return "isometric 3D vector diorama illustration, detailed architectural precision, clean studio lighting, glowing accents, no text, no watermarks";
+    case "whiteboard":
+      return "clean hand-drawn editorial ink and marker sketch illustration on warm cream paper background, crisp minimalist shading, no text, no watermarks";
+    case "line_art":
+      return "luminous golden minimalist continuous line-art illustration on deep obsidian dark background, dramatic contrast, no text, no watermarks";
+    default:
+      return DEFAULT_CINEMA_STYLE;
+  }
+}
 
 export type ImageAspectRatio = "9:16" | "1:1" | "16:9";
 
@@ -52,9 +69,10 @@ export async function generatePollinationsImage(
   prompt: string,
   seed: number,
   aspectRatio: ImageAspectRatio = "9:16",
+  styleHint?: string,
 ): Promise<Buffer | null> {
   const cfg = resolveAspectConfig(aspectRatio);
-  const fullPrompt = `${prompt}, ${CINEMA_STYLE_BASE}, ${cfg.framing}`;
+  const fullPrompt = `${prompt}, ${styleHint || DEFAULT_CINEMA_STYLE}, ${cfg.framing}`;
   const encoded = encodeURIComponent(fullPrompt.slice(0, 480));
   const url = `https://image.pollinations.ai/prompt/${encoded}?width=${cfg.width}&height=${cfg.height}&model=flux&nologo=true&seed=${Math.abs(seed)}`;
 
@@ -79,13 +97,14 @@ export async function generateCinematicSceneImage(
   prompt: string,
   seed: number,
   aspectRatio: ImageAspectRatio = "9:16",
+  styleHint?: string,
 ): Promise<{ buffer: Buffer; source: "gemini_imagen" | "pollinations" } | null> {
-  const geminiBuf = await generateImageWithGemini(prompt, aspectRatio);
+  const geminiBuf = await generateImageWithGemini(prompt, aspectRatio, styleHint);
   if (geminiBuf && geminiBuf.byteLength >= 4000) {
     return { buffer: geminiBuf, source: "gemini_imagen" };
   }
 
-  const pollinationsBuf = await generatePollinationsImage(prompt, seed, aspectRatio);
+  const pollinationsBuf = await generatePollinationsImage(prompt, seed, aspectRatio, styleHint);
   if (pollinationsBuf) {
     return { buffer: pollinationsBuf, source: "pollinations" };
   }

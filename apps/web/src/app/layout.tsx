@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -26,13 +26,20 @@ export const metadata: Metadata = {
     "Produce videos verticales 9:16 con guion, escenas animadas, voz neural, subtítulos sincronizados y publicación directa en YouTube Shorts.",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F3F4F6",
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="es"
       className={`${bricolage.variable} ${dmSans.variable} ${ibmPlexMono.variable}`}
     >
-      <body className="min-h-screen bg-vf-canvas text-slate-900 antialiased selection:bg-blue-600/15 selection:text-blue-900">
+      <body className="min-h-screen overflow-x-hidden bg-vf-canvas text-slate-900 antialiased selection:bg-blue-600/15 selection:text-blue-900">
         {children}
       </body>
     </html>

@@ -46,8 +46,8 @@ export default async function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#F3F4F6]">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
+      <header className="border-b border-gray-200 bg-white pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4 sm:px-6">
           <div className="flex items-center gap-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white">
               <Clapperboard className="h-3.5 w-3.5 stroke-[2.2]" />
@@ -63,20 +63,20 @@ export default async function HomePage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl px-6 py-14 lg:py-20">
-        <div className="grid items-center gap-12 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <h1 className="font-display text-4xl font-bold leading-[1.08] tracking-tight text-gray-900 sm:text-5xl">
+      <main className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:py-20">
+        <div className="grid items-center gap-10 lg:grid-cols-12 lg:gap-12">
+          <div className="min-w-0 lg:col-span-7">
+            <h1 className="font-display text-3xl font-bold leading-[1.1] tracking-tight text-gray-900 sm:text-5xl">
               De una idea o guion a YouTube Shorts listos para publicar
             </h1>
 
-            <p className="mt-4 max-w-xl text-base leading-relaxed text-gray-600">
+            <p className="mt-4 max-w-xl text-sm leading-relaxed text-gray-600 sm:text-base">
               Escribe un tema, genera varios episodios seguidos o pega tu guion. Cada etapa
               produce las escenas, la locución con subtítulos sincronizados y el MP4 vertical para
               que revises antes de subir.
             </p>
 
-            <div className="mt-8 flex items-center gap-4">
+            <div className="mt-7 flex flex-wrap items-center gap-4">
               <Link
                 href="/login"
                 className="rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800"

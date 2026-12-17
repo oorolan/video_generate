@@ -10,10 +10,12 @@ import {
   TtsProviderSchema,
   analyzeTextLength,
   composeToneDescription,
+  detectExplicitVerbatimIntent,
   findCuratedVoice,
   getVoicesForProvider,
   parseStructuredJsonResponse,
   resolveVisualPresetMapping,
+  sanitizeSourceTextForPrompt,
   splitScriptIntoContinuousParts,
   type PublishMode,
 } from "@video-gen/shared";
@@ -165,7 +167,9 @@ export async function POST(req: Request) {
   }
 
   const { prompt, publishMode: requestedPublishMode, useSavedPublishMode, decision, seriesCount } = parsed.data;
-  const textAnalysis = analyzeTextLength(prompt);
+  const cleanedSource = sanitizeSourceTextForPrompt(prompt) || prompt.trim();
+  const explicitVerbatim = detectExplicitVerbatimIntent(prompt);
+  const textAnalysis = analyzeTextLength(cleanedSource);
 
   if (!decision && textAnalysis.isLongText) {
     return NextResponse.json({
@@ -274,17 +278,17 @@ ${
   );
 
   // ---------------------------------------------------------------------------
-  // Branch 1: Explicit "series" of continuous parts from a long script
+  // Branch 1: Explicit "series" — structured research + editorial scripting per part
   // ---------------------------------------------------------------------------
   if (decision === "series") {
     const parts = splitScriptIntoContinuousParts(
-      prompt,
+      cleanedSource,
       seriesCount ?? textAnalysis.recommendedSeriesCount,
     );
     const partsDigest = parts
       .map(
         (p) =>
-          `Parte ${p.index}/${p.total} (~${p.formattedDuration}, ${p.wordCount} palabras): "${p.text.slice(0, 220)}..."`,
+          `Bloque ${p.index}/${p.total} (${p.wordCount} palabras): "${p.text.slice(0, 380)}..."`,
       )
       .join("\n");
 
@@ -293,15 +297,20 @@ ${
       try {
         const res = await ai.models.generateContent({
           model,
-          contents: `Genera títulos y metadatos para esta serie continua de ${parts.length} videos:\n${partsDigest}`,
+          contents: `Planifica una serie documental/narrativa de ${parts.length} episodios independientes pero conectados a partir de estos bloques de material:\n${partsDigest}`,
           config: {
             abortSignal: AbortSignal.timeout(35_000),
             systemInstruction: `Eres el Director Editorial de VideoForge AI.
-Recibes ${parts.length} fragmentos continuos de un guion largo para producir una serie en video.
+Recibes ${parts.length} bloques de material temático para producir una serie de videos completos con guion propio (Intro/Gancho -> Contexto -> Desarrollo -> Clímax -> Cierre).
 ${preferencesContextBlock}
 Elige la mejor voz del catálogo (${effectiveProvider}):
 ${voiceCatalogStr}
-Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate, summary, hashtags (5-7 tags) y episodes (exactamente ${parts.length} objetos con title llamativo tipo "Parte X/${parts.length}: ...", topic e instruction breve para animar esa parte).`,
+Devuelve JSON con:
+- language, tone, recommendedVoiceId, recommendedTemplate, summary, hashtags (5-7 tags)
+- episodes: exactamente ${parts.length} objetos con:
+  * title: atractivo tipo "Parte X/${parts.length}: ..."
+  * topic: tema específico que aborda ese episodio
+  * instruction: instrucción clara para que el Agente Investigador y el Guionista desarrollen esa parte poniendo al espectador en contexto, explicando las citas/hechos de su bloque asignado sin cortar frases a la mitad, con introducción, cuerpo y cierre completo.`,
             responseMimeType: "application/json",
             responseSchema: SERIES_META_SCHEMA,
             temperature: 0.3,
@@ -335,9 +344,9 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate, summ
       .from("project_batches")
       .insert({
         user_id: user.id,
-        prompt: prompt.slice(0, 2000),
+        prompt: cleanedSource.slice(0, 2000),
         requested_count: parts.length,
-        enable_research: false,
+        enable_research: true,
         status: "dispatched",
       })
       .select("id")
@@ -346,15 +355,23 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate, summ
       return NextResponse.json({ error: batchErr?.message || "Error creando serie" }, { status: 500 });
     }
 
+    const globalDigest = cleanedSource.slice(0, 1800);
     const createdProjectIds: string[] = [];
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       const ep = meta?.episodes?.[i];
       const title = (ep?.title || `Parte ${part.index}/${part.total}`).slice(0, 100);
-      const topic = (ep?.topic || `Serie continua parte ${part.index} de ${part.total}`).slice(0, 240);
+      const topic = (ep?.topic || `Parte ${part.index} de ${part.total}: desarrollo temático`).slice(0, 240);
       const instruction =
         ep?.instruction ||
-        `Narra literalmente la parte ${part.index} de ${part.total} manteniendo el tono ${tone}.`;
+        `Investiga el contexto de la parte ${part.index} de ${part.total} y redacta un guion completo (gancho, puesta en contexto, desarrollo hablado natural, giro y cierre completo) usando el tono ${tone}.`;
+      const episodeReferenceContext = [
+        `SERIE EPISODIO ${part.index} DE ${part.total}.`,
+        `MATERIAL ESPECÍFICO DE ESTE EPISODIO:\n${part.text}`,
+        parts.length > 1 ? `CONTEXTO GENERAL DEL MATERIAL DE ORIGEN:\n${globalDigest}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
 
       const { data: proj, error: projErr } = await supabase
         .from("projects")
@@ -376,7 +393,7 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate, summ
             voiceSpeed: studio.voiceSpeed,
             voiceStability: studio.voiceStability,
             voiceStyle: studio.voiceStyle,
-            targetDurationSec: Math.min(180, Math.max(15, part.estimatedSeconds)),
+            targetDurationSec: Math.min(120, Math.max(studio.targetDurationSec, Math.min(75, part.estimatedSeconds))),
             aspectRatio: studio.aspectRatio,
             resolution: studio.resolution,
             editingPace: studio.editingPace,
@@ -387,18 +404,18 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate, summ
                 ? (prefs?.default_pixel_intensity || presetMap.pixelIntensity)
                 : 0,
             crtEffect: templateId === "gameplay_pixelated" ? studio.crtEffect : false,
-            enableResearch: false,
+            enableResearch: true,
             musicEnabled: studio.musicEnabled,
             musicDb: studio.musicDb,
             sfxVolume: studio.sfxVolume,
             preferenceMode: studio.preferenceMode,
             hashtags,
-            providedScript: part.text,
-            preserveVerbatimScript: true,
+            preserveVerbatimScript: false,
+            referenceContext: episodeReferenceContext,
             subtitleStyle,
           },
           status: "draft",
-          current_stage: "script",
+          current_stage: "research",
         })
         .select("id")
         .single();
@@ -444,22 +461,25 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate, summ
   }
 
   // ---------------------------------------------------------------------------
-  // Branch 2: Standard / "single_summary" / "full_video"
+  // Branch 2: Standard / "single_summary" / "full_video" / "verbatim_script"
   // ---------------------------------------------------------------------------
   const { urls, referenceContext } = await extractReferenceContextFromPrompt(prompt, user.id);
 
   const decisionInstructionHint =
     decision === "single_summary"
-      ? `MODO FORZADO: El usuario pegó un texto largo y eligió RESUMIRLO EN 1 SOLO VIDEO DE ~${studio.targetDurationSec} SEGUNDOS.
-Pon intent="single_topic", requestedCount=1, preserveVerbatimScript=false, items con 1 elemento cuyo instruction pida resumir las ideas más impactantes del texto en ~${studio.targetDurationSec} segundos.`
-      : decision === "full_video"
-        ? `MODO FORZADO: El usuario eligió generar el VIDEO COMPLETO narrando TODO su texto literalmente.
+      ? `MODO FORZADO: El usuario pegó un texto largo y eligió RESUMIRLO EN 1 SOLO VIDEO DE ~${studio.targetDurationSec} SEGUNDOS con investigación y guion estructurado.
+Pon intent="single_topic", requestedCount=1, preserveVerbatimScript=false, items con 1 elemento cuyo instruction pida investigar contexto y resumir las ideas más impactantes con gancho, contexto, cuerpo y cierre.`
+      : decision === "verbatim_script"
+        ? `MODO FORZADO: El usuario eligió narrar SU GUION FINAL palabra por palabra.
 Pon intent="provided_script", requestedCount=1, preserveVerbatimScript=true y coloca "__USER_PROMPT__" en item.providedScript.`
-        : `1. "intent":
-   - "provided_script": el usuario pegó un guion/texto narrado listo para locutar (o dijo "usa este guion", "narra esto"). Pon preserveVerbatimScript=true; si el texto supera ~2500 caracteres, coloca exactamente "__USER_PROMPT__" en item.providedScript.
-   - "batch_topics": el usuario pide varios videos (ej. "creame 4 videos", "hazme una serie", "varios shorts de..."). Pon requestedCount entre 2 y 5 (3 si dijo plural sin número) y genera ese número exacto de objetos en "items".
+        : decision === "full_video"
+          ? `MODO FORZADO: El usuario pegó apuntes o material largo y quiere 1 VIDEO COMPLETO BIEN GUIONIZADO cubriendo toda la profundidad del tema (con intro, contexto, desarrollo estructurado, reflexión y cierre).
+Pon intent="single_topic", requestedCount=1, preserveVerbatimScript=false, y redacta topic e instruction claros para que el Investigador y el Guionista desarrollen todo el material.`
+          : `1. "intent":
+   - "provided_script": ÚNICAMENTE si el usuario pidió explícitamente narrar un guion literal (ej. "usa este guion exacto", "narra esto literalmente"). Si dice "genera video de este tema" o pega apuntes/citas/estudios sin pedir lectura literal, NO uses "provided_script": usa "single_topic" o "batch_topics" con preserveVerbatimScript=false!
+   - "batch_topics": el usuario pide varios videos (ej. "creame 3 videos", "hazme una serie", "varios shorts de..."). Pon requestedCount entre 2 y 5 y genera ese número exacto en "items" asegurando que cada episodio tenga ángulo distinto y preserveVerbatimScript=false.
    - "reference_url": el prompt incluye uno o más links de referencia y quiere crear un video inspirado o resumiendo ese contenido.
-   - "single_topic": pide un solo video sobre un tema o idea.`;
+   - "single_topic": pide un solo video sobre un tema o material de estudio (preserveVerbatimScript=false).`;
 
   const systemInstruction = `Eres el Orquestador Semántico de VideoForge AI.
 Tu trabajo es entender la intención exacta del usuario a partir de una sola instrucción en lenguaje natural y aplicar inteligentemente sus preferencias guardadas:
@@ -531,13 +551,17 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
 
   const isSingleSummary = decision === "single_summary";
   const isFullVideo = decision === "full_video";
-  const effectivePreserveVerbatim = isSingleSummary
-    ? false
-    : isFullVideo
-      ? true
-      : plan.preserveVerbatimScript;
+  const isVerbatimDecision = decision === "verbatim_script";
+  const effectivePreserveVerbatim = isVerbatimDecision
+    ? true
+    : isSingleSummary || isFullVideo
+      ? false
+      : explicitVerbatim && plan.preserveVerbatimScript;
 
-  const finalItems = isSingleSummary || isFullVideo ? plan.items.slice(0, 1) : plan.items.slice(0, 5);
+  const finalItems =
+    isSingleSummary || isFullVideo || isVerbatimDecision
+      ? plan.items.slice(0, 1)
+      : plan.items.slice(0, 5);
   const isBatch = finalItems.length > 1;
 
   let batchId: string | null = null;
@@ -546,7 +570,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
       .from("project_batches")
       .insert({
         user_id: user.id,
-        prompt: prompt.slice(0, 2000),
+        prompt: cleanedSource.slice(0, 2000),
         requested_count: finalItems.length,
         enable_research: !effectivePreserveVerbatim,
         status: "dispatched",
@@ -559,11 +583,15 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
     batchId = batch.id;
   }
 
-  const combinedRefContext = isSingleSummary
-    ? [referenceContext, `TEXTO FUENTE DEL USUARIO A RESUMIR EN ~${studio.targetDurationSec} SEGUNDOS:\n${prompt.slice(0, 14000)}`]
-        .filter(Boolean)
-        .join("\n\n")
-    : referenceContext || undefined;
+  const combinedRefContext =
+    !effectivePreserveVerbatim && cleanedSource.length > 80
+      ? [
+          referenceContext,
+          `MATERIAL DE REFERENCIA APORTADO POR EL USUARIO (úsalo junto con tu investigación para contextualizar, estructurar intro/cuerpo/cierre y redactar guion natural sin viñetas ni comandos):\n${cleanedSource.slice(0, 14000)}`,
+        ]
+          .filter(Boolean)
+          .join("\n\n")
+      : referenceContext || undefined;
 
   const createdProjectIds: string[] = [];
 
@@ -572,10 +600,14 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
       ? finalItems.length === 1 &&
         (!item.providedScript ||
           item.providedScript === "__USER_PROMPT__" ||
-          item.providedScript.length < prompt.length * 0.5)
-        ? prompt
-        : item.providedScript
+          item.providedScript.length < cleanedSource.length * 0.5)
+        ? cleanedSource
+        : sanitizeSourceTextForPrompt(item.providedScript || cleanedSource)
       : undefined;
+
+    const resolvedDurationSec = isFullVideo
+      ? Math.min(160, Math.max(studio.targetDurationSec, Math.min(120, textAnalysis.estimatedSeconds)))
+      : studio.targetDurationSec;
 
     const { data: proj, error: projErr } = await supabase
       .from("projects")
@@ -597,7 +629,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
           voiceSpeed: studio.voiceSpeed,
           voiceStability: studio.voiceStability,
           voiceStyle: studio.voiceStyle,
-          targetDurationSec: studio.targetDurationSec,
+          targetDurationSec: resolvedDurationSec,
           aspectRatio: studio.aspectRatio,
           resolution: studio.resolution,
           editingPace: studio.editingPace,
@@ -608,7 +640,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
               ? (prefs?.default_pixel_intensity || presetMap.pixelIntensity)
               : 0,
           crtEffect: resolvedTemplate === "gameplay_pixelated" ? studio.crtEffect : false,
-          enableResearch: isSingleSummary ? false : !effectivePreserveVerbatim,
+          enableResearch: !effectivePreserveVerbatim,
           musicEnabled: studio.musicEnabled,
           musicDb: studio.musicDb,
           sfxVolume: studio.sfxVolume,
@@ -620,7 +652,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
           subtitleStyle,
         },
         status: "draft",
-        current_stage: effectivePreserveVerbatim || isSingleSummary ? "script" : "research",
+        current_stage: effectivePreserveVerbatim ? "script" : "research",
       })
       .select("id")
       .single();

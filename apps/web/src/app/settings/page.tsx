@@ -267,7 +267,7 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen pb-16">
       <Navbar />
-      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8">
         <header className="pb-4">
           <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900">
             Configuración
@@ -280,7 +280,7 @@ export default function SettingsPage() {
         <div
           role="tablist"
           aria-label="Secciones de configuración"
-          className="flex gap-6 border-b border-gray-200"
+          className="flex gap-5 overflow-x-auto border-b border-gray-200 sm:gap-6"
         >
           <button
             type="button"
@@ -346,7 +346,7 @@ export default function SettingsPage() {
         ) : activeTab === "keys" ? (
           <form
             onSubmit={handleSaveKeys}
-            className="mt-6 divide-y divide-gray-200 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm"
+            className="mt-6 divide-y divide-gray-200 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6"
           >
             {/* Sección 1: Gemini */}
             <section className="space-y-4 pb-6">
@@ -505,7 +505,7 @@ export default function SettingsPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
-                <span className="truncate">
+                <span className="min-w-0 flex-1 break-all">
                   Callback para Google Cloud:{" "}
                   <code className="font-mono font-medium text-gray-900">{suggestedCallback}</code>
                 </span>
@@ -585,7 +585,7 @@ export default function SettingsPage() {
               <button
                 type="submit"
                 disabled={savingKeys || migrationRequired}
-                className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 sm:w-auto"
               >
                 {savingKeys ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

@@ -9,6 +9,7 @@ import {
   RemotionVideoPropsSchema,
   ScenesStageOutputSchema,
   analyzeTextLength,
+  detectExplicitVerbatimIntent,
   extractUrlsFromText,
   findCuratedVoice,
   formatDurationLabel,
@@ -16,6 +17,7 @@ import {
   isDisallowedIp,
   parseStructuredJsonResponse,
   parseYoutubeVideoId,
+  sanitizeSourceTextForPrompt,
   sanitizeVectorSvg,
   splitScriptIntoContinuousParts,
 } from "../index.js";
@@ -253,4 +255,13 @@ test("ScenesStageOutputSchema supports 6 SVG motion styles, infographic data, an
     ],
   });
   assert.equal(legacy.dominantStyle, "flat_vector");
+});
+
+test("sanitizeSourceTextForPrompt strips command prefixes/bullets and distinguishes verbatim intent", () => {
+  const dirty = "genera video de este tema : Jesús tenía que cumplir una doble tarea: Tenía que vivir.";
+  const cleaned = sanitizeSourceTextForPrompt(dirty);
+  assert.equal(cleaned.startsWith("Jesús tenía que cumplir"), true);
+  assert.equal(cleaned.includes(""), false);
+  assert.equal(detectExplicitVerbatimIntent(dirty), false);
+  assert.equal(detectExplicitVerbatimIntent("Usa este guion exacto: Hola mundo"), true);
 });

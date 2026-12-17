@@ -21,7 +21,11 @@ import { resolveBackgroundMusicUrl } from "../media/musicFinder.js";
 import { getSupabaseAdmin, uploadRenderAsset } from "../supabase.js";
 import { evaluateSlideshowRisk } from "./antiSlideshowGate.js";
 import { generateStructuredJson } from "./geminiClient.js";
-import { generateCinematicSceneImage, searchStockMediaFallback } from "./imageProviders.js";
+import {
+  generateCinematicSceneImage,
+  resolveVisualStylePromptHint,
+  searchStockMediaFallback,
+} from "./imageProviders.js";
 
 const MAX_AI_IMAGES_PER_PROJECT = 14;
 
@@ -89,13 +93,22 @@ export async function researcherAgent(params: {
   feedbackPrompt?: string;
 }): Promise<ResearchStageOutput> {
   const { data, groundingSources } = await generateStructuredJson({
-    systemPrompt: `Eres el Agente 1 (Researcher & Hook Strategist).
-Investigas tendencias, datos reales, curiosidades y ganchos psicológicos para videos cortos verticales (30-60s).
-Devuelve JSON con: niche, angle, trendingHooks (array de 3 ganchos), keyFacts (array de 3-5 hechos verificables o puntos clave), recommendedTemplate ("animated_story" | "narrative_scenes" | "gameplay_pixelated"), sources (array vacío o fuentes).`,
+    systemPrompt: `Eres el Agente 1 (Investigador Editorial y Estratega de Contexto).
+Tu trabajo es investigar a fondo el tema (usando búsqueda cuando esté disponible y analizando cualquier material aportado) para que el video NO suene genérico ni fragmentado.
+Debes entregar obligatoriamente:
+1. "niche": categoría temática precisa.
+2. "angle": tesis central o hilo conductor claro con enfoque atractivo para audiencia general.
+3. "trendingHooks": 3 frases de apertura distintas que generen curiosidad o impacto sin sensacionalismo vacío.
+4. "keyFacts": 4 a 6 puntos verificables y contextualizados en ${params.language} que incluyan:
+   - Quién es la persona, autor, obra, versículo o evento mencionado y en qué época/contexto surgió (puesta en contexto esencial para quien ve el video desde cero).
+   - Datos concretos, citas explicadas con claridad o hechos históricos/científicos relevantes.
+   - Qué enseñanza, contraste o conclusión clave cierra la historia.
+5. "recommendedTemplate": "animated_story" | "narrative_scenes" | "gameplay_pixelated".
+6. "sources": fuentes reales encontradas o referenciadas.`,
     userPrompt: `Tema: ${params.topic}
-Instrucción: ${params.userInstruction}
+Instrucción editorial: ${params.userInstruction}
 Idioma: ${params.language}
-${params.referenceContext ? `\nContexto del enlace referenciado:\n${params.referenceContext}` : ""}
+${params.referenceContext ? `\nMaterial fuente / contexto aportado por el usuario (úsalos como base, verifícalos y amplía su contexto histórico/temático):\n${params.referenceContext.slice(0, 8000)}` : ""}
 ${params.feedbackPrompt ? `Ajuste solicitado por el usuario: ${params.feedbackPrompt}` : ""}`,
     schema: ResearchStageOutputSchema,
     useSearchGrounding: params.enableResearch,
@@ -224,20 +237,27 @@ ${params.feedbackPrompt ? `Ajuste solicitado: ${params.feedbackPrompt}` : ""}`,
   }
 
   const { data } = await generateStructuredJson({
-    systemPrompt: `Eres el Agente 2 (Scriptwriter Agent) experto en retención para videos digitales.
-Escribes guiones directos, hablados de forma natural, sin relleno ni emojis dentro de fullNarration.
-Reglas:
+    systemPrompt: `Eres el Agente 2 (Guionista Principal de Documentales y Narrativas Cortas).
+Redacta un guion ORIGINAL, completo, claro y autónomo pensado para ser escuchado en voz alta de principio a fin.
+REGLAS ESTRICTAS DE CALIDAD:
 - Idioma: ${params.config.language}.
 - Tono narrativo: ${params.config.tone}.
-${params.config.narratorInstructions ? `- Instrucciones específicas de voz/narrador del usuario: ${params.config.narratorInstructions}` : ""}
-- Duración objetivo: ~${params.config.targetDurationSec} segundos (aprox ${Math.round(params.config.targetDurationSec * 2.4)} palabras).
-- Divide el guion en 3-6 beats ("hook", "context", "body", "twist", "cta") cuya suma de durationSec sea cercana a ${params.config.targetDurationSec}.
-- "fullNarration" debe ser el texto exacto continuo que leerá la locución TTS.
+${params.config.narratorInstructions ? `- Instrucciones de estilo de voz/narrador del usuario: ${params.config.narratorInstructions}` : ""}
+- Duración objetivo: ~${params.config.targetDurationSec} segundos (aprox ${Math.round(params.config.targetDurationSec * 2.4)} palabras en fullNarration).
+- PROHIBIDO copiar texto crudo con viñetas (), anotaciones entre corchetes [como estas], comandos del prompt ("genera video de este tema...") ni iniciar o terminar frases cortadas. Reescribe TODO en prosa natural, fluida y didáctica.
+- Estructura narrativa OBLIGATORIA en 5 beats (la suma de durationSec ~ ${params.config.targetDurationSec}s):
+  1. "hook": Apertura magnética en 1-2 frases que plantea la idea central o pregunta clave sin decir "Hola chicos".
+  2. "context": Puesta en contexto obligatoria (presenta quién, cuándo, qué obra/pasaje o fenómeno se analiza para que cualquier persona entienda la base desde cero).
+  3. "body": Desarrollo profundo y bien conectado de los puntos clave (explica citas o datos con lenguaje claro, mostrando progresión lógica).
+  4. "twist": Clímax, contraste revelador o implicación práctica/histórica del tema.
+  5. "cta": Conclusión completa que cierre la idea de forma memorable y haga un llamado limpio a seguir/comentar.
+- En cada beat incluye un "visualCue" concreto y descriptivo de qué escena visual concreta debe verse en pantalla durante ese fragmento.
+- "fullNarration" debe unir exactamente los 5 beats en texto continuo natural listo para TTS sin emojis ni etiquetas de sección.
 Devuelve JSON con: title, hook, beats (id, label, text, durationSec, visualCue), fullNarration, estimatedDurationSec, cta.`,
-    userPrompt: `Tema: ${params.topic}
-Instrucción: ${params.userInstruction}
-${params.config.referenceContext ? `\nContexto de referencia:\n${params.config.referenceContext}` : ""}
-${params.research ? `Investigación:\n- Ángulo: ${params.research.angle}\n- Hechos: ${params.research.keyFacts.join(" | ")}\n- Hooks sugeridos: ${params.research.trendingHooks.join(" | ")}` : ""}
+    userPrompt: `Tema principal: ${params.topic}
+Instrucción editorial: ${params.userInstruction}
+${params.config.referenceContext ? `\nMaterial fuente de referencia (extrae sus ideas y citas, contextualízalas con tu investigación y NO lo copies literalmente):\n${params.config.referenceContext.slice(0, 8000)}` : ""}
+${params.research ? `Investigación del Agente 1:\n- Nicho/Ángulo: ${params.research.niche} — ${params.research.angle}\n- Hechos y contexto investigado:\n  * ${params.research.keyFacts.join("\n  * ")}\n- Hooks sugeridos: ${params.research.trendingHooks.join(" | ")}` : ""}
 ${params.previousScript ? `Guion anterior a mejorar: ${summarizeLongTextForPrompt(params.previousScript.fullNarration, 3000)}` : ""}
 ${params.feedbackPrompt ? `Feedback del usuario para regenerar: ${params.feedbackPrompt}` : ""}`,
     schema: ScriptStageOutputSchema,
@@ -291,21 +311,21 @@ ESTILOS SVG DISPONIBLES (Elige 1 "dominantStyle" maestro coherente para todo el 
 - "whiteboard": bocetos de cómic y viñetas trazadas a mano sobre papel crema con marcador (ideal tutoriales paso a paso, historias educativas, conceptos claros).
 - "vector_characters": storytelling protagonizado por personajes vectoriales de cuerpo completo con movimiento real (caminar, correr, saltar, señalar).
 
-Reglas ESTRICTAS para "animated_story" y "narrative_scenes":
-1. Define "dominantStyle" a nivel raíz según el tema${params.config.dominantStyle ? ` (prioriza "${params.config.dominantStyle}")` : ""}. Mantén ese "visualStyle" en las escenas para dar identidad visual uniforme, y usa cortes puntuales a "infographics" SOLO cuando una frase mencione datos/números reales o a "line_art" en un giro simbólico breve.
-2. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s.
-3. "imagePrompt" (en INGLÉS, 20-35 palabras) describe la escena por si se requiere respaldo fotográfico en "narrative_scenes"${params.config.customVisualStyle ? ` incorporando: ${params.config.customVisualStyle}` : ""}.
-4. "searchQuery": 2–4 palabras en inglés.
+Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes":
+1. Define "dominantStyle" a nivel raíz según el tema${params.config.dominantStyle ? ` (prioriza "${params.config.dominantStyle}")` : ""}. Mantén ese "visualStyle" en las escenas para dar identidad visual uniforme, y usa cortes a "infographics" ÚNICAMENTE si la frase de esa escena menciona cifras, porcentajes o comparativas numéricas reales.
+2. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s, sincronizadas exactamente con lo que narra cada beat del guion.
+3. "imagePrompt" (EN INGLÉS, 22-40 palabras) ES EL ACTIVO VISUAL PRINCIPAL DE CADA ESCENA: describe con precisión cinematográfica qué metáfora visual, personajes, objetos históricos/científicos/espirituales y escenario deben ilustrarse (prohibido usar conceptos genéricos como bombillas o cohetes si el tema habla de historia, Biblia, filosofía o ciencia${params.config.customVisualStyle ? `; incluye siempre: ${params.config.customVisualStyle}` : ""}).
+4. "searchQuery": 2–4 palabras en inglés describiendo la escena literal para stock de respaldo.
 5. En CADA escena incluye "animation" con:
    - visualStyle: "flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard" | "vector_characters"
-   - svgMotif: VARÍA en cada escena entre "city_network" | "growth_rocket" | "brain_idea" | "time_clock" | "security_shield" | "global_world" | "team_collab" | "story_spark" | "comic_panel" | "code_terminal" | "money_wealth"
-   - infographicTitle (solo si visualStyle="infographics"): título corto de la gráfica (ej. "IMPACTO REAL").
-   - infographicData (obligatorio si visualStyle="infographics"): 2 a 4 barras reales extraídas del tema [{ label, value, unit }] (ej. [{ "label": "Antes", "value": 24, "unit": "%" }, { "label": "Hoy", "value": 91, "unit": "%" }]).
-   - whiteboardCaption (solo si visualStyle="whiteboard"): título corto manuscrito de 2-4 palabras para el tablero.
+   - svgMotif: "city_network" | "growth_rocket" | "brain_idea" | "time_clock" | "security_shield" | "global_world" | "team_collab" | "story_spark" | "comic_panel" | "code_terminal" | "money_wealth"
+   - infographicTitle (solo si visualStyle="infographics"): título corto de la gráfica.
+   - infographicData (obligatorio si visualStyle="infographics"): 2 a 4 barras con cifras reales del guion.
+   - whiteboardCaption (opcional si visualStyle="whiteboard"): concepto breve de 2-4 palabras.
    - narratorVisible: false
    - character: "none"
    - shotType: ALTERNA tomas en cada escena ("establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action")
-   - actors: incluye 1 o 2 personajes vectoriales de cuerpo completo cuando aporten acción ("angel", "sage", "guardian", "knight", "astronaut", "explorer", "scientist", "robot", "villain") usando poses con movimiento REAL: "walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating", ubicados en xPercent: 25..75, yPercent: 63..74, scale: 0.72..1.15. En escenas "infographics" o "line_art", usa actors: [] para no tapar gráficas ni líneas.
+   - actors: si dominantStyle === "vector_characters", INCLUYE 1 o 2 personajes vectoriales expresivos en la mayoría de escenas ("angel", "sage", "guardian", "knight", "astronaut", "explorer", "scientist", "robot", "villain") con poses variadas ("walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating"), xPercent: 28..72, yPercent: 63..74, scale: 0.72..1.1. En otros estilos o en "infographics"/"line_art", usa actors: [] cuando la ilustración principal protagonice el plano.
    - mood: "celestial" | "mystery" | "energy" | "tech" | "nature" | "dramatic"
    - accentColor: hex vibrante ("#FACC15", "#38BDF8", "#FB7185", "#34D399", "#C084FC")
    - calloutBadge: opcional, máx 2-3 palabras SOLO en cambios clave de capítulo (vacío "" en la mayoría).
@@ -449,8 +469,15 @@ export async function assetDirectorAgent(params: {
   const resolveSingleScene = async (i: number): Promise<ResolvedSceneAsset> => {
     const scene = params.scenesPlan.scenes[i];
     const palette = PALETTES[i % PALETTES.length];
+    const isAnimatedTemplate = params.scenesPlan.templateId === "animated_story";
+    const sceneVisualStyle = scene.animation?.visualStyle || params.scenesPlan.dominantStyle || "flat_vector";
 
-    if (params.scenesPlan.templateId === "animated_story") {
+    // Preserve pure interactive vector scenes ONLY when they carry genuine data charts or custom scene SVG
+    const hasInteractiveInfographic =
+      sceneVisualStyle === "infographics" &&
+      Boolean(scene.animation?.infographicData && scene.animation.infographicData.length > 0);
+    const hasCustomSceneSvg = Boolean(scene.animation?.svgMarkup && scene.animation.svgMarkup.trim().length > 20);
+    if (isAnimatedTemplate && (hasInteractiveInfographic || hasCustomSceneSvg)) {
       return buildPureSvgSceneAsset(scene.id, i);
     }
 
@@ -468,13 +495,16 @@ export async function assetDirectorAgent(params: {
     const customSuffix = params.config?.customVisualStyle
       ? `, ${params.config.customVisualStyle}`
       : "";
+    const styleHint = isAnimatedTemplate
+      ? resolveVisualStylePromptHint(sceneVisualStyle)
+      : undefined;
     const imagePromptText =
       (scene.visualType === "pixel_art"
         ? `16-bit retro pixel art style, ${scene.imagePrompt}`
         : scene.imagePrompt) + customSuffix;
     const cacheTag = buildCachedAssetTag(
       computeAssetFingerprintKey({
-        engine: `cinematic-${aspectRatio}-v2`,
+        engine: `${isAnimatedTemplate ? sceneVisualStyle : "cinematic"}-${aspectRatio}-v3`,
         prompt: imagePromptText,
         aspectRatio,
       }),
@@ -483,9 +513,7 @@ export async function assetDirectorAgent(params: {
     const cachedOrLibMatch = library.find(
       (a) =>
         a.kind !== "music" &&
-        (a.tags.includes(cacheTag) ||
-          a.tags.some((t) => scene.searchQuery.toLowerCase().includes(t.toLowerCase())) ||
-          a.name.toLowerCase().includes(scene.searchQuery.toLowerCase().split(" ")[0] || "")),
+        a.tags.includes(cacheTag),
     );
     if (cachedOrLibMatch) {
       return {
@@ -499,11 +527,17 @@ export async function assetDirectorAgent(params: {
     }
 
     const preferVideo =
-      scene.visualType === "stock_video" || scene.visualType === "gameplay_loop";
+      !isAnimatedTemplate &&
+      (scene.visualType === "stock_video" || scene.visualType === "gameplay_loop");
 
     if (!preferVideo && aiImagesUsed < MAX_AI_IMAGES_PER_PROJECT) {
       aiImagesUsed += 1;
-      const generated = await generateCinematicSceneImage(imagePromptText, i + 101, aspectRatio);
+      const generated = await generateCinematicSceneImage(
+        imagePromptText,
+        i + 101,
+        aspectRatio,
+        styleHint,
+      );
       if (generated) {
         const isPng = generated.buffer.subarray(0, 4).toString("hex") === "89504e47";
         const uploaded = await uploadRenderAsset({

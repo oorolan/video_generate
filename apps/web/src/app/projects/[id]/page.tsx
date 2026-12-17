@@ -271,7 +271,7 @@ export default function ProjectDetailPage() {
   return (
     <div className="min-h-screen pb-16">
       <Navbar />
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
         {/* Cabecera */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
@@ -292,12 +292,12 @@ export default function ProjectDetailPage() {
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-baseline justify-between gap-4">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
+        <div className="mt-4 flex flex-wrap items-baseline justify-between gap-3 sm:gap-4">
+          <div className="min-w-0 flex-1">
+            <h1 className="break-words font-display text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
               {project.title}
             </h1>
-            <p className="mt-1 max-w-2xl text-sm text-gray-600">{project.topic}</p>
+            <p className="mt-1 max-w-2xl break-words text-sm text-gray-600">{project.topic}</p>
           </div>
 
           {project.duration_seconds && (
@@ -367,9 +367,9 @@ export default function ProjectDetailPage() {
         )}
 
         {/* Video a la izquierda | YouTube + Guion a la derecha */}
-        <div className="mt-7 grid gap-8 lg:grid-cols-12">
-          <div className="lg:col-span-4">
-            <div className="sticky top-20 mx-auto max-w-[290px]">
+        <div className="mt-6 grid gap-6 sm:mt-7 sm:gap-8 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-4">
+            <div className="mx-auto w-full max-w-[290px] lg:sticky lg:top-20">
               {project.final_video_url ? (
                 <>
                   <video
@@ -411,10 +411,10 @@ export default function ProjectDetailPage() {
             </div>
           </div>
 
-          <div className="space-y-6 lg:col-span-8">
+          <div className="min-w-0 space-y-5 sm:space-y-6 lg:col-span-8">
             {/* Tarjeta 1: Publicar en YouTube */}
             {project.final_video_url && (
-              <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+              <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
                 <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
                   <h2 className="font-display text-base font-bold text-gray-900">
                     Publicar en YouTube
@@ -526,12 +526,12 @@ export default function ProjectDetailPage() {
                               }
                             }}
                             placeholder="Añadir hashtag"
-                            className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                            className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
                           />
                           <button
                             type="button"
                             onClick={() => addHashtag(ytJob.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50"
                           >
                             <Plus className="h-3.5 w-3.5" />
                             Añadir
@@ -579,7 +579,7 @@ export default function ProjectDetailPage() {
                               value={scheduledFor}
                               onChange={(e) => setScheduledFor(e.target.value)}
                               aria-label="Fecha y hora programada"
-                              className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-blue-600"
+                              className="w-full max-w-full rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-blue-600 sm:w-auto"
                             />
                           )}
 
@@ -604,7 +604,7 @@ export default function ProjectDetailPage() {
                           type="button"
                           onClick={() => void handlePublishNow(ytJob)}
                           disabled={busy}
-                          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                          className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50 sm:w-auto"
                         >
                           {busy ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -632,7 +632,7 @@ export default function ProjectDetailPage() {
             )}
 
             {/* Tarjeta 2: Guion narrado (directo, sin pestañas redundantes) */}
-            <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
               <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
                 <h2 className="font-display text-base font-bold text-gray-900">Guion narrado</h2>
                 {scriptStage && (
@@ -656,7 +656,7 @@ export default function ProjectDetailPage() {
                   value={scriptFeedback}
                   onChange={(e) => setScriptFeedback(e.target.value)}
                   placeholder="Pedir un cambio al guion (ej. haz el inicio más directo)"
-                  className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                  className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
                 />
                 <button
                   type="button"

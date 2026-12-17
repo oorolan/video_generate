@@ -25,12 +25,25 @@
   html {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     font-family: var(--font-sans), system-ui, sans-serif;
+    overflow-x: clip;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  /* Evita el auto-zoom horizontal de iOS Safari al tocar inputs/selects menores a 16px */
+  @media (max-width: 767px) {
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 
   h1,
