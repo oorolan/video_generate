@@ -68,11 +68,11 @@ export function VoiceSelector({
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-slate-800/80 bg-[#080B12] p-4">
-      <div className="flex items-center justify-between">
+    <div className="space-y-3 rounded-xl border border-slate-800/80 bg-vf-inset p-4">
+      <div className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
           <Mic className="h-4 w-4 text-amber-400" />
-          Voz Narradora
+          Voz narradora
         </span>
         <select
           aria-label="Proveedor de voz"
@@ -80,7 +80,7 @@ export function VoiceSelector({
           onChange={(e) =>
             onProviderChange(e.target.value as "edge_tts" | "openai" | "elevenlabs")
           }
-          className="rounded-lg border border-slate-700/80 bg-[#111827] px-2.5 py-1 text-xs text-slate-200 outline-none focus:border-amber-400"
+          className="rounded-lg border border-slate-700/80 bg-vf-elevated px-2.5 py-1 text-xs text-slate-200 focus:border-amber-400"
         >
           <option value="edge_tts">Edge-TTS (Gratis)</option>
           <option value="openai">OpenAI TTS</option>
@@ -94,7 +94,7 @@ export function VoiceSelector({
             aria-label="Seleccionar voz neural"
             value={selected.id}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full rounded-xl border border-slate-700/80 bg-[#111827] px-3 py-2.5 text-sm text-white outline-none focus:border-amber-400"
+            className="w-full rounded-xl border border-slate-700/80 bg-vf-elevated px-3 py-2.5 text-sm text-white focus:border-amber-400"
           >
             {CURATED_VOICES.map((voice) => (
               <option key={voice.id} value={voice.id}>
@@ -103,7 +103,7 @@ export function VoiceSelector({
             ))}
           </select>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-[#0D121D] px-3.5 py-2.5">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-vf-panel px-3.5 py-2.5">
             <div className="min-w-0">
               <p className="truncate text-xs font-semibold text-slate-100">
                 {selected.name} ({selected.gender})
@@ -134,11 +134,11 @@ export function VoiceSelector({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Voice ID del proveedor externo"
-          className="w-full rounded-xl border border-slate-700/80 bg-[#111827] px-3 py-2.5 font-mono text-xs text-white outline-none focus:border-amber-400"
+          className="w-full rounded-xl border border-slate-700/80 bg-vf-elevated px-3 py-2.5 font-mono text-xs text-white focus:border-amber-400"
         />
       )}
 
-      {previewError && <p className="text-xs text-red-400">{previewError}</p>}
+      {previewError && <p className="text-xs text-rose-400">{previewError}</p>}
     </div>
   );
 }

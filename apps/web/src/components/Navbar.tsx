@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { FolderKanban, LogOut, PlusCircle, Share2, Sparkles } from "lucide-react";
+import { Clapperboard, FolderKanban, LogOut, Plus, Youtube } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const NAV_ITEMS = [
-  { href: "/studio/new", label: "Crear Video", icon: PlusCircle },
-  { href: "/studio", label: "Mis Videos", icon: FolderKanban },
-  { href: "/social", label: "Canal YouTube", icon: Share2 },
+  { href: "/studio/new", label: "Crear video", icon: Plus },
+  { href: "/studio", label: "Mis videos", icon: FolderKanban },
+  { href: "/social", label: "Canal YouTube", icon: Youtube },
 ];
 
 export function Navbar() {
@@ -23,42 +23,59 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#06080D]/90 backdrop-blur">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6">
-        <Link href="/studio" className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-400 text-zinc-950">
-            <Sparkles className="h-4 w-4" />
+    <header className="sticky top-0 z-40 border-b border-slate-800/70 bg-vf-canvas/90 backdrop-blur-md">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <Link
+          href="/studio"
+          className="flex shrink-0 items-center gap-2.5 rounded-lg py-0.5 pr-1 transition hover:opacity-90"
+        >
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-vf-tally text-slate-950 shadow-sm shadow-amber-500/20">
+            <Clapperboard className="h-4 w-4 stroke-[2.25]" />
           </div>
-          <span className="text-base text-white">VideoForge AI</span>
+          <div className="flex items-baseline gap-2">
+            <span className="font-display text-base font-bold tracking-tight text-slate-50">
+              VideoForge
+            </span>
+            <span className="hidden rounded bg-vf-elevated px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300 sm:inline-block">
+              9:16
+            </span>
+          </div>
         </Link>
 
-        <nav className="flex items-center gap-1 overflow-x-auto">
+        <nav
+          aria-label="Navegación principal"
+          className="flex items-center gap-1 rounded-xl border border-slate-800/80 bg-vf-panel p-1"
+        >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === "/studio"
                 ? pathname === "/studio"
                 : pathname.startsWith(item.href);
+
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+                aria-current={active ? "page" : undefined}
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 sm:text-sm ${
                   active
-                    ? "bg-zinc-800 text-amber-300"
-                    : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+                    ? "bg-vf-tally text-slate-950 shadow-sm"
+                    : "text-slate-300 hover:bg-vf-elevated hover:text-white"
                 }`}
               >
-                <Icon className="h-4 w-4" />
-                <span className="hidden sm:inline">{item.label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                <span className="whitespace-nowrap">{item.label}</span>
               </Link>
             );
           })}
         </nav>
 
         <button
+          type="button"
           onClick={handleLogout}
-          className="flex items-center gap-1.5 rounded-lg border border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-300 hover:bg-zinc-900"
+          aria-label="Cerrar sesión"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-800 bg-vf-panel px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:bg-vf-elevated hover:text-white sm:px-3"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Salir</span>
