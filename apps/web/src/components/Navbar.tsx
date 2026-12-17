@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Clapperboard, FolderKanban, KeyRound, LogOut, Plus, Youtube } from "lucide-react";
+import { Clapperboard, LogOut } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const NAV_ITEMS = [
-  { href: "/studio/new", label: "Crear video", icon: Plus },
-  { href: "/studio", label: "Mis videos", icon: FolderKanban },
-  { href: "/social", label: "Canal YouTube", icon: Youtube },
-  { href: "/settings", label: "APIs", icon: KeyRound },
+  { href: "/studio", label: "Studio" },
+  { href: "/social", label: "YouTube" },
+  { href: "/settings", label: "Configuración" },
 ];
 
 export function Navbar() {
@@ -24,59 +23,49 @@ export function Navbar() {
   }
 
   return (
-    <header className="sticky top-0 z-40 border-b border-slate-800/70 bg-vf-canvas/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <Link
-          href="/studio"
-          className="flex shrink-0 items-center gap-2.5 rounded-lg py-0.5 pr-1 transition hover:opacity-90"
-        >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-vf-tally text-slate-950 shadow-sm shadow-amber-500/20">
-            <Clapperboard className="h-4 w-4 stroke-[2.25]" />
-          </div>
-          <div className="flex items-baseline gap-2">
-            <span className="font-display text-base font-bold tracking-tight text-slate-50">
-              VideoForge
-            </span>
-            <span className="hidden rounded bg-vf-elevated px-1.5 py-0.5 font-mono text-[10px] font-medium text-amber-300 sm:inline-block">
-              9:16
-            </span>
-          </div>
-        </Link>
+    <header className="sticky top-0 z-40 border-b border-gray-200 bg-white/95 backdrop-blur-sm">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="flex items-center gap-7">
+          <Link
+            href="/studio"
+            className="flex shrink-0 items-center gap-2 text-gray-900 transition hover:opacity-80"
+          >
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white">
+              <Clapperboard className="h-3.5 w-3.5 stroke-[2.2]" />
+            </div>
+            <span className="font-display text-sm font-bold tracking-tight">VideoForge</span>
+          </Link>
 
-        <nav
-          aria-label="Navegación principal"
-          className="flex items-center gap-1 rounded-xl border border-slate-800/80 bg-vf-panel p-1"
-        >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active =
-              item.href === "/studio"
-                ? pathname === "/studio"
-                : pathname.startsWith(item.href);
+          <nav aria-label="Navegación principal" className="flex items-center gap-1">
+            {NAV_ITEMS.map((item) => {
+              const active =
+                item.href === "/studio"
+                  ? pathname.startsWith("/studio") || pathname.startsWith("/projects")
+                  : pathname.startsWith(item.href);
 
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 sm:text-sm ${
-                  active
-                    ? "bg-vf-tally text-slate-950 shadow-sm"
-                    : "text-slate-300 hover:bg-vf-elevated hover:text-white"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-                <span className="whitespace-nowrap">{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition sm:text-sm ${
+                    active
+                      ? "bg-gray-100 font-semibold text-gray-900"
+                      : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
 
         <button
           type="button"
           onClick={handleLogout}
           aria-label="Cerrar sesión"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-800 bg-vf-panel px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:bg-vf-elevated hover:text-white sm:px-3"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-100 hover:text-gray-900"
         >
           <LogOut className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Salir</span>

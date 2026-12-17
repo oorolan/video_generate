@@ -2,25 +2,30 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   ArrowRight,
   Calendar,
   Check,
-  CheckSquare,
   ExternalLink,
   Film,
   Layers,
   Loader2,
-  Plus,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   UploadCloud,
   Video,
   X,
   XCircle,
 } from "lucide-react";
-import { STAGE_ORDER, formatDurationLabel } from "@video-gen/shared";
+import {
+  analyzeTextLength,
+  formatDurationLabel,
+  type TextLengthAnalysis,
+} from "@video-gen/shared";
 import { Navbar } from "@/components/Navbar";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
@@ -60,56 +65,41 @@ interface ProjectRow {
   youtubePublish: YoutubePublishInfo | null;
 }
 
-interface BatchRow {
-  id: string;
-  prompt: string;
-  requested_count: number;
-  status: string;
-  created_at: string;
-}
+type ExecutionDecision = "series" | "single_summary" | "full_video";
 
-const STATUS_META: Record<string, { label: string; badge: string }> = {
-  draft: { label: "En cola", badge: "border-slate-700 bg-slate-800/80 text-slate-300" },
-  researching: { label: "Investigando", badge: "border-sky-500/30 bg-sky-500/15 text-sky-300" },
-  scripting: { label: "Guion", badge: "border-sky-500/30 bg-sky-500/15 text-sky-300" },
-  planning_scenes: { label: "Escenas", badge: "border-sky-500/30 bg-sky-500/15 text-sky-300" },
-  resolving_assets: { label: "Assets", badge: "border-sky-500/30 bg-sky-500/15 text-sky-300" },
-  generating_audio: { label: "Voz TTS", badge: "border-sky-500/30 bg-sky-500/15 text-sky-300" },
-  rendering: { label: "Renderizando", badge: "border-indigo-500/30 bg-indigo-500/15 text-indigo-300" },
-  preparing_copy: { label: "Copy SEO", badge: "border-sky-500/30 bg-sky-500/15 text-sky-300" },
-  awaiting_approval: {
-    label: "Listo para subir",
-    badge: "border-amber-400/40 bg-amber-400/15 text-amber-300",
+const EXAMPLES = [
+  {
+    label: "1 tema",
+    text: "Creame un video sobre 3 secretos ocultos de los océanos profundos",
   },
-  approved: {
-    label: "Subiendo a YouTube",
-    badge: "border-sky-500/30 bg-sky-500/15 text-sky-300",
+  {
+    label: "Lote de 3",
+    text: "Creame 3 videos sobre historias reales de inventos accidentales que cambiaron el mundo",
   },
-  published: {
-    label: "Publicado",
-    badge: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
+  {
+    label: "Guion propio",
+    text: "Usa este guion exacto: ¿Sabías que los pulpos tienen tres corazones? Dos bombean sangre a las branquias y uno al resto del cuerpo. Pero cuando nadan, ese corazón se detiene. ¡Suscríbete para más datos así!",
   },
-  failed: {
-    label: "Error",
-    badge: "border-rose-500/40 bg-rose-500/15 text-rose-300",
+  {
+    label: "Desde un link",
+    text: "Crea un Short atractivo explicando las ideas clave de este video: https://www.youtube.com/watch?v=dQw4w9WgXcQ",
   },
-  cancelled: {
-    label: "Cancelado",
-    badge: "border-slate-700 bg-slate-800 text-slate-400",
-  },
-};
+];
 
-const BATCH_STATUS_LABEL: Record<string, string> = {
-  queued: "En cola",
-  dispatched: "En marcha",
-  completed: "Completado",
-  failed: "Con errores",
-};
-
-const TEMPLATE_LABELS: Record<string, string> = {
-  animated_story: "Historia animada",
-  narrative_scenes: "Escenas narrativas",
-  gameplay_pixelated: "Gameplay retro",
+const STATUS_META: Record<string, { label: string; dot: string; text: string }> = {
+  draft: { label: "En cola", dot: "bg-gray-400", text: "text-gray-700" },
+  researching: { label: "Investigando", dot: "bg-blue-600", text: "text-blue-700" },
+  scripting: { label: "Guion", dot: "bg-blue-600", text: "text-blue-700" },
+  planning_scenes: { label: "Escenas", dot: "bg-blue-600", text: "text-blue-700" },
+  resolving_assets: { label: "Assets", dot: "bg-blue-600", text: "text-blue-700" },
+  generating_audio: { label: "Voz TTS", dot: "bg-blue-600", text: "text-blue-700" },
+  rendering: { label: "Renderizando", dot: "bg-blue-600", text: "text-blue-700" },
+  preparing_copy: { label: "Copy SEO", dot: "bg-blue-600", text: "text-blue-700" },
+  awaiting_approval: { label: "Listo para subir", dot: "bg-amber-500", text: "text-amber-700" },
+  approved: { label: "Subiendo", dot: "bg-blue-600", text: "text-blue-700" },
+  published: { label: "Publicado", dot: "bg-emerald-600", text: "text-emerald-700" },
+  failed: { label: "Error", dot: "bg-rose-600", text: "text-rose-700" },
+  cancelled: { label: "Cancelado", dot: "bg-gray-400", text: "text-gray-600" },
 };
 
 const TERMINAL_STATUSES = new Set(["awaiting_approval", "published", "failed", "cancelled"]);
@@ -126,14 +116,25 @@ function isProjectReadyToUpload(p: ProjectRow): boolean {
 }
 
 export default function StudioDashboardPage() {
+  const router = useRouter();
+
+  // Create composer state
+  const [prompt, setPrompt] = useState("");
+  const [publishMode, setPublishMode] = useState<"review_first" | "auto_publish">("review_first");
+  const [submitting, setSubmitting] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [pendingAnalysis, setPendingAnalysis] = useState<TextLengthAnalysis | null>(null);
+  const [seriesCount, setSeriesCount] = useState<number>(5);
+
+  // Video library state
   const [projects, setProjects] = useState<ProjectRow[]>([]);
-  const [batches, setBatches] = useState<BatchRow[]>([]);
   const [hasActiveYoutube, setHasActiveYoutube] = useState(true);
   const [youtubeAccountName, setYoutubeAccountName] = useState<string | null>(null);
   const [filter, setFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
 
+  // Bulk selection state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [privacyStatus, setPrivacyStatus] = useState<"private" | "unlisted" | "public">("public");
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
@@ -142,39 +143,41 @@ export default function StudioDashboardPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
+  const liveAnalysis = useMemo(() => {
+    if (prompt.trim().length === 0) return null;
+    return analyzeTextLength(prompt);
+  }, [prompt]);
+
   const loadData = useCallback(async () => {
-    const [pRes, bRes] = await Promise.all([fetch("/api/projects"), fetch("/api/batches")]);
-    if (pRes.ok) {
-      const pJson = (await pRes.json()) as {
+    const res = await fetch("/api/projects");
+    if (res.ok) {
+      const json = (await res.json()) as {
         projects: ProjectRow[];
         hasActiveYoutube?: boolean;
         youtubeAccountName?: string | null;
       };
-      setProjects(pJson.projects);
-      if (typeof pJson.hasActiveYoutube === "boolean") {
-        setHasActiveYoutube(pJson.hasActiveYoutube);
+      setProjects(json.projects);
+      if (typeof json.hasActiveYoutube === "boolean") {
+        setHasActiveYoutube(json.hasActiveYoutube);
       }
-      setYoutubeAccountName(pJson.youtubeAccountName ?? null);
-    }
-    if (bRes.ok) {
-      const bJson = (await bRes.json()) as { batches: BatchRow[] };
-      setBatches(bJson.batches);
+      setYoutubeAccountName(json.youtubeAccountName ?? null);
     }
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    loadData();
+    void loadData();
     const supabase = createSupabaseBrowserClient();
     const channel = supabase
       .channel("studio-dashboard-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, () => loadData())
-      .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, () => loadData())
-      .on("postgres_changes", { event: "*", schema: "public", table: "publish_jobs" }, () =>
-        loadData(),
+      .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, () =>
+        void loadData(),
       )
-      .on("postgres_changes", { event: "*", schema: "public", table: "project_batches" }, () =>
-        loadData(),
+      .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, () =>
+        void loadData(),
+      )
+      .on("postgres_changes", { event: "*", schema: "public", table: "publish_jobs" }, () =>
+        void loadData(),
       )
       .subscribe();
 
@@ -200,6 +203,78 @@ export default function StudioDashboardPage() {
       return next.size === prev.size ? prev : next;
     });
   }, [projects]);
+
+  async function submitCreation(decision?: ExecutionDecision, chosenCount?: number) {
+    if (prompt.trim().length < 3) {
+      setCreateError("Escribe un tema, pega un guion o comparte un enlace.");
+      return;
+    }
+
+    setSubmitting(true);
+    setCreateError(null);
+
+    try {
+      const res = await fetch("/api/ai/create-from-prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: prompt.trim(),
+          publishMode,
+          decision,
+          seriesCount: decision === "series" ? chosenCount : undefined,
+        }),
+      });
+      const json = (await res.json()) as {
+        mode?: "single" | "batch" | "needs_confirmation";
+        projectId?: string;
+        count?: number;
+        analysis?: TextLengthAnalysis;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error || "No se pudo iniciar la creación");
+
+      if (json.mode === "needs_confirmation" && json.analysis) {
+        setPendingAnalysis(json.analysis);
+        setSeriesCount(json.analysis.recommendedSeriesCount);
+        setSubmitting(false);
+        return;
+      }
+
+      if (json.mode === "single" && json.projectId) {
+        router.push(`/projects/${json.projectId}`);
+        return;
+      }
+
+      setPrompt("");
+      setPendingAnalysis(null);
+      setSubmitting(false);
+      setFeedback({
+        type: "ok",
+        text: `${json.count || "Varios"} videos puestos en producción.`,
+      });
+      await loadData();
+    } catch (err) {
+      setCreateError((err as Error).message);
+      setSubmitting(false);
+    }
+  }
+
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void submitCreation();
+  }
+
+  const availableSeriesOptions = pendingAnalysis
+    ? Array.from(
+        new Set(
+          [2, 3, 5, 8, 12].filter((n) => n <= Math.max(2, pendingAnalysis.maxShortsPossible)),
+        ),
+      )
+    : [3, 5];
+
+  const perPartSeconds = pendingAnalysis
+    ? Math.max(15, Math.round(pendingAnalysis.estimatedSeconds / Math.max(1, seriesCount)))
+    : 50;
 
   const runningCount = useMemo(() => projects.filter(isProjectRunning).length, [projects]);
   const readyToUploadIds = useMemo(
@@ -299,7 +374,7 @@ export default function StudioDashboardPage() {
           type: "ok",
           text: json.scheduled
             ? `${json.count} video(s) programado(s) en YouTube (${privacyStatus}).`
-            : `${json.count} video(s) en cola de subida a YouTube (${privacyStatus}${json.dryRun ? " · simulación" : ""}).`,
+            : `${json.count} video(s) en cola de subida (${privacyStatus}${json.dryRun ? ", simulación" : ""}).`,
         });
       } else if (action === "cancel") {
         setFeedback({ type: "ok", text: `${json.count} proceso(s) cancelado(s).` });
@@ -319,75 +394,205 @@ export default function StudioDashboardPage() {
   return (
     <div className="min-h-screen pb-32">
       <Navbar />
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-        {/* Cabecera operativa */}
-        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800/80 pb-6">
-          <div>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-white">
-              Mis Videos
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Controla la producción en vivo, revisa el render 9:16 o publica varios Shorts en lote.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={loadData}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-vf-panel px-3.5 py-2 text-xs font-medium text-slate-300 transition hover:border-slate-700 hover:text-white"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Actualizar
-            </button>
-            <Link
-              href="/studio/new"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-vf-tally px-4 py-2 text-sm font-bold text-slate-950 shadow-sm shadow-amber-500/20 transition hover:bg-amber-300"
-            >
-              <Plus className="h-4 w-4 stroke-[2.5]" />
-              Crear video
-            </Link>
-          </div>
-        </div>
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {/* Bloque 1: Compositor compacto arriba */}
+        <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+          {pendingAnalysis ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h1 className="font-display text-lg font-bold text-gray-900">
+                    Guion extenso detectado ({pendingAnalysis.wordCount.toLocaleString()} palabras, ~
+                    {pendingAnalysis.formattedDuration})
+                  </h1>
+                  <p className="text-xs text-gray-600">
+                    Elige si quieres dividirlo en serie continua, resumirlo o narrarlo completo.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setPendingAnalysis(null);
+                    setCreateError(null);
+                  }}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-gray-600 hover:text-gray-900"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Editar texto
+                </button>
+              </div>
 
-        {/* Estado de canal y métricas rápidas */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800/80 bg-vf-panel px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-4">
-            <span className="text-slate-300">
-              En proceso:{" "}
-              <strong className="font-mono text-sky-300">{runningCount}</strong>
-            </span>
-            <span className="text-slate-300">
-              Listos para subir:{" "}
-              <strong className="font-mono text-amber-300">{readyToUploadIds.length}</strong>
-            </span>
-            <span className="text-slate-300">
-              Publicados:{" "}
-              <strong className="font-mono text-emerald-300">{publishedCount}</strong>
-            </span>
-          </div>
+              <div className="grid gap-3 md:grid-cols-3">
+                <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4">
+                  <p className="text-xs font-bold text-blue-700">Recomendado</p>
+                  <h2 className="mt-0.5 text-sm font-bold text-gray-900">Serie continua</h2>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                    {availableSeriesOptions.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => setSeriesCount(n)}
+                        className={`rounded-md border px-2 py-0.5 font-mono text-xs font-semibold ${
+                          seriesCount === n
+                            ? "border-zinc-900 bg-zinc-900 text-white"
+                            : "border-gray-300 bg-white text-gray-700"
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                    <span className="text-[11px] text-gray-600">
+                      ~{formatDurationLabel(perPartSeconds)} c/u
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void submitCreation("series", seriesCount)}
+                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-zinc-900 py-2 text-xs font-semibold text-white hover:bg-zinc-800 disabled:opacity-50"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Layers className="h-3.5 w-3.5" />
+                    )}
+                    Crear {seriesCount} partes
+                  </button>
+                </div>
 
-          <Link
-            href="/social"
-            className="inline-flex items-center gap-2 text-xs text-slate-300 transition hover:text-white"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                hasActiveYoutube ? "bg-emerald-400" : "bg-amber-400"
-              }`}
-            />
-            {hasActiveYoutube
-              ? `Canal conectado: ${youtubeAccountName || "YouTube"}`
-              : "Canal YouTube sin conectar (modo simulación)"}
-          </Link>
-        </div>
+                <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-gray-50 p-4">
+                  <div>
+                    <h2 className="text-sm font-bold text-gray-900">1 Short resumen (~50 s)</h2>
+                    <p className="mt-1 text-xs text-gray-600">
+                      Condensa las ideas clave en un solo video directo.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void submitCreation("single_summary")}
+                    className="mt-3 w-full rounded-lg border border-gray-300 bg-white py-2 text-xs font-semibold text-gray-900 hover:bg-gray-100 disabled:opacity-50"
+                  >
+                    Crear resumen
+                  </button>
+                </div>
+
+                <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-gray-50 p-4">
+                  <div>
+                    <h2 className="text-sm font-bold text-gray-900">
+                      Video completo (~{pendingAnalysis.formattedDuration})
+                    </h2>
+                    <p className="mt-1 text-xs text-gray-600">
+                      Narra todo tu texto íntegro de principio a fin.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void submitCreation("full_video")}
+                    className="mt-3 w-full rounded-lg border border-gray-300 bg-white py-2 text-xs font-semibold text-gray-900 hover:bg-gray-100 disabled:opacity-50"
+                  >
+                    Crear completo
+                  </button>
+                </div>
+              </div>
+
+              {createError && (
+                <p role="alert" className="text-xs font-medium text-rose-600">
+                  {createError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <form onSubmit={handleFormSubmit} className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="studio-prompt"
+                  className="font-display text-base font-bold text-gray-900"
+                >
+                  ¿Qué Short quieres crear hoy?
+                </label>
+                {liveAnalysis && (
+                  <span className="font-mono text-xs text-gray-500">
+                    {liveAnalysis.wordCount} palabras (~{liveAnalysis.formattedDuration})
+                  </span>
+                )}
+              </div>
+
+              <textarea
+                id="studio-prompt"
+                required
+                rows={prompt.length > 180 ? 5 : 2}
+                maxLength={50000}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder="Escribe una idea, pide varios videos (ej. 3 videos sobre...), pega tu guion o un enlace de YouTube..."
+                className="w-full rounded-xl border border-gray-300 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-500 transition focus:border-blue-600 focus:bg-white"
+              />
+
+              {createError && (
+                <p role="alert" className="text-xs font-medium text-rose-600">
+                  {createError}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-600">
+                  <div className="flex items-center gap-2">
+                    <span className="text-gray-500">Ejemplos:</span>
+                    {EXAMPLES.map((ex) => (
+                      <button
+                        key={ex.label}
+                        type="button"
+                        onClick={() => setPrompt(ex.text)}
+                        className="font-medium text-blue-600 hover:underline"
+                      >
+                        {ex.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <span className="hidden text-gray-300 sm:inline">|</span>
+
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={publishMode === "auto_publish"}
+                      onChange={(e) =>
+                        setPublishMode(e.target.checked ? "auto_publish" : "review_first")
+                      }
+                      className="accent-zinc-900"
+                    />
+                    <span className="font-medium text-gray-700">Subir a YouTube al terminar</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-zinc-800 disabled:opacity-50"
+                >
+                  {submitting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )}
+                  {submitting ? "Creando..." : "Crear video"}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
 
         {feedback && (
           <div
             role="status"
-            className={`mt-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+            className={`mt-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-medium ${
               feedback.type === "ok"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
             }`}
           >
             <span>{feedback.text}</span>
@@ -402,195 +607,140 @@ export default function StudioDashboardPage() {
           </div>
         )}
 
-        {/* Buscador y filtros */}
-        <div className="mt-6 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { id: "all", label: `Todos (${projects.length})` },
-              { id: "running", label: `En proceso (${runningCount})` },
-              { id: "approval", label: `Listos para subir (${readyToUploadIds.length})` },
-              { id: "published", label: `Publicados (${publishedCount})` },
-              { id: "inactive", label: "Cancelados / Error" },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilter(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  filter === tab.id
-                    ? "bg-vf-tally font-semibold text-slate-950"
-                    : "border border-slate-800 bg-vf-panel text-slate-300 hover:border-slate-700 hover:text-white"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {projects.length > 0 && (
-              <div className="relative flex-1 sm:w-60 sm:flex-initial">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar título o tema..."
-                  aria-label="Buscar proyectos"
-                  className="w-full rounded-lg border border-slate-800 bg-vf-panel py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-amber-400"
-                />
-              </div>
-            )}
-
-            {readyToUploadIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectedIds(new Set(readyToUploadIds))}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-400/20"
-              >
-                <CheckSquare className="h-3.5 w-3.5" />
-                Seleccionar listos ({readyToUploadIds.length})
-              </button>
-            )}
-
-            {filtered.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const visibleIds = filtered.map((p) => p.id);
-                  const allVisibleSelected = visibleIds.every((id) => selectedIds.has(id));
-                  setSelectedIds(allVisibleSelected ? new Set() : new Set(visibleIds));
-                }}
-                className="rounded-lg border border-slate-800 bg-vf-panel px-3 py-1.5 text-xs text-slate-300 transition hover:border-slate-700 hover:text-white"
-              >
-                {filtered.every((p) => selectedIds.has(p.id))
-                  ? "Deseleccionar"
-                  : "Seleccionar todos"}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Series y lotes recientes */}
-        {batches.length > 0 && (
-          <section className="mt-6">
-            <h2 className="mb-3 flex items-center gap-2 font-display text-sm font-semibold text-slate-200">
-              <Layers className="h-4 w-4 text-amber-400" />
-              Series y lotes recientes
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {batches.slice(0, 3).map((b) => (
-                <div
-                  key={b.id}
-                  className="rounded-xl border border-slate-800/80 bg-vf-panel p-4 text-sm"
+        {/* Bloque 2: Lista de videos */}
+        <section className="mt-8" aria-live="polite">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
+            <div className="flex flex-wrap items-center gap-5">
+              {[
+                { id: "all", label: `Todos (${projects.length})` },
+                { id: "running", label: `En proceso (${runningCount})` },
+                { id: "approval", label: `Listos (${readyToUploadIds.length})` },
+                { id: "published", label: `Publicados (${publishedCount})` },
+                { id: "inactive", label: "Errores" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`border-b-2 pb-1 text-xs font-semibold transition sm:text-sm ${
+                    filter === tab.id
+                      ? "border-zinc-900 text-gray-900"
+                      : "border-transparent text-gray-500 hover:text-gray-900"
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-md bg-vf-elevated px-2 py-0.5 font-mono text-xs text-amber-300">
-                      {b.requested_count} videos
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      {BATCH_STATUS_LABEL[b.status] ?? b.status}
-                    </span>
-                  </div>
-                  <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-200">
-                    {b.prompt}
-                  </p>
-                </div>
+                  {tab.label}
+                </button>
               ))}
             </div>
-          </section>
-        )}
 
-        {/* Rejilla de proyectos */}
-        <section className="mt-7" aria-live="polite">
-          {loading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {[0, 1, 2].map((idx) => (
-                <div
-                  key={idx}
-                  className="h-52 animate-pulse rounded-2xl border border-slate-800/80 bg-vf-panel"
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/social"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    hasActiveYoutube ? "bg-emerald-500" : "bg-amber-500"
+                  }`}
                 />
+                {hasActiveYoutube ? youtubeAccountName || "YouTube conectado" : "Modo simulación"}
+              </Link>
+
+              {projects.length > 2 && (
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Buscar..."
+                    aria-label="Buscar proyectos"
+                    className="w-44 rounded-lg border border-gray-300 bg-white py-1 pl-8 pr-2.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                  />
+                </div>
+              )}
+
+              {readyToUploadIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds(new Set(readyToUploadIds))}
+                  className="text-xs font-semibold text-blue-600 hover:underline"
+                >
+                  Seleccionar listos
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                aria-label="Actualizar lista"
+                className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-200/60 hover:text-gray-900"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {[0, 1, 2].map((idx) => (
+                <div key={idx} className="h-40 animate-pulse rounded-2xl bg-white shadow-sm" />
               ))}
             </div>
           ) : filtered.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-800 bg-vf-panel/60 p-12 text-center">
-              <Video className="mx-auto h-8 w-8 text-slate-500" />
-              <h3 className="mt-3 font-display text-lg font-semibold text-white">
-                {searchQuery
-                  ? "No hay videos que coincidan con tu búsqueda"
-                  : "No hay videos en esta vista"}
-              </h3>
-              <p className="mt-1 text-sm text-slate-400">
-                {searchQuery
-                  ? "Prueba con otro término o limpia el filtro."
-                  : "Crea tu primer Short, una serie continua o pega un enlace para empezar."}
+            <div className="mt-6 rounded-2xl border border-dashed border-gray-300 bg-white py-14 text-center">
+              <Video className="mx-auto h-7 w-7 text-gray-400" />
+              <p className="mt-3 text-sm font-semibold text-gray-900">
+                {searchQuery ? "Sin resultados para tu búsqueda" : "Todavía no hay videos aquí"}
               </p>
-              {!searchQuery && (
-                <Link
-                  href="/studio/new"
-                  className="mt-5 inline-flex items-center gap-2 rounded-xl bg-vf-tally px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-amber-300"
-                >
-                  <Plus className="h-4 w-4" />
-                  Crear ahora
-                </Link>
-              )}
+              <p className="mt-1 text-xs text-gray-500">
+                {searchQuery
+                  ? "Prueba con otro término."
+                  : "Escribe arriba tu primera idea y pulsa Crear video."}
+              </p>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {filtered.map((p) => {
                 const selected = selectedIds.has(p.id);
                 const running = isProjectRunning(p);
                 const statusInfo = STATUS_META[p.status] ?? {
                   label: p.status,
-                  badge: "border-sky-500/30 bg-sky-500/15 text-sky-300",
+                  dot: "bg-blue-600",
+                  text: "text-blue-700",
                 };
                 const pct = Math.max(
                   0,
                   Math.min(100, p.latestJob?.progress ?? (p.final_video_url ? 100 : 5)),
                 );
-                const liveMessage =
-                  p.latestJob?.progress_message ||
-                  (running ? `Etapa actual: ${p.current_stage}` : null);
-                const stageIdx = STAGE_ORDER.indexOf(
-                  p.current_stage as (typeof STAGE_ORDER)[number],
-                );
 
                 return (
                   <article
                     key={p.id}
-                    className={`flex flex-col justify-between rounded-2xl border bg-vf-panel p-4 transition ${
+                    className={`flex flex-col justify-between rounded-2xl border bg-white p-4 shadow-sm transition ${
                       selected
-                        ? "border-amber-400 ring-1 ring-amber-400/40"
-                        : "border-slate-800/80 hover:border-slate-700"
+                        ? "border-zinc-900 ring-1 ring-zinc-900"
+                        : "border-gray-200 hover:border-gray-300"
                     }`}
                   >
                     <div className="flex gap-3.5">
-                      {/* Mini visor vertical 9:16 */}
                       <Link
                         href={`/projects/${p.id}`}
-                        className="relative flex aspect-[9/16] w-20 shrink-0 flex-col items-center justify-between overflow-hidden rounded-xl border border-slate-800 bg-vf-inset p-2"
+                        className="relative flex aspect-[9/16] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-zinc-900 text-white"
                         aria-label={`Abrir ${p.title}`}
                       >
                         {p.thumbnail_url ? (
                           <img
                             src={p.thumbnail_url}
                             alt=""
-                            className="absolute inset-0 h-full w-full object-cover opacity-80 transition hover:opacity-100"
+                            className="h-full w-full object-cover"
                           />
+                        ) : running ? (
+                          <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
+                        ) : p.final_video_url ? (
+                          <Film className="h-4 w-4 text-gray-300" />
                         ) : (
-                          <>
-                            <span className="font-mono text-[9px] text-slate-500">9:16</span>
-                            {running ? (
-                              <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
-                            ) : p.final_video_url ? (
-                              <Film className="h-5 w-5 text-amber-400" />
-                            ) : (
-                              <Video className="h-5 w-5 text-slate-600" />
-                            )}
-                            <span className="font-mono text-[10px] text-slate-300">
-                              {p.duration_seconds ? formatDurationLabel(p.duration_seconds) : "--"}
-                            </span>
-                          </>
+                          <Video className="h-4 w-4 text-gray-500" />
                         )}
                       </Link>
 
@@ -602,93 +752,77 @@ export default function StudioDashboardPage() {
                               onClick={() => toggleSelect(p.id)}
                               aria-label={`Seleccionar ${p.title}`}
                               aria-pressed={selected}
-                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border transition ${
+                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition ${
                                 selected
-                                  ? "border-amber-400 bg-vf-tally text-slate-950"
-                                  : "border-slate-600 bg-vf-inset text-transparent hover:border-amber-400"
+                                  ? "border-zinc-900 bg-zinc-900 text-white"
+                                  : "border-gray-300 bg-white text-transparent hover:border-zinc-600"
                               }`}
                             >
-                              {selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                              {selected && <Check className="h-3 w-3 stroke-[3]" />}
                             </button>
 
                             <span
-                              className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${statusInfo.badge}`}
+                              className={`inline-flex items-center gap-1.5 text-xs font-semibold ${statusInfo.text}`}
                             >
+                              <span className={`h-1.5 w-1.5 rounded-full ${statusInfo.dot}`} />
                               {statusInfo.label}
                             </span>
                           </div>
 
-                          <span className="truncate font-mono text-[11px] text-slate-400">
-                            {p.duration_seconds
-                              ? formatDurationLabel(p.duration_seconds)
-                              : TEMPLATE_LABELS[p.template_id] || p.template_id}
-                          </span>
+                          {p.duration_seconds && (
+                            <span className="font-mono text-[11px] text-gray-500">
+                              {formatDurationLabel(p.duration_seconds)}
+                            </span>
+                          )}
                         </div>
 
-                        <Link href={`/projects/${p.id}`} className="group mt-2.5 block">
-                          <h3 className="line-clamp-2 font-display text-base font-bold leading-snug text-white transition group-hover:text-amber-300">
+                        <Link href={`/projects/${p.id}`} className="group mt-2 block">
+                          <h3 className="line-clamp-2 font-display text-sm font-bold leading-snug text-gray-900 group-hover:text-blue-600">
                             {p.title}
                           </h3>
-                          <p className="mt-1 line-clamp-2 text-xs text-slate-400">{p.topic}</p>
+                          <p className="mt-1 line-clamp-2 text-xs text-gray-600">{p.topic}</p>
                         </Link>
                       </div>
                     </div>
 
                     {running && (
-                      <div className="mt-3.5 rounded-xl border border-sky-500/20 bg-sky-500/[0.06] p-3">
-                        <div className="flex items-center justify-between text-[11px] text-sky-200">
-                          <span className="font-medium">Produciendo</span>
-                          <span className="font-mono font-semibold">{pct}%</span>
+                      <div className="mt-3 pt-1">
+                        <div className="flex items-center justify-between text-[11px] text-gray-600">
+                          <span className="truncate">
+                            {p.latestJob?.progress_message || p.current_stage}
+                          </span>
+                          <span className="font-mono font-semibold text-gray-900">{pct}%</span>
                         </div>
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                        <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
                           <div
-                            className="h-full rounded-full bg-vf-tally transition-all duration-500"
+                            className="h-full rounded-full bg-blue-600 transition-all duration-500"
                             style={{ width: `${Math.max(4, pct)}%` }}
                           />
                         </div>
-                        <div className="mt-2 flex items-center gap-1" aria-hidden="true">
-                          {STAGE_ORDER.slice(0, 7).map((st, idx) => (
-                            <span
-                              key={st}
-                              className={`h-1 flex-1 rounded-full ${
-                                stageIdx > idx
-                                  ? "bg-emerald-400"
-                                  : stageIdx === idx
-                                    ? "bg-amber-400"
-                                    : "bg-slate-800"
-                              }`}
-                            />
-                          ))}
-                        </div>
-                        {liveMessage && (
-                          <p className="mt-1.5 line-clamp-1 text-[11px] text-slate-300">
-                            {liveMessage}
-                          </p>
-                        )}
                       </div>
                     )}
 
                     {p.status === "failed" && p.error_message && (
-                      <p className="mt-3 line-clamp-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-200">
+                      <p className="mt-2.5 line-clamp-2 text-[11px] text-rose-600">
                         {p.error_message}
                       </p>
                     )}
 
                     {p.youtubePublish?.status === "scheduled" && p.youtubePublish.scheduled_for && (
-                      <p className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] text-indigo-200">
+                      <p className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-indigo-700">
                         <Calendar className="h-3 w-3" />
                         Programado: {new Date(p.youtubePublish.scheduled_for).toLocaleString()}
                       </p>
                     )}
 
-                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-xs">
-                      <div className="flex items-center gap-2">
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-gray-100 pt-2.5 text-xs">
+                      <div className="flex items-center gap-3">
                         {running && (
                           <button
                             type="button"
                             disabled={bulkBusy}
                             onClick={() => void runBulkAction("cancel", [p.id])}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-200 transition hover:bg-rose-500/20 disabled:opacity-50"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline disabled:opacity-50"
                           >
                             <XCircle className="h-3 w-3" />
                             Cancelar
@@ -699,18 +833,18 @@ export default function StudioDashboardPage() {
                             href={p.youtubePublish.external_post_url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 font-medium text-emerald-400 hover:underline"
+                            className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
                           >
-                            Ver en YouTube <ExternalLink className="h-3 w-3" />
+                            YouTube <ExternalLink className="h-3 w-3" />
                           </a>
                         )}
                       </div>
 
                       <Link
                         href={`/projects/${p.id}`}
-                        className="ml-auto inline-flex items-center gap-1 font-semibold text-amber-300 transition hover:text-amber-200"
+                        className="ml-auto inline-flex items-center gap-1 font-semibold text-gray-900 hover:text-blue-600"
                       >
-                        {p.final_video_url ? "Abrir estudio" : "Ver detalle"}
+                        {p.final_video_url ? "Abrir" : "Ver"}
                         <ArrowRight className="h-3.5 w-3.5" />
                       </Link>
                     </div>
@@ -722,31 +856,25 @@ export default function StudioDashboardPage() {
         </section>
       </main>
 
-      {/* Dock flotante de acciones en lote */}
       {selectedIds.size > 0 && (
         <div className="fixed inset-x-0 bottom-4 z-50 mx-auto max-w-4xl px-4">
-          <div className="flex flex-col gap-3 rounded-2xl border border-amber-400/50 bg-vf-panel/95 p-4 shadow-2xl shadow-black/80 backdrop-blur-md">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-white">
-                <span className="rounded-full bg-vf-tally px-2.5 py-0.5 text-slate-950">
-                  {selectedIds.size} seleccionado(s)
-                </span>
+          <div className="flex flex-col gap-3 rounded-2xl border border-gray-300 bg-white/95 p-4 shadow-xl backdrop-blur-md">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-3 font-medium text-gray-700">
+                <span className="font-bold text-gray-900">{selectedIds.size} seleccionado(s)</span>
                 {selectedReadyIds.length > 0 && (
-                  <span className="text-emerald-300">
+                  <span className="text-emerald-700">
                     {selectedReadyIds.length} listo(s) para subir
                   </span>
                 )}
                 {selectedRunningIds.length > 0 && (
-                  <span className="text-sky-300">{selectedRunningIds.length} en proceso</span>
+                  <span className="text-blue-700">{selectedRunningIds.length} en proceso</span>
                 )}
               </div>
 
               {!hasActiveYoutube && selectedReadyIds.length > 0 && (
-                <Link
-                  href="/social"
-                  className="text-xs font-medium text-amber-300 underline hover:text-amber-200"
-                >
-                  Conecta tu canal YouTube para publicación real ({youtubeAccountName || "Modo simulación"})
+                <Link href="/social" className="font-semibold text-blue-600 underline">
+                  Conecta YouTube para subida real ({youtubeAccountName || "Simulación"})
                 </Link>
               )}
             </div>
@@ -754,40 +882,30 @@ export default function StudioDashboardPage() {
             <div className="flex flex-wrap items-center gap-2">
               {selectedReadyIds.length > 0 && (
                 <>
-                  <div className="flex items-center gap-1 rounded-xl border border-slate-700 bg-vf-inset p-1 text-xs">
-                    {(
-                      [
-                        { value: "public", label: "Público" },
-                        { value: "unlisted", label: "No listado" },
-                        { value: "private", label: "Privado" },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setPrivacyStatus(opt.value)}
-                        className={`rounded-lg px-2.5 py-1 font-medium transition ${
-                          privacyStatus === opt.value
-                            ? "bg-vf-tally text-slate-950"
-                            : "text-slate-300 hover:text-white"
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
+                  <select
+                    aria-label="Visibilidad en YouTube"
+                    value={privacyStatus}
+                    onChange={(e) =>
+                      setPrivacyStatus(e.target.value as "private" | "unlisted" | "public")
+                    }
+                    className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-900"
+                  >
+                    <option value="public">Público</option>
+                    <option value="unlisted">No listado</option>
+                    <option value="private">Privado</option>
+                  </select>
 
                   <button
                     type="button"
                     onClick={() => setScheduleEnabled((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold ${
                       scheduleEnabled
-                        ? "border-indigo-400 bg-indigo-500/20 text-indigo-200"
-                        : "border-slate-700 bg-vf-inset text-slate-300 hover:text-white"
+                        ? "border-blue-300 bg-blue-50 text-blue-700"
+                        : "border-gray-300 bg-white text-gray-700"
                     }`}
                   >
                     <Calendar className="h-3.5 w-3.5" />
-                    {scheduleEnabled ? "Programado" : "Programar"}
+                    Programar
                   </button>
 
                   {scheduleEnabled && (
@@ -796,7 +914,7 @@ export default function StudioDashboardPage() {
                       value={scheduledFor}
                       onChange={(e) => setScheduledFor(e.target.value)}
                       aria-label="Fecha y hora de publicación"
-                      className="rounded-xl border border-slate-700 bg-vf-inset px-3 py-1.5 text-xs text-white focus:border-amber-400"
+                      className="rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs text-gray-900"
                     />
                   )}
 
@@ -804,7 +922,7 @@ export default function StudioDashboardPage() {
                     type="button"
                     disabled={bulkBusy}
                     onClick={() => void runBulkAction("publish")}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-vf-youtube px-4 py-2 text-xs font-bold text-white transition hover:bg-red-500 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                   >
                     {bulkBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -812,7 +930,7 @@ export default function StudioDashboardPage() {
                       <UploadCloud className="h-3.5 w-3.5" />
                     )}
                     {scheduleEnabled
-                      ? `Programar subida (${selectedReadyIds.length})`
+                      ? `Programar (${selectedReadyIds.length})`
                       : `Subir a YouTube (${selectedReadyIds.length})`}
                   </button>
                 </>
@@ -823,7 +941,7 @@ export default function StudioDashboardPage() {
                   type="button"
                   disabled={bulkBusy}
                   onClick={() => void runBulkAction("cancel")}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50"
                 >
                   <XCircle className="h-3.5 w-3.5" />
                   Cancelar ({selectedRunningIds.length})
@@ -837,14 +955,14 @@ export default function StudioDashboardPage() {
                       type="button"
                       disabled={bulkBusy}
                       onClick={() => void runBulkAction("delete")}
-                      className="rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-500"
+                      className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
                     >
-                      Confirmar borrar ({selectedIds.size})
+                      Confirmar ({selectedIds.size})
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300"
+                      className="rounded-lg border border-gray-300 px-2.5 py-1.5 text-xs text-gray-700"
                     >
                       No
                     </button>
@@ -854,7 +972,7 @@ export default function StudioDashboardPage() {
                     type="button"
                     disabled={bulkBusy}
                     onClick={() => setConfirmDelete(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-500/15 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-50"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     Eliminar
@@ -867,7 +985,7 @@ export default function StudioDashboardPage() {
                     setSelectedIds(new Set());
                     setConfirmDelete(false);
                   }}
-                  className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:text-white"
+                  className="rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:text-gray-900"
                 >
                   Cerrar
                 </button>

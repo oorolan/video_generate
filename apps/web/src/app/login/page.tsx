@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Clapperboard, Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Clapperboard, Eye, EyeOff, Loader2 } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -55,180 +55,149 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10 studio-grid-bg">
-      <div className="vf-enter grid w-full max-w-4xl overflow-hidden rounded-2xl border border-slate-800/80 bg-vf-panel shadow-2xl shadow-black/70 md:grid-cols-12">
-        <aside className="flex flex-col justify-between border-b border-slate-800/80 bg-vf-inset p-7 md:col-span-5 md:border-b-0 md:border-r">
-          <div>
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-white"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Volver al inicio
-            </Link>
+    <main className="flex min-h-screen items-center justify-center px-4 py-12">
+      <div className="w-full max-w-sm rounded-2xl border border-gray-200 bg-white p-7 shadow-sm">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Inicio
+        </Link>
 
-            <div className="mt-8 flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-vf-tally text-slate-950">
-                <Clapperboard className="h-5 w-5 stroke-[2.2]" />
-              </div>
-              <div>
-                <p className="font-display text-lg font-bold text-white">VideoForge AI</p>
-                <p className="text-xs text-slate-400">Estudio personal de Shorts</p>
-              </div>
-            </div>
-
-            <h1 className="mt-6 font-display text-2xl font-bold leading-snug text-white">
-              Tu mesa de producción vertical 9:16
-            </h1>
-            <p className="mt-2.5 text-sm leading-relaxed text-slate-400">
-              Cada proyecto conserva su historial de etapas, render MP4 y credenciales de YouTube
-              aisladas por usuario.
-            </p>
+        <div className="mt-5 flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-zinc-900 text-white">
+            <Clapperboard className="h-4 w-4 stroke-[2.2]" />
           </div>
+          <h1 className="font-display text-xl font-bold text-gray-900">VideoForge</h1>
+        </div>
 
-          <div className="mt-8 rounded-xl border border-slate-800/80 bg-vf-panel p-3.5 text-xs text-slate-300">
-            <div className="flex items-center gap-2 font-semibold text-emerald-300">
-              <ShieldCheck className="h-4 w-4 shrink-0" />
-              Acceso autenticado con Supabase
-            </div>
-            <p className="mt-1 text-slate-400">
-              Tokens OAuth de YouTube cifrados con AES-256-GCM en el servidor.
-            </p>
-          </div>
-        </aside>
-
-        <section className="p-7 sm:p-9 md:col-span-7">
-          <div
-            role="tablist"
-            aria-label="Modo de acceso"
-            className="flex rounded-xl border border-slate-800 bg-vf-inset p-1"
+        <div
+          role="tablist"
+          aria-label="Modo de acceso"
+          className="mt-6 flex gap-6 border-b border-gray-200"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "login"}
+            onClick={() => {
+              setMode("login");
+              setError(null);
+            }}
+            className={`border-b-2 pb-2 text-sm font-semibold transition ${
+              mode === "login"
+                ? "border-zinc-900 text-gray-900"
+                : "border-transparent text-gray-500 hover:text-gray-900"
+            }`}
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "login"}
-              onClick={() => {
-                setMode("login");
-                setError(null);
-              }}
-              className={`flex-1 rounded-lg py-2 text-sm font-semibold transition ${
-                mode === "login"
-                  ? "bg-vf-elevated text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Iniciar sesión
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mode === "signup"}
-              onClick={() => {
-                setMode("signup");
-                setError(null);
-              }}
-              className={`flex-1 rounded-lg py-2 text-sm font-semibold transition ${
-                mode === "signup"
-                  ? "bg-vf-elevated text-white shadow-sm"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Crear cuenta
-            </button>
-          </div>
+            Iniciar sesión
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "signup"}
+            onClick={() => {
+              setMode("signup");
+              setError(null);
+            }}
+            className={`border-b-2 pb-2 text-sm font-semibold transition ${
+              mode === "signup"
+                ? "border-zinc-900 text-gray-900"
+                : "border-transparent text-gray-500 hover:text-gray-900"
+            }`}
+          >
+            Crear cuenta
+          </button>
+        </div>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-            {mode === "signup" && (
-              <div>
-                <label htmlFor="auth-name" className="block text-xs font-medium text-slate-300">
-                  Nombre completo
-                </label>
-                <input
-                  id="auth-name"
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Tu nombre"
-                  className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 text-sm text-white placeholder-slate-500 transition focus:border-amber-400"
-                />
-              </div>
-            )}
-
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          {mode === "signup" && (
             <div>
-              <label htmlFor="auth-email" className="block text-xs font-medium text-slate-300">
-                Correo electrónico
+              <label htmlFor="auth-name" className="block text-xs font-semibold text-gray-700">
+                Nombre
               </label>
               <input
-                id="auth-email"
-                type="email"
+                id="auth-name"
+                type="text"
                 required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="tu@email.com"
-                className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 text-sm text-white placeholder-slate-500 transition focus:border-amber-400"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Tu nombre"
+                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-600"
               />
             </div>
+          )}
 
-            <div>
-              <label htmlFor="auth-password" className="block text-xs font-medium text-slate-300">
-                Contraseña
-              </label>
-              <div className="relative mt-1.5">
-                <input
-                  id="auth-password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  minLength={6}
-                  autoComplete={mode === "login" ? "current-password" : "new-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Mínimo 6 caracteres"
-                  className="w-full rounded-xl border border-slate-700/80 bg-vf-inset py-2.5 pl-3.5 pr-10 text-sm text-white placeholder-slate-500 transition focus:border-amber-400"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-white"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+          <div>
+            <label htmlFor="auth-email" className="block text-xs font-semibold text-gray-700">
+              Correo electrónico
+            </label>
+            <input
+              id="auth-email"
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="tu@email.com"
+              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-600"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="auth-password" className="block text-xs font-semibold text-gray-700">
+              Contraseña
+            </label>
+            <div className="relative mt-1">
+              <input
+                id="auth-password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={6}
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Mínimo 6 caracteres"
+                className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-3 pr-9 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-600"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-gray-700"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
+          </div>
 
-            {error && (
-              <div
-                role="alert"
-                className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200"
-              >
-                No se pudo completar el acceso: {error}
-              </div>
-            )}
-            {message && (
-              <div
-                role="status"
-                className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-200"
-              >
-                {message}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-vf-tally py-3 text-sm font-bold text-slate-950 shadow-md shadow-amber-500/15 transition hover:bg-amber-300 disabled:opacity-50"
+          {error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
             >
-              {loading && <Loader2 className="h-4 w-4 animate-spin" />}
-              {loading
-                ? "Procesando..."
-                : mode === "login"
-                  ? "Entrar al Studio"
-                  : "Crear mi cuenta"}
-            </button>
-          </form>
-        </section>
+              {error}
+            </p>
+          )}
+          {message && (
+            <p
+              role="status"
+              className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700"
+            >
+              {message}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {loading && <Loader2 className="h-4 w-4 animate-spin" />}
+            {loading ? "Procesando..." : mode === "login" ? "Entrar" : "Crear cuenta"}
+          </button>
+        </form>
       </div>
     </main>
   );

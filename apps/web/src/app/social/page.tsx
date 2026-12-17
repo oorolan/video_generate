@@ -7,9 +7,7 @@ import {
   ExternalLink,
   Link2,
   RefreshCw,
-  ShieldCheck,
   Trash2,
-  Youtube,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 
@@ -37,27 +35,12 @@ interface PublishJobItem {
   projects: { title: string; final_video_url?: string | null } | null;
 }
 
-const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
-  published: {
-    label: "Publicado",
-    cls: "border-emerald-500/35 bg-emerald-500/15 text-emerald-300",
-  },
-  pending: {
-    label: "En cola",
-    cls: "border-amber-500/35 bg-amber-500/15 text-amber-300",
-  },
-  scheduled: {
-    label: "Programado",
-    cls: "border-indigo-500/35 bg-indigo-500/15 text-indigo-300",
-  },
-  uploading: {
-    label: "Subiendo",
-    cls: "border-sky-500/35 bg-sky-500/15 text-sky-300",
-  },
-  failed: {
-    label: "Error",
-    cls: "border-rose-500/35 bg-rose-500/15 text-rose-300",
-  },
+const STATUS_META: Record<string, { label: string; cls: string }> = {
+  published: { label: "Publicado", cls: "text-emerald-700" },
+  pending: { label: "En cola", cls: "text-amber-700" },
+  scheduled: { label: "Programado", cls: "text-indigo-700" },
+  uploading: { label: "Subiendo", cls: "text-blue-700" },
+  failed: { label: "Error", cls: "text-rose-600" },
 };
 
 export default function SocialConsolePage() {
@@ -91,13 +74,13 @@ export default function SocialConsolePage() {
     if (connected === "youtube") {
       setBanner({
         type: "success",
-        text: "Canal de YouTube vinculado correctamente. Ya puedes publicar Shorts automáticamente.",
+        text: "Canal de YouTube vinculado correctamente.",
       });
     } else if (oauthErr) {
       setBanner({ type: "error", text: oauthErr });
     }
 
-    loadData();
+    void loadData();
   }, [loadData]);
 
   async function handleDisconnect(id: string) {
@@ -106,202 +89,181 @@ export default function SocialConsolePage() {
   }
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen pb-16">
       <Navbar />
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-        <div className="flex flex-col justify-between gap-4 border-b border-slate-800/80 pb-6 sm:flex-row sm:items-center">
+      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4 pb-5">
           <div>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-white">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900">
               Canal de YouTube
             </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Vincula tu cuenta de Google para subir y programar Shorts directamente desde el estudio.
+            <p className="mt-1 text-sm text-gray-600">
+              Vincula tu canal con OAuth 2.0 para publicar Shorts directamente.
             </p>
           </div>
           <a
             href="/api/oauth/youtube"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-vf-youtube px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-red-600/20 transition hover:bg-red-500"
+            className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-red-700 sm:text-sm"
           >
             <Link2 className="h-4 w-4" />
-            Conectar canal de YouTube
+            Conectar canal
           </a>
         </div>
 
         {banner && (
           <div
             role="status"
-            className={`mt-6 flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm ${
+            className={`mb-5 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
               banner.type === "success"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
             }`}
           >
             {banner.type === "success" ? (
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
             ) : (
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
             )}
             <span>{banner.text}</span>
           </div>
         )}
 
-        <section className="mt-8 rounded-2xl border border-slate-800/80 bg-vf-panel p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-base font-bold text-white">
-              Canales vinculados a tu cuenta
-            </h2>
-            <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              OAuth 2.0 cifrado por usuario
-            </span>
-          </div>
+        <div className="divide-y divide-gray-200 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          <section className="pb-6">
+            <h2 className="font-display text-sm font-bold text-gray-900">Canales vinculados</h2>
 
-          {loading ? (
-            <div className="mt-4 h-20 animate-pulse rounded-xl bg-vf-inset" />
-          ) : accounts.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-slate-700/80 bg-vf-inset p-8 text-center">
-              <Youtube className="mx-auto h-7 w-7 text-slate-500" />
-              <p className="mt-2.5 text-sm font-semibold text-slate-100">
-                Aún no has conectado un canal de YouTube
+            {loading ? (
+              <div className="mt-4 h-14 animate-pulse rounded-lg bg-gray-100" />
+            ) : accounts.length === 0 ? (
+              <p className="mt-3 text-sm text-gray-500">
+                Aún no has conectado un canal de YouTube.
               </p>
-              <p className="mt-1 text-xs text-slate-400">
-                Usa &ldquo;Conectar canal de YouTube&rdquo; para autorizar la subida con Google o
-                prueba primero en modo simulación (Dry-Run).
-              </p>
-            </div>
-          ) : (
-            <ul className="mt-4 space-y-3">
-              {accounts.map((acc) => {
-                const needsReauth = !acc.is_active || acc.metadata?.needsReauth;
-                return (
-                  <li
-                    key={acc.id}
-                    className="flex flex-col justify-between gap-3 rounded-xl border border-slate-800 bg-vf-inset px-4 py-3.5 sm:flex-row sm:items-center"
-                  >
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-display text-sm font-bold text-white">
-                          {acc.account_name}
-                        </span>
-                        {needsReauth ? (
-                          <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-300">
-                            Requiere reconectar
+            ) : (
+              <ul className="mt-3 divide-y divide-gray-100">
+                {accounts.map((acc) => {
+                  const needsReauth = !acc.is_active || acc.metadata?.needsReauth;
+                  return (
+                    <li
+                      key={acc.id}
+                      className="flex flex-col justify-between gap-3 py-3 sm:flex-row sm:items-center"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-sm font-semibold text-gray-900">
+                            {acc.account_name}
                           </span>
-                        ) : (
-                          <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                            Activo
+                          <span
+                            className={`text-xs font-semibold ${
+                              needsReauth ? "text-amber-700" : "text-emerald-700"
+                            }`}
+                          >
+                            {needsReauth ? "Requiere reconectar" : "Activo"}
                           </span>
+                        </div>
+                        <p className="mt-0.5 font-mono text-xs text-gray-500">
+                          {acc.external_account_id}
+                        </p>
+                        {needsReauth && acc.metadata?.lastRefreshError && (
+                          <p className="mt-1 text-xs text-amber-700">
+                            {acc.metadata.lastRefreshError}
+                          </p>
                         )}
                       </div>
-                      <p className="mt-0.5 font-mono text-xs text-slate-400">
-                        Canal ID: {acc.external_account_id}
-                      </p>
-                      {needsReauth && acc.metadata?.lastRefreshError && (
-                        <p className="mt-1 text-xs text-amber-300">
-                          Motivo: {acc.metadata.lastRefreshError}
-                        </p>
-                      )}
-                    </div>
 
-                    <div className="flex items-center gap-2">
-                      {needsReauth && (
-                        <a
-                          href="/api/oauth/youtube"
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-vf-tally px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          Reconectar
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => void handleDisconnect(acc.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 transition hover:border-rose-500/50 hover:text-rose-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Desvincular
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
-
-        <section className="mt-8 rounded-2xl border border-slate-800/80 bg-vf-panel p-6">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-white">
-              Historial de publicaciones
-            </h2>
-            <span className="font-mono text-xs text-slate-400">
-              {publishJobs.length} registro(s)
-            </span>
-          </div>
-
-          {publishJobs.length === 0 ? (
-            <p className="mt-4 text-xs text-slate-400">
-              Todavía no hay publicaciones registradas en tu cuenta.
-            </p>
-          ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
-                  <tr>
-                    <th className="py-2.5 pr-4 font-medium">Video</th>
-                    <th className="py-2.5 pr-4 font-medium">Estado</th>
-                    <th className="py-2.5 pr-4 font-medium">Modo</th>
-                    <th className="py-2.5 font-medium">Enlace</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {publishJobs.map((pj) => {
-                    const statusMeta = STATUS_BADGE[pj.status] ?? {
-                      label: pj.status,
-                      cls: "border-slate-700 bg-slate-800 text-slate-300",
-                    };
-                    return (
-                      <tr key={pj.id}>
-                        <td className="py-3 pr-4 font-medium text-slate-100">
-                          {pj.projects?.title || pj.title || "Video"}
-                        </td>
-                        <td className="py-3 pr-4">
-                          <span
-                            className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${statusMeta.cls}`}
+                      <div className="flex items-center gap-3">
+                        {needsReauth && (
+                          <a
+                            href="/api/oauth/youtube"
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
                           >
-                            {statusMeta.label}
-                          </span>
-                          {pj.error_message && (
-                            <p className="mt-1 max-w-xs truncate text-[11px] text-rose-300">
-                              {pj.error_message}
-                            </p>
-                          )}
-                        </td>
-                        <td className="py-3 pr-4 text-slate-400">
-                          {pj.dry_run ? "Simulación" : "YouTube real"}
-                        </td>
-                        <td className="py-3">
-                          {pj.external_post_url ? (
-                            <a
-                              href={pj.external_post_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1 font-medium text-amber-300 hover:underline"
-                            >
-                              Ver en YouTube <ExternalLink className="h-3 w-3" />
-                            </a>
-                          ) : (
-                            <span className="text-slate-500">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Reconectar
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleDisconnect(acc.id)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Desvincular
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="pt-6">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold text-gray-900">
+                Historial de publicaciones
+              </h2>
+              <span className="font-mono text-xs text-gray-400">{publishJobs.length}</span>
             </div>
-          )}
-        </section>
+
+            {publishJobs.length === 0 ? (
+              <p className="mt-3 text-sm text-gray-500">
+                Todavía no hay publicaciones registradas.
+              </p>
+            ) : (
+              <div className="mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-gray-200 text-gray-500">
+                    <tr>
+                      <th className="py-2 pr-4 font-semibold">Video</th>
+                      <th className="py-2 pr-4 font-semibold">Estado</th>
+                      <th className="py-2 pr-4 font-semibold">Modo</th>
+                      <th className="py-2 font-semibold">Enlace</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {publishJobs.map((pj) => {
+                      const meta = STATUS_META[pj.status] ?? {
+                        label: pj.status,
+                        cls: "text-gray-700",
+                      };
+                      return (
+                        <tr key={pj.id}>
+                          <td className="py-3 pr-4 font-semibold text-gray-900">
+                            {pj.projects?.title || pj.title || "Video"}
+                          </td>
+                          <td className="py-3 pr-4">
+                            <span className={`font-semibold ${meta.cls}`}>{meta.label}</span>
+                            {pj.error_message && (
+                              <p className="mt-0.5 max-w-xs truncate text-[11px] text-rose-600">
+                                {pj.error_message}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3 pr-4 text-gray-600">
+                            {pj.dry_run ? "Simulación" : "Real"}
+                          </td>
+                          <td className="py-3">
+                            {pj.external_post_url ? (
+                              <a
+                                href={pj.external_post_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
+                              >
+                                Ver <ExternalLink className="h-3 w-3" />
+                              </a>
+                            ) : (
+                              <span className="text-gray-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       </main>
     </div>
   );

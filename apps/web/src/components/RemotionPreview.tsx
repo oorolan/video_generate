@@ -6,7 +6,7 @@ import type { RemotionVideoProps } from "@video-gen/shared";
 
 export function RemotionPreview({ props }: { props: RemotionVideoProps }) {
   return (
-    <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-zinc-800 bg-black shadow-2xl">
+    <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-xl">
       <Player
         component={ShortVideoComposition}
         inputProps={props}

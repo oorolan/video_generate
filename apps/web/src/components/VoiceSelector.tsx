@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Loader2, Mic, Square, Volume2 } from "lucide-react";
+import { Loader2, Square, Volume2 } from "lucide-react";
 import { CURATED_VOICES, findCuratedVoice } from "@video-gen/shared";
 
 interface VoiceSelectorProps {
@@ -68,77 +68,67 @@ export function VoiceSelector({
   }
 
   return (
-    <div className="space-y-3 rounded-xl border border-slate-800/80 bg-vf-inset p-4">
+    <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-xs font-semibold text-slate-200">
-          <Mic className="h-4 w-4 text-amber-400" />
+        <label htmlFor="voice-provider-select" className="text-xs font-semibold text-gray-800">
           Voz narradora
-        </span>
+        </label>
         <select
-          aria-label="Proveedor de voz"
+          id="voice-provider-select"
           value={ttsProvider}
           onChange={(e) =>
             onProviderChange(e.target.value as "edge_tts" | "openai" | "elevenlabs")
           }
-          className="rounded-lg border border-slate-700/80 bg-vf-elevated px-2.5 py-1 text-xs text-slate-200 focus:border-amber-400"
+          className="rounded-lg border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 focus:border-blue-600"
         >
-          <option value="edge_tts">Edge-TTS (Gratis)</option>
+          <option value="edge_tts">Edge-TTS (gratis)</option>
           <option value="openai">OpenAI TTS</option>
           <option value="elevenlabs">ElevenLabs</option>
         </select>
       </div>
 
       {ttsProvider === "edge_tts" ? (
-        <>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <select
             aria-label="Seleccionar voz neural"
             value={selected.id}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full rounded-xl border border-slate-700/80 bg-vf-elevated px-3 py-2.5 text-sm text-white focus:border-amber-400"
+            className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
           >
             {CURATED_VOICES.map((voice) => (
               <option key={voice.id} value={voice.id}>
-                {voice.name} · {voice.languageLabel} — {voice.styleTag}
+                {voice.name} ({voice.languageLabel}, {voice.styleTag})
               </option>
             ))}
           </select>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-vf-panel px-3.5 py-2.5">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-slate-100">
-                {selected.name} ({selected.gender})
-              </p>
-              <p className="truncate text-[11px] text-slate-400">{selected.styleTag}</p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handlePreview}
-              disabled={loadingPreview}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-amber-400/15 px-3 py-1.5 text-xs font-semibold text-amber-300 ring-1 ring-amber-400/40 transition hover:bg-amber-400/25 disabled:opacity-50"
-            >
-              {loadingPreview ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : playing ? (
-                <Square className="h-3.5 w-3.5 fill-current" />
-              ) : (
-                <Volume2 className="h-3.5 w-3.5" />
-              )}
-              {loadingPreview ? "Cargando..." : playing ? "Detener" : "Escuchar muestra"}
-            </button>
-          </div>
-        </>
+          <button
+            type="button"
+            onClick={handlePreview}
+            disabled={loadingPreview}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs font-semibold text-gray-800 transition hover:bg-gray-50 disabled:opacity-50"
+          >
+            {loadingPreview ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : playing ? (
+              <Square className="h-3.5 w-3.5 fill-current" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5" />
+            )}
+            {loadingPreview ? "Cargando..." : playing ? "Detener" : "Escuchar"}
+          </button>
+        </div>
       ) : (
         <input
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder="Voice ID del proveedor externo"
-          className="w-full rounded-xl border border-slate-700/80 bg-vf-elevated px-3 py-2.5 font-mono text-xs text-white focus:border-amber-400"
+          className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 focus:border-blue-600"
         />
       )}
 
-      {previewError && <p className="text-xs text-rose-400">{previewError}</p>}
+      {previewError && <p className="text-xs text-rose-600">{previewError}</p>}
     </div>
   );
 }

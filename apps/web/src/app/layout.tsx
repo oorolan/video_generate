@@ -30,9 +30,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="es"
-      className={`dark ${bricolage.variable} ${dmSans.variable} ${ibmPlexMono.variable}`}
+      className={`${bricolage.variable} ${dmSans.variable} ${ibmPlexMono.variable}`}
     >
-      <body className="min-h-screen antialiased selection:bg-amber-400/30 selection:text-amber-100">
+      <body className="min-h-screen bg-vf-canvas text-slate-900 antialiased selection:bg-blue-600/15 selection:text-blue-900">
         {children}
       </body>
     </html>

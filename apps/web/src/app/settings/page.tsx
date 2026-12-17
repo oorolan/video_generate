@@ -3,21 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
-  Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
-  Film,
-  KeyRound,
   Loader2,
-  Mic,
   Save,
-  ShieldCheck,
-  Sliders,
-  Trash2,
-  Youtube,
 } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { VoiceSelector } from "@/components/VoiceSelector";
@@ -46,7 +40,6 @@ interface ApiKeysResponse {
     youtubeChannelHandle: string;
     serverHasGoogleClientId: boolean;
   };
-  updatedAt: string | null;
 }
 
 interface UserPreferencesState {
@@ -82,9 +75,7 @@ export default function SettingsPage() {
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const [keyStatus, setKeyStatus] = useState<ApiKeysResponse["secrets"] | null>(null);
-  const [serverHasGoogleId, setServerHasGoogleId] = useState(false);
 
-  // Secret input drafts (blank means keep current saved encrypted secret)
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [openaiApiKey, setOpenaiApiKey] = useState("");
   const [elevenlabsApiKey, setElevenlabsApiKey] = useState("");
@@ -92,14 +83,12 @@ export default function SettingsPage() {
   const [pixabayApiKey, setPixabayApiKey] = useState("");
   const [googleClientSecret, setGoogleClientSecret] = useState("");
 
-  // Non-secret IDs & model choices
   const [geminiModel, setGeminiModel] = useState("");
   const [geminiImageModel, setGeminiImageModel] = useState("");
   const [googleClientId, setGoogleClientId] = useState("");
   const [googleRedirectUri, setGoogleRedirectUri] = useState("");
   const [youtubeChannelHandle, setYoutubeChannelHandle] = useState("");
 
-  // Preferences state
   const [prefs, setPrefs] = useState<UserPreferencesState>(DEFAULT_PREFS);
 
   const loadAll = useCallback(async () => {
@@ -119,7 +108,6 @@ export default function SettingsPage() {
         setGoogleClientId(data.ids.googleClientId || "");
         setGoogleRedirectUri(data.ids.googleRedirectUri || "");
         setYoutubeChannelHandle(data.ids.youtubeChannelHandle || "");
-        setServerHasGoogleId(Boolean(data.ids.serverHasGoogleClientId));
       }
 
       if (prefsRes.ok) {
@@ -127,10 +115,7 @@ export default function SettingsPage() {
           preferences?: Partial<UserPreferencesState> | null;
         };
         if (pJson.preferences) {
-          setPrefs((prev) => ({
-            ...prev,
-            ...pJson.preferences,
-          }));
+          setPrefs((prev) => ({ ...prev, ...pJson.preferences }));
         }
       }
     } finally {
@@ -181,10 +166,7 @@ export default function SettingsPage() {
       setPexelsApiKey("");
       setPixabayApiKey("");
       setGoogleClientSecret("");
-      setFeedback({
-        type: "ok",
-        text: "Credenciales cifradas y guardadas en tu cuenta correctamente.",
-      });
+      setFeedback({ type: "ok", text: "Claves e IDs guardados de forma segura." });
     } catch (err) {
       setFeedback({ type: "err", text: (err as Error).message });
     } finally {
@@ -212,7 +194,7 @@ export default function SettingsPage() {
       const json = (await res.json()) as ApiKeysResponse & { error?: string };
       if (!res.ok) throw new Error(json.error || "No se pudo eliminar la clave");
       setKeyStatus(json.secrets);
-      setFeedback({ type: "ok", text: "Clave eliminada de tu perfil." });
+      setFeedback({ type: "ok", text: "Clave eliminada de tu cuenta." });
     } catch (err) {
       setFeedback({ type: "err", text: (err as Error).message });
     } finally {
@@ -232,7 +214,7 @@ export default function SettingsPage() {
       });
       const json = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(json.error || "No se pudieron guardar las preferencias");
-      setFeedback({ type: "ok", text: "Preferencias predeterminadas del estudio guardadas." });
+      setFeedback({ type: "ok", text: "Preferencias guardadas." });
     } catch (err) {
       setFeedback({ type: "err", text: (err as Error).message });
     } finally {
@@ -245,84 +227,32 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen pb-16">
       <Navbar />
-      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
-        <div className="flex flex-col justify-between gap-4 border-b border-slate-800/80 pb-6 sm:flex-row sm:items-end">
-          <div>
-            <h1 className="font-display text-3xl font-bold tracking-tight text-white">
-              Configuración y API Keys
-            </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Cada usuario gestiona sus propias claves API, IDs de YouTube OAuth y preferencias de
-              producción.
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Cifrado AES-256-GCM por usuario
-          </span>
-        </div>
+      <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6">
+        <header className="pb-4">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900">
+            Configuración
+          </h1>
+          <p className="mt-1 text-sm text-gray-600">
+            Administra tus claves API privadas y las opciones predeterminadas al crear videos.
+          </p>
+        </header>
 
-        {migrationRequired && (
-          <div
-            role="alert"
-            className="mt-5 flex items-start gap-3 rounded-2xl border border-amber-400/50 bg-amber-400/10 p-4 text-xs text-amber-100"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
-            <div>
-              <p className="font-semibold text-amber-200">
-                Falta crear la tabla `user_api_keys` en Supabase
-              </p>
-              <p className="mt-1 text-amber-100/90">
-                Abre el SQL Editor de tu proyecto Supabase y ejecuta el contenido de{" "}
-                <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono">
-                  supabase/migrations/0002_user_api_keys.sql
-                </code>{" "}
-                (y{" "}
-                <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono">
-                  0001_init.sql
-                </code>{" "}
-                si es un proyecto nuevo).
-              </p>
-            </div>
-          </div>
-        )}
-
-        {feedback && (
-          <div
-            role="status"
-            className={`mt-5 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-xs ${
-              feedback.type === "ok"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                : "border-rose-500/40 bg-rose-500/10 text-rose-200"
-            }`}
-          >
-            {feedback.type === "ok" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
-            ) : (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-        )}
-
-        {/* Selector de pestañas */}
         <div
           role="tablist"
           aria-label="Secciones de configuración"
-          className="mt-6 inline-flex rounded-xl border border-slate-800 bg-vf-panel p-1"
+          className="flex gap-6 border-b border-gray-200"
         >
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === "keys"}
             onClick={() => setActiveTab("keys")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+            className={`border-b-2 pb-2.5 text-sm font-semibold transition ${
               activeTab === "keys"
-                ? "bg-vf-tally text-slate-950"
-                : "text-slate-300 hover:text-white"
+                ? "border-zinc-900 text-gray-900"
+                : "border-transparent text-gray-500 hover:text-gray-900"
             }`}
           >
-            <KeyRound className="h-4 w-4" />
             Claves API e IDs
           </button>
           <button
@@ -330,199 +260,182 @@ export default function SettingsPage() {
             role="tab"
             aria-selected={activeTab === "preferences"}
             onClick={() => setActiveTab("preferences")}
-            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition sm:text-sm ${
+            className={`border-b-2 pb-2.5 text-sm font-semibold transition ${
               activeTab === "preferences"
-                ? "bg-vf-tally text-slate-950"
-                : "text-slate-300 hover:text-white"
+                ? "border-zinc-900 text-gray-900"
+                : "border-transparent text-gray-500 hover:text-gray-900"
             }`}
           >
-            <Sliders className="h-4 w-4" />
-            Preferencias de Studio
+            Preferencias de video
           </button>
         </div>
 
+        {migrationRequired && (
+          <div
+            role="alert"
+            className="mt-5 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-xs text-amber-900"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              Ejecuta <code className="font-mono">supabase/migrations/0002_user_api_keys.sql</code>{" "}
+              en el SQL Editor de Supabase para habilitar el guardado por usuario.
+            </span>
+          </div>
+        )}
+
+        {feedback && (
+          <div
+            role="status"
+            className={`mt-5 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+              feedback.type === "ok"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
+            }`}
+          >
+            {feedback.type === "ok" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+        )}
+
         {loading ? (
-          <div className="mt-6 h-64 animate-pulse rounded-2xl border border-slate-800 bg-vf-panel" />
+          <div className="mt-6 h-48 animate-pulse rounded-2xl bg-white shadow-sm" />
         ) : activeTab === "keys" ? (
-          <form onSubmit={handleSaveKeys} className="mt-6 space-y-6">
-            {/* Bloque 1: Gemini AI */}
-            <section className="rounded-2xl border border-slate-800/80 bg-vf-panel p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-                <div className="flex items-center gap-2">
-                  <Bot className="h-4 w-4 text-amber-400" />
-                  <h2 className="font-display text-base font-bold text-white">
-                    Gemini API (Guion, Escenas e Imágenes)
+          <form
+            onSubmit={handleSaveKeys}
+            className="mt-6 divide-y divide-gray-200 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm"
+          >
+            {/* Sección 1: Gemini */}
+            <section className="space-y-4 pb-6">
+              <div className="flex items-baseline justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base font-bold text-gray-900">
+                    Motor de IA (Gemini)
                   </h2>
+                  <p className="text-xs text-gray-600">
+                    Necesaria para redactar guiones, planificar escenas e imágenes.
+                  </p>
                 </div>
-                <span className="text-xs text-slate-400">Requerida para crear videos</span>
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
+                >
+                  Obtener clave <ExternalLink className="h-3 w-3" />
+                </a>
               </div>
 
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <div className="md:col-span-2">
-                  <SecretKeyField
-                    id="gemini-key"
-                    label="Gemini API Key"
-                    placeholder="AIzaSy..."
-                    value={geminiApiKey}
-                    onChange={setGeminiApiKey}
-                    status={keyStatus?.geminiApiKey}
-                    onClear={() => void handleClearSecret("clearGeminiApiKey")}
-                    helper="Se usa para analizar tu prompt, escribir guiones, planificar escenas y generar arte."
-                  />
-                </div>
+              <SecretKeyField
+                id="gemini-key"
+                label="Gemini API Key"
+                placeholder="AIzaSy..."
+                value={geminiApiKey}
+                onChange={setGeminiApiKey}
+                status={keyStatus?.geminiApiKey}
+                onClear={() => void handleClearSecret("clearGeminiApiKey")}
+              />
 
-                <div>
-                  <label htmlFor="gemini-model" className="block text-xs font-medium text-slate-300">
-                    Modelo de texto / guion
-                  </label>
-                  <input
-                    id="gemini-model"
-                    type="text"
-                    list="gemini-text-models"
-                    value={geminiModel}
-                    onChange={(e) => setGeminiModel(e.target.value)}
-                    placeholder="gemini-3.1-flash-lite"
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-amber-400"
-                  />
-                  <datalist id="gemini-text-models">
-                    <option value="gemini-3.1-flash-lite" />
-                    <option value="gemini-3.5-flash-lite" />
-                    <option value="gemini-3.5-flash" />
-                    <option value="gemini-2.5-flash" />
-                  </datalist>
+              <details className="pt-1">
+                <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-gray-600 hover:text-gray-900">
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  Cambiar modelos de Gemini (opcional)
+                </summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="gemini-model"
+                      className="block text-xs font-semibold text-gray-700"
+                    >
+                      Modelo de texto
+                    </label>
+                    <input
+                      id="gemini-model"
+                      type="text"
+                      list="gemini-text-models"
+                      value={geminiModel}
+                      onChange={(e) => setGeminiModel(e.target.value)}
+                      placeholder="gemini-3.1-flash-lite"
+                      className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                    />
+                    <datalist id="gemini-text-models">
+                      <option value="gemini-3.1-flash-lite" />
+                      <option value="gemini-3.5-flash-lite" />
+                      <option value="gemini-3.5-flash" />
+                      <option value="gemini-2.5-flash" />
+                    </datalist>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="gemini-image-model"
+                      className="block text-xs font-semibold text-gray-700"
+                    >
+                      Modelo de imágenes
+                    </label>
+                    <input
+                      id="gemini-image-model"
+                      type="text"
+                      list="gemini-image-models"
+                      value={geminiImageModel}
+                      onChange={(e) => setGeminiImageModel(e.target.value)}
+                      placeholder="gemini-2.5-flash-image"
+                      className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                    />
+                    <datalist id="gemini-image-models">
+                      <option value="gemini-2.5-flash-image" />
+                      <option value="imagen-3.0-generate-002" />
+                    </datalist>
+                  </div>
                 </div>
-
-                <div>
-                  <label
-                    htmlFor="gemini-image-model"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Modelo de generación de imagen
-                  </label>
-                  <input
-                    id="gemini-image-model"
-                    type="text"
-                    list="gemini-image-models"
-                    value={geminiImageModel}
-                    onChange={(e) => setGeminiImageModel(e.target.value)}
-                    placeholder="gemini-2.5-flash-image"
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-amber-400"
-                  />
-                  <datalist id="gemini-image-models">
-                    <option value="gemini-2.5-flash-image" />
-                    <option value="imagen-3.0-generate-002" />
-                  </datalist>
-                </div>
-              </div>
+              </details>
             </section>
 
-            {/* Bloque 2: Voz y Media Stock */}
-            <section className="rounded-2xl border border-slate-800/80 bg-vf-panel p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-                <div className="flex items-center gap-2">
-                  <Mic className="h-4 w-4 text-sky-400" />
-                  <h2 className="font-display text-base font-bold text-white">
-                    Voz Premium y Stock Visual (Opcional)
-                  </h2>
-                </div>
-                <span className="text-xs text-slate-400">
-                  Edge-TTS y Pollinations/Openverse ya funcionan gratis sin clave
-                </span>
+            {/* Sección 2: YouTube OAuth */}
+            <section className="space-y-4 py-6">
+              <div>
+                <h2 className="font-display text-base font-bold text-gray-900">YouTube OAuth</h2>
+                <p className="text-xs text-gray-600">
+                  Credenciales de Google Cloud Console para conectar tu canal y publicar Shorts.
+                </p>
               </div>
 
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <SecretKeyField
-                  id="openai-key"
-                  label="OpenAI API Key (TTS)"
-                  placeholder="sk-..."
-                  value={openaiApiKey}
-                  onChange={setOpenaiApiKey}
-                  status={keyStatus?.openaiApiKey}
-                  onClear={() => void handleClearSecret("clearOpenaiApiKey")}
-                />
-
-                <SecretKeyField
-                  id="elevenlabs-key"
-                  label="ElevenLabs API Key"
-                  placeholder="sk_..."
-                  value={elevenlabsApiKey}
-                  onChange={setElevenlabsApiKey}
-                  status={keyStatus?.elevenlabsApiKey}
-                  onClear={() => void handleClearSecret("clearElevenlabsApiKey")}
-                />
-
-                <SecretKeyField
-                  id="pexels-key"
-                  label="Pexels API Key (clips e imágenes)"
-                  placeholder="Pega tu clave de Pexels"
-                  value={pexelsApiKey}
-                  onChange={setPexelsApiKey}
-                  status={keyStatus?.pexelsApiKey}
-                  onClear={() => void handleClearSecret("clearPexelsApiKey")}
-                />
-
-                <SecretKeyField
-                  id="pixabay-key"
-                  label="Pixabay API Key (clips e imágenes)"
-                  placeholder="Pega tu clave de Pixabay"
-                  value={pixabayApiKey}
-                  onChange={setPixabayApiKey}
-                  status={keyStatus?.pixabayApiKey}
-                  onClear={() => void handleClearSecret("clearPixabayApiKey")}
+              <div>
+                <label
+                  htmlFor="google-client-id"
+                  className="block text-xs font-semibold text-gray-700"
+                >
+                  Google Client ID
+                </label>
+                <input
+                  id="google-client-id"
+                  type="text"
+                  value={googleClientId}
+                  onChange={(e) => setGoogleClientId(e.target.value)}
+                  placeholder="1234567890-abc.apps.googleusercontent.com"
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
                 />
               </div>
-            </section>
 
-            {/* Bloque 3: YouTube / Google OAuth IDs */}
-            <section className="rounded-2xl border border-slate-800/80 bg-vf-panel p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-                <div className="flex items-center gap-2">
-                  <Youtube className="h-4 w-4 text-red-500" />
-                  <h2 className="font-display text-base font-bold text-white">
-                    Credenciales Google / YouTube OAuth
-                  </h2>
-                </div>
-                <span className="text-xs text-slate-400">
-                  {serverHasGoogleId
-                    ? "Servidor con OAuth por defecto (puedes usar tus propios IDs)"
-                    : "Ingresa tus IDs de Google Cloud Console"}
-                </span>
-              </div>
+              <SecretKeyField
+                id="google-client-secret"
+                label="Google Client Secret"
+                placeholder="GOCSPX-..."
+                value={googleClientSecret}
+                onChange={setGoogleClientSecret}
+                status={keyStatus?.googleClientSecret}
+                onClear={() => void handleClearSecret("clearGoogleClientSecret")}
+              />
 
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="google-client-id"
-                    className="block text-xs font-medium text-slate-300"
-                  >
-                    Google Client ID
-                  </label>
-                  <input
-                    id="google-client-id"
-                    type="text"
-                    value={googleClientId}
-                    onChange={(e) => setGoogleClientId(e.target.value)}
-                    placeholder="1234567890-abc.apps.googleusercontent.com"
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-amber-400"
-                  />
-                </div>
-
-                <SecretKeyField
-                  id="google-client-secret"
-                  label="Google Client Secret"
-                  placeholder="GOCSPX-..."
-                  value={googleClientSecret}
-                  onChange={setGoogleClientSecret}
-                  status={keyStatus?.googleClientSecret}
-                  onClear={() => void handleClearSecret("clearGoogleClientSecret")}
-                />
-
+              <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label
                     htmlFor="google-redirect-uri"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-semibold text-gray-700"
                   >
-                    Google Redirect URI (opcional)
+                    Redirect URI (opcional)
                   </label>
                   <input
                     id="google-redirect-uri"
@@ -530,32 +443,31 @@ export default function SettingsPage() {
                     value={googleRedirectUri}
                     onChange={(e) => setGoogleRedirectUri(e.target.value)}
                     placeholder={suggestedCallback}
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-amber-400"
+                    className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
                   />
                 </div>
-
                 <div>
                   <label
                     htmlFor="youtube-channel-handle"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-semibold text-gray-700"
                   >
-                    ID o @handle de tu canal YouTube (referencia)
+                    Canal (@handle o ID)
                   </label>
                   <input
                     id="youtube-channel-handle"
                     type="text"
                     value={youtubeChannelHandle}
                     onChange={(e) => setYoutubeChannelHandle(e.target.value)}
-                    placeholder="@tucanal o UC..."
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 font-mono text-xs text-white placeholder-slate-500 focus:border-amber-400"
+                    placeholder="@tucanal"
+                    className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
                   />
                 </div>
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-vf-inset px-3.5 py-2.5 text-xs">
-                <span className="truncate text-slate-300">
-                  URI de redirección autorizada:{" "}
-                  <code className="font-mono text-amber-300">{suggestedCallback}</code>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-600">
+                <span className="truncate">
+                  Callback para Google Cloud:{" "}
+                  <code className="font-mono font-medium text-gray-900">{suggestedCallback}</code>
                 </span>
                 <button
                   type="button"
@@ -564,142 +476,198 @@ export default function SettingsPage() {
                     setCopiedCallback(true);
                     setTimeout(() => setCopiedCallback(false), 1800);
                   }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-vf-panel px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-amber-400/50"
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
                 >
-                  {copiedCallback ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                  {copiedCallback ? "Copiada" : "Copiar URI"}
+                  {copiedCallback ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  {copiedCallback ? "Copiado" : "Copiar"}
                 </button>
               </div>
             </section>
 
-            <div className="flex items-center justify-end gap-3">
+            {/* Sección 3: Proveedores opcionales */}
+            <section className="py-6">
+              <details>
+                <summary className="flex cursor-pointer list-none items-center justify-between">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-gray-900">
+                      Proveedores opcionales de voz y video
+                    </h2>
+                    <p className="text-xs text-gray-600">
+                      Edge-TTS e imágenes IA ya están incluidos gratis. Configura esto solo si usas
+                      OpenAI, ElevenLabs, Pexels o Pixabay.
+                    </p>
+                  </div>
+                  <ChevronDown className="h-4 w-4 shrink-0 text-gray-400" />
+                </summary>
+
+                <div className="mt-5 space-y-4">
+                  <SecretKeyField
+                    id="openai-key"
+                    label="OpenAI API Key"
+                    placeholder="sk-..."
+                    value={openaiApiKey}
+                    onChange={setOpenaiApiKey}
+                    status={keyStatus?.openaiApiKey}
+                    onClear={() => void handleClearSecret("clearOpenaiApiKey")}
+                  />
+                  <SecretKeyField
+                    id="elevenlabs-key"
+                    label="ElevenLabs API Key"
+                    placeholder="sk_..."
+                    value={elevenlabsApiKey}
+                    onChange={setElevenlabsApiKey}
+                    status={keyStatus?.elevenlabsApiKey}
+                    onClear={() => void handleClearSecret("clearElevenlabsApiKey")}
+                  />
+                  <SecretKeyField
+                    id="pexels-key"
+                    label="Pexels API Key"
+                    placeholder="Clave de Pexels"
+                    value={pexelsApiKey}
+                    onChange={setPexelsApiKey}
+                    status={keyStatus?.pexelsApiKey}
+                    onClear={() => void handleClearSecret("clearPexelsApiKey")}
+                  />
+                  <SecretKeyField
+                    id="pixabay-key"
+                    label="Pixabay API Key"
+                    placeholder="Clave de Pixabay"
+                    value={pixabayApiKey}
+                    onChange={setPixabayApiKey}
+                    status={keyStatus?.pixabayApiKey}
+                    onClear={() => void handleClearSecret("clearPixabayApiKey")}
+                  />
+                </div>
+              </details>
+            </section>
+
+            <div className="flex justify-end pt-5">
               <button
                 type="submit"
                 disabled={savingKeys || migrationRequired}
-                className="inline-flex items-center gap-2 rounded-xl bg-vf-tally px-6 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
               >
                 {savingKeys ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <Save className="h-4 w-4" />
                 )}
-                Guardar API Keys e IDs
+                Guardar cambios
               </button>
             </div>
           </form>
         ) : (
-          <form onSubmit={handleSavePreferences} className="mt-6 space-y-6">
-            <section className="rounded-2xl border border-slate-800/80 bg-vf-panel p-6">
-              <div className="flex items-center gap-2 border-b border-slate-800/80 pb-3">
-                <Film className="h-4 w-4 text-amber-400" />
-                <h2 className="font-display text-base font-bold text-white">
-                  Valores por defecto del estudio
-                </h2>
-              </div>
-
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <div>
-                  <label htmlFor="pref-template" className="block text-xs font-medium text-slate-300">
-                    Plantilla visual predeterminada
-                  </label>
-                  <select
-                    id="pref-template"
-                    value={prefs.default_template}
-                    onChange={(e) =>
-                      setPrefs((p) => ({
-                        ...p,
-                        default_template: e.target.value as UserPreferencesState["default_template"],
-                      }))
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 text-sm text-white focus:border-amber-400"
-                  >
-                    <option value="animated_story">Historia animada (personajes SVG)</option>
-                    <option value="narrative_scenes">Escenas narrativas (documental/stock)</option>
-                    <option value="gameplay_pixelated">Gameplay retro pixelado</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="pref-language" className="block text-xs font-medium text-slate-300">
-                    Idioma principal
-                  </label>
-                  <select
-                    id="pref-language"
-                    value={prefs.default_language}
-                    onChange={(e) =>
-                      setPrefs((p) => ({ ...p, default_language: e.target.value }))
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 text-sm text-white focus:border-amber-400"
-                  >
-                    <option value="es">Español</option>
-                    <option value="en">Inglés</option>
-                    <option value="pt">Portugués</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="pref-tone" className="block text-xs font-medium text-slate-300">
-                    Tono de narración
-                  </label>
-                  <input
-                    id="pref-tone"
-                    type="text"
-                    value={prefs.default_tone}
-                    onChange={(e) => setPrefs((p) => ({ ...p, default_tone: e.target.value }))}
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 text-sm text-white focus:border-amber-400"
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="pref-publish" className="block text-xs font-medium text-slate-300">
-                    Modo de publicación por defecto
-                  </label>
-                  <select
-                    id="pref-publish"
-                    value={prefs.default_publish_mode}
-                    onChange={(e) =>
-                      setPrefs((p) => ({
-                        ...p,
-                        default_publish_mode: e.target.value as "review_first" | "auto_publish",
-                      }))
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2.5 text-sm text-white focus:border-amber-400"
-                  >
-                    <option value="review_first">Revisar antes de publicar</option>
-                    <option value="auto_publish">Publicar al terminar</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="mt-5">
-                <VoiceSelector
-                  value={prefs.default_voice_id}
-                  onChange={(voiceId) => setPrefs((p) => ({ ...p, default_voice_id: voiceId }))}
-                  ttsProvider={prefs.default_tts_provider}
-                  onProviderChange={(provider) =>
-                    setPrefs((p) => ({ ...p, default_tts_provider: provider }))
-                  }
-                />
-              </div>
-
-              <label className="mt-4 flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-800 bg-vf-inset px-4 py-3 text-xs text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={prefs.dry_run_publish}
+          <form
+            onSubmit={handleSavePreferences}
+            className="mt-6 space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm"
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="pref-template"
+                  className="block text-xs font-semibold text-gray-700"
+                >
+                  Plantilla visual
+                </label>
+                <select
+                  id="pref-template"
+                  value={prefs.default_template}
                   onChange={(e) =>
-                    setPrefs((p) => ({ ...p, dry_run_publish: e.target.checked }))
+                    setPrefs((p) => ({
+                      ...p,
+                      default_template: e.target.value as UserPreferencesState["default_template"],
+                    }))
                   }
-                  className="accent-amber-400"
-                />
-                Activar modo simulación (Dry-Run) por defecto en nuevos videos
-              </label>
-            </section>
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
+                >
+                  <option value="animated_story">Historia animada</option>
+                  <option value="narrative_scenes">Escenas narrativas</option>
+                  <option value="gameplay_pixelated">Gameplay retro</option>
+                </select>
+              </div>
 
-            <div className="flex items-center justify-end">
+              <div>
+                <label
+                  htmlFor="pref-language"
+                  className="block text-xs font-semibold text-gray-700"
+                >
+                  Idioma
+                </label>
+                <select
+                  id="pref-language"
+                  value={prefs.default_language}
+                  onChange={(e) => setPrefs((p) => ({ ...p, default_language: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
+                >
+                  <option value="es">Español</option>
+                  <option value="en">Inglés</option>
+                  <option value="pt">Portugués</option>
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="pref-tone" className="block text-xs font-semibold text-gray-700">
+                  Tono narrativo
+                </label>
+                <input
+                  id="pref-tone"
+                  type="text"
+                  value={prefs.default_tone}
+                  onChange={(e) => setPrefs((p) => ({ ...p, default_tone: e.target.value }))}
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="pref-publish"
+                  className="block text-xs font-semibold text-gray-700"
+                >
+                  Al finalizar el video
+                </label>
+                <select
+                  id="pref-publish"
+                  value={prefs.default_publish_mode}
+                  onChange={(e) =>
+                    setPrefs((p) => ({
+                      ...p,
+                      default_publish_mode: e.target.value as "review_first" | "auto_publish",
+                    }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
+                >
+                  <option value="review_first">Revisar antes de publicar</option>
+                  <option value="auto_publish">Publicar al terminar</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="border-t border-gray-200 pt-5">
+              <VoiceSelector
+                value={prefs.default_voice_id}
+                onChange={(voiceId) => setPrefs((p) => ({ ...p, default_voice_id: voiceId }))}
+                ttsProvider={prefs.default_tts_provider}
+                onProviderChange={(provider) =>
+                  setPrefs((p) => ({ ...p, default_tts_provider: provider }))
+                }
+              />
+            </div>
+
+            <label className="flex cursor-pointer items-center gap-2 border-t border-gray-200 pt-4 text-xs font-medium text-gray-700">
+              <input
+                type="checkbox"
+                checked={prefs.dry_run_publish}
+                onChange={(e) => setPrefs((p) => ({ ...p, dry_run_publish: e.target.checked }))}
+                className="accent-zinc-900"
+              />
+              Activar modo simulación (Dry-Run) por defecto
+            </label>
+
+            <div className="flex justify-end pt-2">
               <button
                 type="submit"
                 disabled={savingPrefs}
-                className="inline-flex items-center gap-2 rounded-xl bg-vf-tally px-6 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
               >
                 {savingPrefs ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -724,7 +692,6 @@ function SecretKeyField({
   onChange,
   status,
   onClear,
-  helper,
 }: {
   id: string;
   label: string;
@@ -733,66 +700,56 @@ function SecretKeyField({
   onChange: (next: string) => void;
   status?: SecretStatus;
   onClear: () => void;
-  helper?: string;
 }) {
   const [visible, setVisible] = useState(false);
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={id} className="block text-xs font-medium text-slate-300">
+        <label htmlFor={id} className="block text-xs font-semibold text-gray-700">
           {label}
         </label>
-        <div className="flex items-center gap-2 text-[11px]">
+        <div className="flex items-center gap-2.5 text-xs">
           {status?.configured ? (
             <>
-              <span className="rounded-full border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-emerald-300">
+              <span className="font-mono text-[11px] font-medium text-emerald-700">
                 Guardada ({status.hint})
               </span>
               <button
                 type="button"
                 onClick={onClear}
-                aria-label={`Eliminar ${label}`}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-rose-300 hover:bg-rose-500/15"
+                className="text-[11px] font-medium text-gray-500 hover:text-rose-600"
               >
-                <Trash2 className="h-3 w-3" />
                 Quitar
               </button>
             </>
           ) : status?.serverFallback ? (
-            <span className="rounded-full border border-slate-700 bg-vf-inset px-2 py-0.5 text-slate-400">
-              Usa clave global del servidor
-            </span>
+            <span className="text-[11px] text-gray-500">Usa respaldo del servidor</span>
           ) : (
-            <span className="text-slate-500">Sin configurar</span>
+            <span className="text-[11px] text-gray-400">Sin configurar</span>
           )}
         </div>
       </div>
 
-      <div className="relative mt-1.5">
+      <div className="relative mt-1">
         <input
           id={id}
           type={visible ? "text" : "password"}
           autoComplete="off"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={
-            status?.configured
-              ? "Deja vacío para mantener la clave actual o escribe una nueva"
-              : placeholder
-          }
-          className="w-full rounded-xl border border-slate-700/80 bg-vf-inset py-2.5 pl-3.5 pr-10 font-mono text-xs text-white placeholder-slate-500 focus:border-amber-400"
+          placeholder={status?.configured ? "Mantener actual o pegar una nueva" : placeholder}
+          className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-3 pr-9 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
         />
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? "Ocultar clave" : "Mostrar clave"}
-          className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-white"
+          className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-gray-400 hover:text-gray-700"
         >
-          {visible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          {visible ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
         </button>
       </div>
-      {helper && <p className="mt-1 text-[11px] text-slate-400">{helper}</p>}
     </div>
   );
 }

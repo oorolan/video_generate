@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   Download,
   ExternalLink,
   Film,
@@ -16,7 +17,6 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
-  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -71,22 +71,14 @@ interface PublishJobRow {
   error_message: string | null;
 }
 
-const INSPECTABLE_STAGES: StageName[] = [
+const OTHER_STAGES: StageName[] = [
   "research",
-  "script",
   "scenes",
   "assets",
   "voice_subtitles",
+  "render",
   "copy_qa",
 ];
-
-const STAGE_STATUS_BADGE: Record<string, string> = {
-  completed: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
-  running: "border-sky-500/40 bg-sky-500/15 text-sky-300",
-  needs_review: "border-amber-400/40 bg-amber-400/15 text-amber-300",
-  failed: "border-rose-500/40 bg-rose-500/15 text-rose-300",
-  pending: "border-slate-700 bg-slate-800 text-slate-400",
-};
 
 const PUBLISH_STATUS_LABEL: Record<string, string> = {
   pending: "Listo para subir",
@@ -108,8 +100,7 @@ export default function ProjectDetailPage() {
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
   const [scheduledFor, setScheduledFor] = useState("");
   const [newTag, setNewTag] = useState("");
-  const [activeStageTab, setActiveStageTab] = useState<StageName>("script");
-  const [feedbackPrompt, setFeedbackPrompt] = useState("");
+  const [scriptFeedback, setScriptFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
@@ -129,19 +120,19 @@ export default function ProjectDetailPage() {
   }, [projectId]);
 
   useEffect(() => {
-    loadProject();
+    void loadProject();
     const supabase = createSupabaseBrowserClient();
     const channel = supabase
       .channel(`project-${projectId}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "projects", filter: `id=eq.${projectId}` },
-        () => loadProject(),
+        () => void loadProject(),
       )
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "jobs", filter: `project_id=eq.${projectId}` },
-        () => loadProject(),
+        () => void loadProject(),
       )
       .on(
         "postgres_changes",
@@ -151,7 +142,7 @@ export default function ProjectDetailPage() {
           table: "publish_jobs",
           filter: `project_id=eq.${projectId}`,
         },
-        () => loadProject(),
+        () => void loadProject(),
       )
       .subscribe();
 
@@ -203,7 +194,7 @@ export default function ProjectDetailPage() {
     }
   }
 
-  async function handleRegenerate(stageName: StageName, customFeedback?: string) {
+  async function handleRegenerate(stageName: StageName, feedback?: string) {
     setBusy(true);
     setToast(null);
     try {
@@ -211,15 +202,15 @@ export default function ProjectDetailPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          feedbackPrompt: customFeedback?.trim() || undefined,
+          feedbackPrompt: feedback?.trim() || undefined,
         }),
       });
       if (!res.ok) throw new Error("No se pudo encolar la regeneración");
       setToast({
         type: "ok",
-        text: `Regenerando "${STAGE_DEFINITIONS[stageName].label}"...`,
+        text: `Regenerando ${STAGE_DEFINITIONS[stageName].label}...`,
       });
-      setFeedbackPrompt("");
+      if (stageName === "script") setScriptFeedback("");
       await loadProject();
     } catch (err) {
       setToast({ type: "err", text: (err as Error).message });
@@ -254,8 +245,8 @@ export default function ProjectDetailPage() {
     return (
       <div className="min-h-screen">
         <Navbar />
-        <main className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-          <div className="h-64 animate-pulse rounded-2xl border border-slate-800 bg-vf-panel" />
+        <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+          <div className="h-52 animate-pulse rounded-2xl bg-white shadow-sm" />
         </main>
       </div>
     );
@@ -267,107 +258,75 @@ export default function ProjectDetailPage() {
     latestJob?.status === "queued" ||
     !["awaiting_approval", "approved", "published", "failed", "cancelled"].includes(project.status);
   const ytJob = publishJobs[0];
-  const currentStageIdx = STAGE_ORDER.indexOf(project.current_stage as StageName);
-  const inspectedStage = stageMap.get(activeStageTab);
+  const stageIdx = Math.max(0, STAGE_ORDER.indexOf(project.current_stage as StageName));
+  const stageDef = STAGE_DEFINITIONS[project.current_stage as StageName];
+  const pct = Math.max(5, Math.min(100, latestJob?.progress ?? 10));
+
+  const scriptStage = stageMap.get("script");
+  const scriptNarration =
+    typeof scriptStage?.output?.fullNarration === "string"
+      ? scriptStage.output.fullNarration
+      : null;
 
   return (
     <div className="min-h-screen pb-16">
       <Navbar />
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-        {/* Navegación superior */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
+        {/* Cabecera */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/studio"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-white"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-gray-600 transition hover:text-gray-900"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Volver a Mis Videos
+            Volver al Studio
           </Link>
+
           <button
             type="button"
-            onClick={loadProject}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-vf-panel px-3 py-1.5 text-xs text-slate-300 transition hover:border-slate-700 hover:text-white"
+            onClick={() => void loadProject()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Actualizar
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+        <div className="mt-4 flex flex-wrap items-baseline justify-between gap-4">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
               {project.title}
             </h1>
-            <p className="mt-1 max-w-3xl text-xs text-slate-400">{project.topic}</p>
+            <p className="mt-1 max-w-2xl text-sm text-gray-600">{project.topic}</p>
           </div>
+
           {project.duration_seconds && (
-            <span className="rounded-lg border border-slate-800 bg-vf-panel px-3 py-1.5 font-mono text-xs text-amber-300">
-              {formatDurationLabel(project.duration_seconds)} · 9:16
+            <span className="font-mono text-xs font-semibold text-gray-600">
+              {formatDurationLabel(project.duration_seconds)}
             </span>
           )}
         </div>
 
-        {/* Stepper visual de las 8 etapas */}
-        <section
-          aria-label="Progreso del pipeline"
-          className="mt-6 rounded-2xl border border-slate-800/80 bg-vf-panel p-4"
-        >
-          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-            {STAGE_ORDER.map((st, idx) => {
-              const row = stageMap.get(st);
-              const done =
-                row?.status === "completed" ||
-                project.status === "published" ||
-                (project.final_video_url && idx < 6) ||
-                (!isWorking && currentStageIdx > idx);
-              const active = isWorking && project.current_stage === st;
-              const failed = row?.status === "failed" || (project.status === "failed" && active);
-
-              return (
-                <li
-                  key={st}
-                  className={`flex flex-col justify-between rounded-xl border px-2.5 py-2 text-[11px] transition ${
-                    failed
-                      ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
-                      : active
-                        ? "border-amber-400/60 bg-amber-400/10 text-amber-200"
-                        : done
-                          ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-                          : "border-slate-800 bg-vf-inset text-slate-500"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1 font-mono text-[10px]">
-                    <span>0{idx + 1}</span>
-                    {active ? (
-                      <Loader2 className="h-3 w-3 animate-spin" />
-                    ) : done ? (
-                      <CheckCircle2 className="h-3 w-3" />
-                    ) : failed ? (
-                      <AlertCircle className="h-3 w-3" />
-                    ) : null}
-                  </div>
-                  <span className="mt-1 truncate font-medium">
-                    {STAGE_DEFINITIONS[st].label}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </section>
-
+        {/* Barra única de progreso cuando está produciendo */}
         {isWorking && (
-          <div className="mt-4 rounded-2xl border border-amber-400/35 bg-vf-panel p-5">
-            <div className="flex items-center justify-between text-sm font-semibold text-amber-300">
-              <span className="flex items-center gap-2.5">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {latestJob?.progress_message || "Produciendo tu YouTube Short con IA..."}
+          <div className="mt-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-2 font-semibold text-gray-900">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />
+                Paso {stageIdx + 1} de {STAGE_ORDER.length}:{" "}
+                {stageDef?.label || project.current_stage}
+                {latestJob?.progress_message && (
+                  <span className="font-normal text-gray-500">
+                    — {latestJob.progress_message}
+                  </span>
+                )}
               </span>
-              <span className="font-mono">{latestJob?.progress ?? 10}%</span>
+              <span className="font-mono font-bold text-gray-900">{pct}%</span>
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-vf-inset">
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-100">
               <div
-                className="h-full rounded-full bg-vf-tally transition-all duration-500"
-                style={{ width: `${Math.max(8, latestJob?.progress ?? 10)}%` }}
+                className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                style={{ width: `${pct}%` }}
               />
             </div>
           </div>
@@ -376,12 +335,12 @@ export default function ProjectDetailPage() {
         {project.error_message && (
           <div
             role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-sm text-rose-200"
+            className="mt-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800"
           >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
             <div>
               <p className="font-semibold">Error en producción</p>
-              <p className="mt-0.5 text-xs text-rose-200/90">{project.error_message}</p>
+              <p className="mt-0.5">{project.error_message}</p>
             </div>
           </div>
         )}
@@ -389,10 +348,10 @@ export default function ProjectDetailPage() {
         {toast && (
           <div
             role="status"
-            className={`mt-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs ${
+            className={`mt-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-medium ${
               toast.type === "ok"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
-                : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-rose-200 bg-rose-50 text-rose-800"
             }`}
           >
             <span>{toast.text}</span>
@@ -407,52 +366,44 @@ export default function ProjectDetailPage() {
           </div>
         )}
 
-        {/* Área principal: Sala de proyección 9:16 + Consola de publicación e inspector */}
+        {/* Video a la izquierda | YouTube + Guion a la derecha */}
         <div className="mt-7 grid gap-8 lg:grid-cols-12">
-          {/* Izquierda: Sala de proyección 9:16 */}
-          <div className="lg:col-span-5">
-            <div className="sticky top-20 rounded-2xl border border-slate-800/80 bg-vf-panel p-4">
-              <div className="mb-3 flex items-center justify-between font-mono text-[11px] text-slate-400">
-                <span>MONITOR 9:16</span>
-                <span>1080×1920 MP4</span>
-              </div>
-
+          <div className="lg:col-span-4">
+            <div className="sticky top-20 mx-auto max-w-[290px]">
               {project.final_video_url ? (
                 <>
                   <video
                     src={project.final_video_url}
                     controls
-                    className="mx-auto aspect-[9/16] w-full max-w-[310px] rounded-xl border border-slate-800 bg-black shadow-2xl"
+                    className="aspect-[9/16] w-full rounded-2xl bg-zinc-950 shadow-lg"
                   />
                   <a
                     href={project.final_video_url}
                     download
                     target="_blank"
                     rel="noreferrer"
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700/80 bg-vf-inset py-2.5 text-xs font-semibold text-slate-100 transition hover:border-amber-400/50 hover:text-amber-300"
+                    className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white py-2.5 text-xs font-semibold text-gray-800 shadow-sm transition hover:bg-gray-50"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Descargar MP4 {project.duration_seconds ? `(${project.duration_seconds}s)` : ""}
+                    Descargar MP4
                   </a>
                 </>
               ) : (
-                <div className="mx-auto flex aspect-[9/16] w-full max-w-[310px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-vf-inset p-6 text-center">
+                <div className="flex aspect-[9/16] w-full flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
                   {isWorking ? (
                     <>
-                      <Loader2 className="h-8 w-8 animate-spin text-amber-400" />
-                      <p className="mt-4 font-display text-sm font-semibold text-white">
-                        Render en preparación
+                      <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                      <p className="mt-3 text-sm font-semibold text-gray-900">
+                        Generando el video
                       </p>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Cuando termine la etapa de renderizado verás el video vertical aquí.
+                      <p className="mt-1 text-xs text-gray-500">
+                        Aparecerá aquí al terminar el renderizado.
                       </p>
                     </>
                   ) : (
                     <>
-                      <Film className="h-8 w-8 text-slate-600" />
-                      <p className="mt-3 text-xs text-slate-400">
-                        Aún no hay un archivo MP4 final generado para este proyecto.
-                      </p>
+                      <Film className="h-6 w-6 text-gray-400" />
+                      <p className="mt-2 text-xs text-gray-500">Sin video renderizado todavía.</p>
                     </>
                   )}
                 </div>
@@ -460,449 +411,293 @@ export default function ProjectDetailPage() {
             </div>
           </div>
 
-          {/* Derecha: Publicación + Inspector de Etapas */}
-          <div className="space-y-6 lg:col-span-7">
+          <div className="space-y-6 lg:col-span-8">
+            {/* Tarjeta 1: Publicar en YouTube */}
             {project.final_video_url && (
-              <>
-                {ytJob ? (
-                  <section className="space-y-4 rounded-2xl border border-slate-800/80 bg-vf-panel p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-                      <span className="font-display text-sm font-bold text-white">
-                        Publicación en YouTube Shorts
-                      </span>
-                      <span className="rounded-full border border-slate-700 bg-vf-inset px-2.5 py-0.5 text-xs font-medium text-slate-300">
-                        {PUBLISH_STATUS_LABEL[ytJob.status] || ytJob.status}
-                      </span>
-                    </div>
-
-                    {ytJob.external_post_url ? (
-                      <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4">
-                        <p className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
-                          <CheckCircle2 className="h-4 w-4" />
-                          Video publicado en YouTube
-                        </p>
-                        <a
-                          href={ytJob.external_post_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-white underline"
-                        >
-                          Abrir en YouTube Shorts <ExternalLink className="h-3.5 w-3.5" />
-                        </a>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="space-y-4">
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <label
-                                htmlFor="yt-title"
-                                className="block text-xs font-medium text-slate-300"
-                              >
-                                Título en YouTube
-                              </label>
-                              <span className="font-mono text-[11px] text-slate-400">
-                                {(ytJob.title || "").length}/100
-                              </span>
-                            </div>
-                            <input
-                              id="yt-title"
-                              type="text"
-                              maxLength={100}
-                              value={ytJob.title || ""}
-                              onChange={(e) =>
-                                setPublishJobs((prev) =>
-                                  prev.map((x) =>
-                                    x.id === ytJob.id ? { ...x, title: e.target.value } : x,
-                                  ),
-                                )
-                              }
-                              className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2 text-sm text-white focus:border-amber-400"
-                            />
-                          </div>
-
-                          <div>
-                            <label
-                              htmlFor="yt-caption"
-                              className="block text-xs font-medium text-slate-300"
-                            >
-                              Descripción
-                            </label>
-                            <textarea
-                              id="yt-caption"
-                              rows={3}
-                              value={ytJob.caption}
-                              onChange={(e) =>
-                                setPublishJobs((prev) =>
-                                  prev.map((x) =>
-                                    x.id === ytJob.id ? { ...x, caption: e.target.value } : x,
-                                  ),
-                                )
-                              }
-                              className="mt-1.5 w-full rounded-xl border border-slate-700/80 bg-vf-inset px-3.5 py-2 text-xs leading-relaxed text-slate-200 focus:border-amber-400"
-                            />
-                          </div>
-
-                          <div>
-                            <span className="block text-xs font-medium text-slate-300">
-                              Hashtags
-                            </span>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
-                              {ytJob.hashtags.map((tag) => (
-                                <span
-                                  key={tag}
-                                  className="inline-flex items-center gap-1 rounded-md border border-slate-700/70 bg-vf-inset px-2 py-0.5 font-mono text-[11px] text-amber-300"
-                                >
-                                  {tag}
-                                  <button
-                                    type="button"
-                                    onClick={() => removeHashtag(ytJob.id, tag)}
-                                    aria-label={`Quitar ${tag}`}
-                                    className="text-slate-400 hover:text-white"
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                </span>
-                              ))}
-                            </div>
-                            <div className="mt-2 flex gap-2">
-                              <input
-                                type="text"
-                                value={newTag}
-                                onChange={(e) => setNewTag(e.target.value)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    addHashtag(ytJob.id);
-                                  }
-                                }}
-                                placeholder="Añadir hashtag (ej. #Ciencia)"
-                                className="flex-1 rounded-lg border border-slate-800 bg-vf-inset px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-amber-400"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => addHashtag(ytJob.id)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-vf-elevated px-3 py-1.5 text-xs text-slate-200 hover:border-amber-400/50"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                                Añadir
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        {ytJob.error_message && (
-                          <p className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-                            {ytJob.error_message}
-                          </p>
-                        )}
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-4">
-                          <div className="flex flex-wrap items-center gap-3">
-                            <select
-                              aria-label="Visibilidad en YouTube"
-                              value={privacyStatus}
-                              onChange={(e) =>
-                                setPrivacyStatus(
-                                  e.target.value as "private" | "unlisted" | "public",
-                                )
-                              }
-                              className="rounded-xl border border-slate-700/80 bg-vf-inset px-3 py-2 text-xs text-white focus:border-amber-400"
-                            >
-                              <option value="private">Privado</option>
-                              <option value="unlisted">Oculto (Unlisted)</option>
-                              <option value="public">Público</option>
-                            </select>
-
-                            <button
-                              type="button"
-                              onClick={() => setScheduleEnabled((v) => !v)}
-                              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                                scheduleEnabled
-                                  ? "border-indigo-400 bg-indigo-500/20 text-indigo-200"
-                                  : "border-slate-700/80 bg-vf-inset text-slate-300 hover:text-white"
-                              }`}
-                            >
-                              <Calendar className="h-3.5 w-3.5" />
-                              {scheduleEnabled ? "Programado" : "Programar"}
-                            </button>
-
-                            {scheduleEnabled && (
-                              <input
-                                type="datetime-local"
-                                value={scheduledFor}
-                                onChange={(e) => setScheduledFor(e.target.value)}
-                                aria-label="Fecha y hora programada"
-                                className="rounded-xl border border-slate-700/80 bg-vf-inset px-3 py-1.5 text-xs text-white focus:border-amber-400"
-                              />
-                            )}
-
-                            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-300">
-                              <input
-                                type="checkbox"
-                                checked={ytJob.dry_run}
-                                onChange={(e) =>
-                                  setPublishJobs((prev) =>
-                                    prev.map((x) =>
-                                      x.id === ytJob.id
-                                        ? { ...x, dry_run: e.target.checked }
-                                        : x,
-                                    ),
-                                  )
-                                }
-                                className="accent-amber-400"
-                              />
-                              Simular (Dry-Run)
-                            </label>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => void handlePublishNow(ytJob)}
-                            disabled={busy}
-                            className="inline-flex items-center gap-2 rounded-xl bg-vf-youtube px-5 py-2.5 text-xs font-bold text-white transition hover:bg-red-500 disabled:opacity-50"
-                          >
-                            {busy ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Send className="h-3.5 w-3.5" />
-                            )}
-                            {scheduleEnabled ? "Programar subida" : "Subir a YouTube"}
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </section>
-                ) : (
-                  <div className="rounded-2xl border border-slate-800/80 bg-vf-panel p-6 text-sm text-slate-300">
-                    Tu video está listo. Si quieres generar título y etiquetas para YouTube, usa{" "}
-                    <button
-                      type="button"
-                      onClick={() => void handleRegenerate("copy_qa")}
-                      className="font-semibold text-amber-300 underline hover:text-amber-200"
-                    >
-                      generar copy de YouTube
-                    </button>
-                    .
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* Inspector interactivo de etapas y regeneración guiada */}
-            <section className="rounded-2xl border border-slate-800/80 bg-vf-panel p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-                <div>
-                  <h2 className="font-display text-sm font-bold text-white">
-                    Inspector de etapas con IA
+              <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+                <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                  <h2 className="font-display text-base font-bold text-gray-900">
+                    Publicar en YouTube
                   </h2>
-                  <p className="text-xs text-slate-400">
-                    Revisa lo que generó cada agente o pide regenerar con una indicación puntual.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Etapas">
-                {INSPECTABLE_STAGES.map((stageName) => {
-                  const row = stageMap.get(stageName);
-                  const active = activeStageTab === stageName;
-                  return (
-                    <button
-                      key={stageName}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => setActiveStageTab(stageName)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                        active
-                          ? "border-amber-400 bg-vf-tally text-slate-950"
-                          : "border-slate-800 bg-vf-inset text-slate-300 hover:border-slate-700 hover:text-white"
-                      }`}
-                    >
-                      <span>{STAGE_DEFINITIONS[stageName].label}</span>
-                      {row && <span className="font-mono text-[10px] opacity-80">v{row.version}</span>}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="mt-4 rounded-xl border border-slate-800 bg-vf-inset p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold text-white">
-                      {STAGE_DEFINITIONS[activeStageTab].label}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      {STAGE_DEFINITIONS[activeStageTab].description}
-                    </p>
-                  </div>
-                  {inspectedStage && (
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-                        STAGE_STATUS_BADGE[inspectedStage.status] || STAGE_STATUS_BADGE.pending
-                      }`}
-                    >
-                      {inspectedStage.status}
+                  {ytJob && (
+                    <span className="text-xs font-semibold text-gray-600">
+                      {PUBLISH_STATUS_LABEL[ytJob.status] || ytJob.status}
                     </span>
                   )}
                 </div>
 
-                {inspectedStage?.output && Object.keys(inspectedStage.output).length > 0 ? (
-                  <StageOutputSummary
-                    stageName={activeStageTab}
-                    output={inspectedStage.output}
-                  />
+                {ytJob ? (
+                  ytJob.external_post_url ? (
+                    <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                      <p className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        Video publicado en YouTube
+                      </p>
+                      <a
+                        href={ytJob.external_post_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900 underline"
+                      >
+                        Abrir en YouTube Shorts <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="mt-4 space-y-4">
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <label
+                            htmlFor="yt-title"
+                            className="block text-xs font-semibold text-gray-800"
+                          >
+                            Título
+                          </label>
+                          <span className="font-mono text-[11px] text-gray-400">
+                            {(ytJob.title || "").length}/100
+                          </span>
+                        </div>
+                        <input
+                          id="yt-title"
+                          type="text"
+                          maxLength={100}
+                          value={ytJob.title || ""}
+                          onChange={(e) =>
+                            setPublishJobs((prev) =>
+                              prev.map((x) =>
+                                x.id === ytJob.id ? { ...x, title: e.target.value } : x,
+                              ),
+                            )
+                          }
+                          className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="yt-caption"
+                          className="block text-xs font-semibold text-gray-800"
+                        >
+                          Descripción
+                        </label>
+                        <textarea
+                          id="yt-caption"
+                          rows={3}
+                          value={ytJob.caption}
+                          onChange={(e) =>
+                            setPublishJobs((prev) =>
+                              prev.map((x) =>
+                                x.id === ytJob.id ? { ...x, caption: e.target.value } : x,
+                              ),
+                            )
+                          }
+                          className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs leading-relaxed text-gray-800 focus:border-blue-600"
+                        />
+                      </div>
+
+                      <div>
+                        <span className="block text-xs font-semibold text-gray-800">Hashtags</span>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {ytJob.hashtags.map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center gap-1 rounded-md bg-gray-100 px-2 py-0.5 font-mono text-[11px] text-gray-800"
+                            >
+                              {tag}
+                              <button
+                                type="button"
+                                onClick={() => removeHashtag(ytJob.id, tag)}
+                                aria-label={`Quitar ${tag}`}
+                                className="text-gray-400 hover:text-gray-900"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                        <div className="mt-2 flex gap-2">
+                          <input
+                            type="text"
+                            value={newTag}
+                            onChange={(e) => setNewTag(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                addHashtag(ytJob.id);
+                              }
+                            }}
+                            placeholder="Añadir hashtag"
+                            className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => addHashtag(ytJob.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-semibold text-gray-800 hover:bg-gray-50"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Añadir
+                          </button>
+                        </div>
+                      </div>
+
+                      {ytJob.error_message && (
+                        <p className="text-xs font-medium text-rose-600">{ytJob.error_message}</p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4">
+                        <div className="flex flex-wrap items-center gap-3">
+                          <select
+                            aria-label="Visibilidad en YouTube"
+                            value={privacyStatus}
+                            onChange={(e) =>
+                              setPrivacyStatus(
+                                e.target.value as "private" | "unlisted" | "public",
+                              )
+                            }
+                            className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-900 focus:border-blue-600"
+                          >
+                            <option value="private">Privado</option>
+                            <option value="unlisted">Oculto</option>
+                            <option value="public">Público</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => setScheduleEnabled((v) => !v)}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                              scheduleEnabled
+                                ? "border-blue-300 bg-blue-50 text-blue-700"
+                                : "border-gray-300 bg-white text-gray-700 hover:bg-gray-50"
+                            }`}
+                          >
+                            <Calendar className="h-3.5 w-3.5" />
+                            Programar
+                          </button>
+
+                          {scheduleEnabled && (
+                            <input
+                              type="datetime-local"
+                              value={scheduledFor}
+                              onChange={(e) => setScheduledFor(e.target.value)}
+                              aria-label="Fecha y hora programada"
+                              className="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 focus:border-blue-600"
+                            />
+                          )}
+
+                          <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-gray-700">
+                            <input
+                              type="checkbox"
+                              checked={ytJob.dry_run}
+                              onChange={(e) =>
+                                setPublishJobs((prev) =>
+                                  prev.map((x) =>
+                                    x.id === ytJob.id ? { ...x, dry_run: e.target.checked } : x,
+                                  ),
+                                )
+                              }
+                              className="accent-zinc-900"
+                            />
+                            Simular (Dry-Run)
+                          </label>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => void handlePublishNow(ytJob)}
+                          disabled={busy}
+                          className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
+                        >
+                          {busy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          {scheduleEnabled ? "Programar subida" : "Subir a YouTube"}
+                        </button>
+                      </div>
+                    </div>
+                  )
                 ) : (
-                  <p className="mt-4 text-xs text-slate-500">
-                    Esta etapa aún no tiene salida registrada.
+                  <p className="mt-4 text-sm text-gray-600">
+                    Video listo.{" "}
+                    <button
+                      type="button"
+                      onClick={() => void handleRegenerate("copy_qa")}
+                      className="font-semibold text-blue-600 underline"
+                    >
+                      Generar título y descripción para YouTube
+                    </button>
                   </p>
                 )}
+              </section>
+            )}
 
-                <div className="mt-4 flex flex-col gap-2 border-t border-slate-800/80 pt-3 sm:flex-row">
-                  <input
-                    type="text"
-                    value={feedbackPrompt}
-                    onChange={(e) => setFeedbackPrompt(e.target.value)}
-                    placeholder="Instrucción opcional para mejorar esta etapa (ej. haz el hook más directo)"
-                    className="flex-1 rounded-xl border border-slate-700/80 bg-vf-panel px-3 py-2 text-xs text-white placeholder-slate-500 focus:border-amber-400"
-                  />
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleRegenerate(activeStageTab, feedbackPrompt)}
-                    className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/15 px-3.5 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/25 disabled:opacity-50"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Regenerar etapa
-                  </button>
-                </div>
+            {/* Tarjeta 2: Guion narrado (directo, sin pestañas redundantes) */}
+            <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+              <div className="flex items-center justify-between gap-2 border-b border-gray-100 pb-3">
+                <h2 className="font-display text-base font-bold text-gray-900">Guion narrado</h2>
+                {scriptStage && (
+                  <span className="font-mono text-xs text-gray-500">v{scriptStage.version}</span>
+                )}
+              </div>
+
+              {scriptNarration ? (
+                <p className="mt-4 max-h-60 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-gray-800">
+                  {scriptNarration}
+                </p>
+              ) : (
+                <p className="mt-4 text-sm text-gray-500">
+                  El guion aparecerá aquí en cuanto la IA termine de redactarlo.
+                </p>
+              )}
+
+              <div className="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4 sm:flex-row">
+                <input
+                  type="text"
+                  value={scriptFeedback}
+                  onChange={(e) => setScriptFeedback(e.target.value)}
+                  placeholder="Pedir un cambio al guion (ej. haz el inicio más directo)"
+                  className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleRegenerate("script", scriptFeedback)}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Regenerar guion
+                </button>
               </div>
             </section>
+
+            {/* Enlace discreto para regenerar otras etapas técnicas */}
+            <details className="px-1 text-xs text-gray-600">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-medium hover:text-gray-900">
+                <ChevronDown className="h-3.5 w-3.5" />
+                Regenerar otra etapa (investigación, escenas, voz, render o copy)
+              </summary>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {OTHER_STAGES.map((st) => {
+                  const row = stageMap.get(st);
+                  return (
+                    <button
+                      key={st}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRegenerate(st)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      {STAGE_DEFINITIONS[st].label}
+                      {row ? ` (v${row.version})` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </details>
           </div>
         </div>
       </main>
     </div>
-  );
-}
-
-function StageOutputSummary({
-  stageName,
-  output,
-}: {
-  stageName: StageName;
-  output: Record<string, unknown>;
-}) {
-  if (stageName === "script") {
-    const hook = typeof output.hook === "string" ? output.hook : null;
-    const narration = typeof output.fullNarration === "string" ? output.fullNarration : null;
-    return (
-      <div className="mt-3 space-y-2.5 text-xs">
-        {hook && (
-          <div>
-            <span className="font-mono text-[10px] text-amber-300">HOOK</span>
-            <p className="mt-0.5 text-slate-200">{hook}</p>
-          </div>
-        )}
-        {narration && (
-          <div>
-            <span className="font-mono text-[10px] text-slate-400">LOCUCIÓN COMPLETA</span>
-            <p className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-800/80 bg-vf-panel p-3 leading-relaxed text-slate-300">
-              {narration}
-            </p>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (stageName === "research") {
-    const niche = typeof output.niche === "string" ? output.niche : null;
-    const angle = typeof output.angle === "string" ? output.angle : null;
-    const hooks = Array.isArray(output.trendingHooks) ? output.trendingHooks : [];
-    return (
-      <div className="mt-3 space-y-2 text-xs text-slate-300">
-        {niche && (
-          <p>
-            <strong className="text-slate-100">Nicho:</strong> {niche}
-          </p>
-        )}
-        {angle && (
-          <p>
-            <strong className="text-slate-100">Ángulo:</strong> {angle}
-          </p>
-        )}
-        {hooks.length > 0 && (
-          <ul className="list-disc space-y-1 pl-4 text-slate-400">
-            {hooks.slice(0, 4).map((h, i) => (
-              <li key={i}>{String(h)}</li>
-            ))}
-          </ul>
-        )}
-      </div>
-    );
-  }
-
-  if (stageName === "scenes") {
-    const scenes = Array.isArray(output.scenes) ? output.scenes : [];
-    const style = typeof output.dominantStyle === "string" ? output.dominantStyle : null;
-    return (
-      <div className="mt-3 space-y-2 text-xs text-slate-300">
-        <p className="flex items-center gap-2">
-          <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-          <span>
-            {scenes.length} escena(s) planificadas{style ? ` · estilo ${style}` : ""}
-          </span>
-        </p>
-        {scenes.length > 0 && (
-          <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
-            {scenes.slice(0, 6).map((sc, idx) => {
-              const item = sc as { startSec?: number; endSec?: number; visualType?: string };
-              return (
-                <div
-                  key={idx}
-                  className="flex items-center justify-between rounded-lg border border-slate-800/70 bg-vf-panel px-2.5 py-1.5 text-[11px]"
-                >
-                  <span className="font-mono text-slate-400">
-                    Escena {idx + 1} ({item.startSec ?? 0}s–{item.endSec ?? 0}s)
-                  </span>
-                  <span className="text-slate-200">{item.visualType || "escena"}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  if (stageName === "voice_subtitles") {
-    const provider = typeof output.ttsProvider === "string" ? output.ttsProvider : null;
-    const voiceId = typeof output.voiceId === "string" ? output.voiceId : null;
-    const dur = typeof output.audioDurationSec === "number" ? output.audioDurationSec : null;
-    const words = Array.isArray(output.words) ? output.words : [];
-    return (
-      <div className="mt-3 grid gap-2 text-xs sm:grid-cols-3">
-        <div className="rounded-lg border border-slate-800/80 bg-vf-panel p-2.5">
-          <span className="block text-[10px] text-slate-400">Proveedor</span>
-          <span className="font-mono text-slate-100">{provider || "edge_tts"}</span>
-        </div>
-        <div className="rounded-lg border border-slate-800/80 bg-vf-panel p-2.5">
-          <span className="block text-[10px] text-slate-400">Voz</span>
-          <span className="truncate font-mono text-slate-100">{voiceId || "—"}</span>
-        </div>
-        <div className="rounded-lg border border-slate-800/80 bg-vf-panel p-2.5">
-          <span className="block text-[10px] text-slate-400">Duración / Palabras</span>
-          <span className="font-mono text-slate-100">
-            {dur ? `${dur.toFixed(1)}s` : "—"} · {words.length}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <pre className="mt-3 max-h-40 overflow-auto rounded-lg border border-slate-800/80 bg-vf-panel p-3 font-mono text-[11px] text-slate-300">
-      {JSON.stringify(output, null, 2)}
-    </pre>
   );
 }

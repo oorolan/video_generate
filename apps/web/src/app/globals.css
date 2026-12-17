@@ -3,22 +3,22 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
-  --bg-canvas: #080a0f;
-  --bg-panel: #0e121a;
-  --bg-elevated: #151b26;
-  --bg-inset: #05070b;
-  --border-subtle: rgba(148, 163, 184, 0.14);
-  --border-strong: rgba(148, 163, 184, 0.28);
-  --text-primary: #f4f6fa;
-  --text-secondary: #9aa5b8;
-  --text-muted: #687489;
-  --accent-tally: #f59e0b;
-  --accent-tally-soft: rgba(245, 158, 11, 0.14);
+  color-scheme: light;
+  --bg-canvas: #f3f4f6;
+  --bg-panel: #ffffff;
+  --bg-elevated: #f9fafb;
+  --bg-inset: #f9fafb;
+  --border-subtle: #e5e7eb;
+  --border-strong: #d1d5db;
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+  --accent-primary: #18181b;
+  --accent-blue: #2563eb;
   --accent-youtube: #dc2626;
-  --status-live: #38bdf8;
-  --status-ready: #10b981;
-  --status-danger: #f43f5e;
+  --status-live: #0284c7;
+  --status-ready: #059669;
+  --status-danger: #e11d48;
 }
 
 @layer base {
@@ -29,9 +29,6 @@
 
   body {
     background-color: var(--bg-canvas);
-    background-image:
-      radial-gradient(ellipse 75% 42% at 15% -8%, rgba(245, 158, 11, 0.07), transparent 70%),
-      radial-gradient(ellipse 65% 38% at 88% 0%, rgba(56, 189, 248, 0.05), transparent 70%);
     color: var(--text-primary);
     font-family: var(--font-sans), system-ui, sans-serif;
   }
@@ -51,50 +48,12 @@
   }
 
   *:focus-visible {
-    outline: 2px solid var(--accent-tally);
+    outline: 2px solid var(--accent-blue);
     outline-offset: 2px;
   }
 }
 
-@layer components {
-  .studio-panel {
-    background-color: var(--bg-panel);
-    border: 1px solid var(--border-subtle);
-    border-radius: 1rem;
-  }
-
-  .studio-inset {
-    background-color: var(--bg-inset);
-    border: 1px solid var(--border-subtle);
-  }
-
-  .studio-grid-bg {
-    background-image:
-      linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
-    background-size: 28px 28px;
-  }
-}
-
-@keyframes vf-fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.vf-enter {
-  animation: vf-fade-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .vf-enter {
-    animation: none;
-  }
   *,
   *::before,
   *::after {
