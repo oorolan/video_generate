@@ -257,29 +257,42 @@ export async function scenePlannerAgent(params: {
   const runPlannerCall = async (extraFeedback?: string) => {
     const combinedFeedback = [params.feedbackPrompt, extraFeedback].filter(Boolean).join(" | ");
     const { data } = await generateStructuredJson({
-      systemPrompt: `Eres el Agente 3 (Director de Fotografía y Animación Cinematográfica de Película).
-Tu objetivo es crear escenas visuales que parezcan una PELÍCULA ANIMADA épica, con encuadres, tomas, profundidades e iluminación profesional.
+      systemPrompt: `Eres el Agente 3 (Director de Animación SVG Motion Graphics y Coreografía).
+Tu objetivo es diseñar escenas 100% animadas en SVG vectorial con movimiento fluido a 30fps (como Kurzgesagt, Vox, Whiteboard e Infografías profesionales).
 Regla de oro "Show, Don't Tell": La voz narra en off; NUNCA pongas presentadores mirando a cámara.
 Plantilla activa: ${params.templateId}.
+
+ESTILOS SVG DISPONIBLES (Elige 1 "dominantStyle" maestro coherente para todo el video — Opción A):
+- "flat_vector": ilustraciones planas vibrantes, objetos editoriales y formas geométricas animadas (ideal historias, curiosidades, explicaciones dinámicas).
+- "isometric": ciudades, edificios, servidores y redes 3D simuladas en perspectiva isométrica (ideal tecnología, software, arquitectura, negocios).
+- "line_art": dibujos continuos de línea luminosa sobre negro que se trazan progresivamente (ideal intros dramáticas, filosofía, símbolos, frases profundas).
+- "infographics": barras verticales animadas, medidores circulares, gráficas crecientes y contadores numéricos (ideal datos, rankings, dinero, porcentajes).
+- "whiteboard": bocetos de cómic y viñetas trazadas a mano sobre papel crema con marcador (ideal tutoriales paso a paso, historias educativas, conceptos claros).
+- "vector_characters": storytelling protagonizado por personajes vectoriales de cuerpo completo con movimiento real (caminar, correr, saltar, señalar).
+
 Reglas ESTRICTAS para "animated_story" y "narrative_scenes":
-1. Divide en 9 a 14 sub-escenas cinematográficas dinámicas (~2.5s a 5s c/u en Shorts, distribuidas a lo largo de ${params.script.estimatedDurationSec}s).
-2. "imagePrompt" (en INGLÉS, 25–45 palabras) es el alma visual de la película (se usará para generar arte digital vertical 9:16 por escena). Sigue SIEMPRE 5 capas:
-   [Tipo de plano y lente] + [Sujeto/personajes haciendo acción concreta] + [Escenario/arquitectura/cosmos detallado] + [Iluminación dramática volumétrica] + [Estilo Pixar/Arcane/epic cinema painting, sin texto ni íconos].
-   Ejemplo bueno: "Dramatic low-angle cinematic digital painting of radiant heavenly light piercing dark cosmic clouds over ancient stone pillars, golden volumetric god-rays, deep shadows, epic animated film still, 9:16"
-3. "searchQuery": 2–4 palabras en inglés para buscar respaldo fotográfico/video (ej. "galaxy light beam", "ancient marble temple", "dramatic stormy clouds").
-4. En CADA escena incluye "animation" con:
+1. Define "dominantStyle" a nivel raíz según el tema. Mantén ese "visualStyle" en las escenas para dar identidad visual uniforme, y usa cortes puntuales a "infographics" SOLO cuando una frase mencione datos/números reales o a "line_art" en un giro simbólico breve.
+2. Divide en 8 a 14 escenas dinámicas (~2.5s a 5s c/u en Shorts, distribuidas a lo largo de ${params.script.estimatedDurationSec}s).
+3. "imagePrompt" (en INGLÉS, 20-35 palabras) describe la escena por si se requiere respaldo fotográfico en "narrative_scenes".
+4. "searchQuery": 2–4 palabras en inglés.
+5. En CADA escena incluye "animation" con:
+   - visualStyle: "flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard" | "vector_characters"
+   - svgMotif: VARÍA en cada escena entre "city_network" | "growth_rocket" | "brain_idea" | "time_clock" | "security_shield" | "global_world" | "team_collab" | "story_spark" | "comic_panel" | "code_terminal" | "money_wealth"
+   - infographicTitle (solo si visualStyle="infographics"): título corto de la gráfica (ej. "IMPACTO REAL").
+   - infographicData (obligatorio si visualStyle="infographics"): 2 a 4 barras reales extraídas del tema [{ label, value, unit }] (ej. [{ "label": "Antes", "value": 24, "unit": "%" }, { "label": "Hoy", "value": 91, "unit": "%" }]).
+   - whiteboardCaption (solo si visualStyle="whiteboard"): título corto manuscrito de 2-4 palabras para el tablero.
    - narratorVisible: false
    - character: "none"
-   - shotType: ALTERNA tomas de cine reales en cada escena: "establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action"
-   - actors: incluye 1 o 2 personajes vectoriales SOLO cuando la toma muestre un personaje actuando en primer plano (ej. "angel", "sage", "guardian", "knight", "astronaut", "explorer", "scientist", "robot", "villain"), ubicados abajo/centro en el suelo escénico (xPercent: 25..75, yPercent: 60..76, scale: 0.75..1.35 según shotType, SIN roleLabel). Para planos cósmicos, paisajes o multitudes ya descritas en imagePrompt, usa actors: [] para que brille la escena completa!
+   - shotType: ALTERNA tomas en cada escena ("establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action")
+   - actors: incluye 1 o 2 personajes vectoriales de cuerpo completo cuando aporten acción ("angel", "sage", "guardian", "knight", "astronaut", "explorer", "scientist", "robot", "villain") usando poses con movimiento REAL: "walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating", ubicados en xPercent: 25..75, yPercent: 63..74, scale: 0.72..1.15. En escenas "infographics" o "line_art", usa actors: [] para no tapar gráficas ni líneas.
    - mood: "celestial" | "mystery" | "energy" | "tech" | "nature" | "dramatic"
-   - accentColor: hex acorde a la escena ("#FACC15", "#38BDF8", "#C084FC", "#FB7185", "#34D399")
-   - calloutBadge: opcional, máx 2-3 palabras SOLO en cambios de capítulo importantes (vacío "" en el resto para no tapar la imagen).
+   - accentColor: hex vibrante ("#FACC15", "#38BDF8", "#FB7185", "#34D399", "#C084FC")
+   - calloutBadge: opcional, máx 2-3 palabras SOLO en cambios clave de capítulo (vacío "" en la mayoría).
    - cameraMove: varía en cada plano ("punch_in", "pan_left", "pan_right", "shake_impact", "parallax_float", "zoom_out")
    - sfxCue: "whoosh" | "whip" | "ding" | "vineBoom" | "uiSwitch" | "none"
    - visualFx: "light_burst" | "speed_lines" | "floating_embers" | "shockwave_ring" | "lightning" | "none"
 - Si es "gameplay_pixelated": visualType = "gameplay_loop" o "pixel_art", pixelEffect = true.
-Devuelve JSON con: templateId, musicMood, pixelIntensity, crtEffect, scenes (id, beatId, startSec, endSec, visualType, searchQuery, imagePrompt, transition, pixelEffect, animation).`,
+Devuelve JSON con: templateId, dominantStyle, musicMood, pixelIntensity, crtEffect, scenes (id, beatId, startSec, endSec, visualType, searchQuery, imagePrompt, transition, pixelEffect, animation).`,
       userPrompt: `Título: ${params.script.title}
 Guion completo: ${summarizeLongTextForPrompt(params.script.fullNarration, 5500)}
 Beats:
@@ -324,6 +337,11 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
                   : (s.animation?.character ?? ("none" as const)),
               characterPose: s.animation?.characterPose ?? "explaining",
               actors,
+              visualStyle: s.animation?.visualStyle ?? data.dominantStyle ?? "flat_vector",
+              svgMotif: s.animation?.svgMotif ?? "story_spark",
+              infographicTitle: s.animation?.infographicTitle,
+              infographicData: s.animation?.infographicData ?? [],
+              whiteboardCaption: s.animation?.whiteboardCaption,
               shotType: s.animation?.shotType ?? "medium_shot",
               mood: s.animation?.mood ?? "dramatic",
               accentColor: s.animation?.accentColor ?? "#FACC15",
@@ -339,6 +357,7 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
   return {
     ...data,
     templateId: params.templateId,
+    dominantStyle: data.dominantStyle ?? "flat_vector",
     pixelIntensity: isPixel ? params.config.pixelIntensity : 0,
     crtEffect: isPixel ? params.config.crtEffect : false,
     scenes: enrichedScenes,
@@ -351,6 +370,20 @@ const PALETTES: Array<[string, string]> = [
   ["#1e1b4b", "#701a75"],
   ["#090d16", "#1d4ed8"],
 ];
+
+/**
+ * Pure animated-SVG backdrop descriptor used for `animated_story` so Remotion
+ * renders crisp 30fps SVG motion styles instead of covering scenes with raster stock photos.
+ */
+export function buildPureSvgSceneAsset(sceneId: string, index: number): ResolvedSceneAsset {
+  return {
+    sceneId,
+    assetType: "gradient",
+    url: `gradient://${index}`,
+    source: "fallback",
+    fallbackColors: PALETTES[index % PALETTES.length],
+  };
+}
 
 export async function assetDirectorAgent(params: {
   userId: string;
@@ -392,6 +425,10 @@ export async function assetDirectorAgent(params: {
   const resolveSingleScene = async (i: number): Promise<ResolvedSceneAsset> => {
     const scene = params.scenesPlan.scenes[i];
     const palette = PALETTES[i % PALETTES.length];
+
+    if (params.scenesPlan.templateId === "animated_story") {
+      return buildPureSvgSceneAsset(scene.id, i);
+    }
 
     if (params.scenesPlan.templateId === "gameplay_pixelated" && backgroundLoopUrl) {
       return {

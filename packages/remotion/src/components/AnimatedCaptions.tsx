@@ -11,6 +11,7 @@ interface CaptionChunk {
 interface AnimatedCaptionsProps {
   words: WordTiming[];
   style: SubtitleStyle;
+  lightBackground?: boolean;
 }
 
 const RTL_RE = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
@@ -76,7 +77,11 @@ function buildCaptionChunks(words: WordTiming[], perLine: number): CaptionChunk[
     }));
 }
 
-export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({ words, style }) => {
+export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
+  words,
+  style,
+  lightBackground = false,
+}) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const currentMs = (frame / fps) * 1000;
@@ -120,8 +125,12 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({ words, style
         gap: "12px 20px",
         padding: "14px 24px",
         borderRadius: 20,
-        backgroundColor: style.backgroundColor || "rgba(4, 6, 12, 0.76)",
-        boxShadow: "0 12px 32px rgba(0, 0, 0, 0.45)",
+        backgroundColor: lightBackground
+          ? "rgba(15, 23, 42, 0.92)"
+          : style.backgroundColor || "rgba(4, 6, 12, 0.76)",
+        boxShadow: lightBackground
+          ? "0 12px 28px rgba(15, 23, 42, 0.25)"
+          : "0 12px 32px rgba(0, 0, 0, 0.45)",
         zIndex: 35,
       }}
     >

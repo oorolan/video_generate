@@ -7,6 +7,7 @@ import {
   CreateFromPromptInputSchema,
   EnhancePromptOutputSchema,
   RemotionVideoPropsSchema,
+  ScenesStageOutputSchema,
   analyzeTextLength,
   extractUrlsFromText,
   findCuratedVoice,
@@ -185,4 +186,71 @@ test("BulkProjectsActionSchema validates publish visibility, cancel, and delete"
   assert.throws(() =>
     BulkProjectsActionSchema.parse({ action: "publish", projectIds: ["not-a-uuid"] }),
   );
+});
+
+test("ScenesStageOutputSchema supports 6 SVG motion styles, infographic data, and walking/running/jumping poses", () => {
+  const parsed = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "isometric",
+    musicMood: "tech",
+    scenes: [
+      {
+        id: "s1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4,
+        visualType: "ai_image",
+        searchQuery: "smart city",
+        imagePrompt: "Isometric city network scene",
+        animation: {
+          visualStyle: "infographics",
+          svgMotif: "city_network",
+          shotType: "medium_shot",
+          mood: "tech",
+          accentColor: "#38BDF8",
+          cameraMove: "punch_in",
+          sfxCue: "ding",
+          visualFx: "light_burst",
+          infographicTitle: "Crecimiento 2026",
+          infographicData: [
+            { label: "Q1", value: 42, unit: "%" },
+            { label: "Q2", value: 87, unit: "%" },
+          ],
+          whiteboardCaption: "Paso 1: Conectar",
+          actors: [
+            {
+              id: "hero",
+              archetype: "explorer",
+              pose: "running",
+              xPercent: 50,
+              yPercent: 68,
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  assert.equal(parsed.dominantStyle, "isometric");
+  assert.equal(parsed.scenes[0].animation?.visualStyle, "infographics");
+  assert.equal(parsed.scenes[0].animation?.svgMotif, "city_network");
+  assert.equal(parsed.scenes[0].animation?.infographicData.length, 2);
+  assert.equal(parsed.scenes[0].animation?.actors[0].pose, "running");
+
+  const legacy = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "dramatic",
+    scenes: [
+      {
+        id: "s-legacy",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4,
+        visualType: "ai_image",
+        searchQuery: "city",
+        imagePrompt: "Legacy scene",
+      },
+    ],
+  });
+  assert.equal(legacy.dominantStyle, "flat_vector");
 });

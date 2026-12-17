@@ -25,9 +25,9 @@ import {
 } from "@video-gen/shared";
 import { AnimatedCaptions } from "../components/AnimatedCaptions.js";
 import { AnimatedCharacter } from "../components/AnimatedCharacter.js";
-import { AnimatedStageBackdrop } from "../components/AnimatedStageBackdrop.js";
 import { AnimatedSvgFigure } from "../components/AnimatedSvgFigure.js";
 import { SceneVisualFx } from "../components/SceneVisualFx.js";
+import { SvgMotionStyleBackdrop } from "../components/SvgMotionStyles.js";
 
 const TRANSITION_FRAMES = 8;
 
@@ -71,6 +71,9 @@ const StoryScene: React.FC<{
     character: "none" as const,
     characterPose: "explaining" as const,
     actors: [],
+    visualStyle: "flat_vector" as const,
+    svgMotif: "story_spark" as const,
+    infographicData: [],
     shotType: "medium_shot" as const,
     mood: "dramatic" as const,
     accentColor: "#FACC15",
@@ -201,7 +204,16 @@ const StoryScene: React.FC<{
             />
           </AbsoluteFill>
         ) : (
-          <AnimatedStageBackdrop mood={anim.mood} accentColor={anim.accentColor} />
+          <SvgMotionStyleBackdrop
+            visualStyle={anim.visualStyle || "flat_vector"}
+            motif={anim.svgMotif || "story_spark"}
+            mood={anim.mood}
+            accentColor={anim.accentColor}
+            infographicTitle={anim.infographicTitle}
+            infographicData={anim.infographicData}
+            whiteboardCaption={anim.whiteboardCaption}
+            hasActors={actorsToRender.length > 0}
+          />
         )}
 
         {!hasExternalMedia && cleanBgSvg && (
@@ -326,6 +338,7 @@ const StoryScene: React.FC<{
                 compact={(!hasExternalMedia && Boolean(cleanSvg)) || actorsToRender.length > 1}
                 isSpeaking={isSpeaking && actorIdx === 0}
                 flipX={actor.flipX}
+                sketchOutline={anim.visualStyle === "whiteboard"}
               />
             </div>
           );
@@ -371,6 +384,9 @@ export const AnimatedStory: React.FC<RemotionVideoProps> = (props) => {
                   flipX: false,
                 },
               ],
+              visualStyle: "flat_vector",
+              svgMotif: "story_spark",
+              infographicData: [],
               mood: "celestial",
               accentColor: "#FACC15",
               calloutBadge: props.title,
@@ -385,6 +401,9 @@ export const AnimatedStory: React.FC<RemotionVideoProps> = (props) => {
     ...props.subtitleStyle,
     position: props.subtitleStyle.position || "bottom",
   };
+  const activeScene =
+    scenes.find((s) => frame >= s.startFrame && frame < s.endFrame) ?? scenes[0];
+  const isLightBackdrop = activeScene?.animation?.visualStyle === "whiteboard";
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#050816" }}>
@@ -460,7 +479,11 @@ export const AnimatedStory: React.FC<RemotionVideoProps> = (props) => {
       {props.audioUrl && <Audio src={props.audioUrl} volume={1} />}
       {props.musicUrl && <Audio src={props.musicUrl} volume={props.musicVolume ?? 0.14} loop />}
 
-      <AnimatedCaptions words={props.words} style={captionStyle} />
+      <AnimatedCaptions
+        words={props.words}
+        style={captionStyle}
+        lightBackground={isLightBackdrop}
+      />
     </AbsoluteFill>
   );
 };

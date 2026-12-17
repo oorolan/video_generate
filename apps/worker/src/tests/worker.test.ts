@@ -7,7 +7,11 @@ import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
 import { parseFfmpegMediaInspection } from "../media/qaValidator.js";
 import { buildAudioMixFilterGraph } from "../media/renderer.js";
 import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
-import { buildDeterministicScriptSegments, clampScenePlanCount } from "../agents/specializedAgents.js";
+import {
+  buildDeterministicScriptSegments,
+  buildPureSvgSceneAsset,
+  clampScenePlanCount,
+} from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
 import { buildRemotionProps } from "../orchestrator.js";
@@ -27,6 +31,7 @@ test("buildRemotionProps scales scene frames to measured voice duration", () => 
     config,
     scenesPlan: {
       templateId: "narrative_scenes",
+      dominantStyle: "flat_vector",
       musicMood: "synthwave",
       pixelIntensity: 4,
       crtEffect: false,
@@ -375,4 +380,103 @@ test("evaluateSlideshowRisk flags monotonous shotType framing across 5+ scenes",
 
   const report = evaluateSlideshowRisk(flatShots);
   assert.ok(report.reasons.some((r) => r.includes("Encuadre repetitivo")));
+});
+
+test("buildRemotionProps preserves SVG motion style, infographicData, and locomotion poses", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "isometric",
+    musicMood: "tech",
+    scenes: [
+      {
+        id: "s1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 5,
+        visualType: "ai_image",
+        searchQuery: "smart city",
+        imagePrompt: "Isometric animated city network",
+        animation: {
+          visualStyle: "infographics",
+          svgMotif: "city_network",
+          shotType: "medium_shot",
+          mood: "tech",
+          accentColor: "#38BDF8",
+          cameraMove: "punch_in",
+          sfxCue: "ding",
+          visualFx: "light_burst",
+          infographicTitle: "Adopción 2026",
+          infographicData: [
+            { label: "2024", value: 30, unit: "%" },
+            { label: "2026", value: 88, unit: "%" },
+          ],
+          whiteboardCaption: "Crecimiento rápido",
+          actors: [
+            {
+              id: "a1",
+              archetype: "explorer",
+              pose: "running",
+              xPercent: 50,
+              yPercent: 68,
+            },
+          ],
+        },
+      },
+    ],
+  });
+
+  const pureSvg = buildPureSvgSceneAsset("s1", 0);
+  assert.equal(pureSvg.assetType, "gradient");
+
+  const props = buildRemotionProps({
+    title: "SVG Motion Test",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: { sceneAssets: [pureSvg] },
+    voice: {
+      audioUrl: "https://example.com/v.mp3",
+      audioDurationSec: 8,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-DaliaNeural",
+      alignmentMethod: "estimated",
+      words: [{ word: "Hola", startMs: 0, endMs: 400 }],
+    },
+  });
+
+  assert.equal(props.scenes[0].animation?.visualStyle, "infographics");
+  assert.equal(props.scenes[0].animation?.svgMotif, "city_network");
+  assert.equal(props.scenes[0].animation?.infographicData.length, 2);
+  assert.equal(props.scenes[0].animation?.actors[0].pose, "running");
+});
+
+test("evaluateSlideshowRisk flags repeated svgMotif across 5+ animated_story scenes", () => {
+  const sameMotif = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "energy",
+    scenes: Array.from({ length: 5 }, (_, i) => ({
+      id: `s${i}`,
+      beatId: "b1",
+      startSec: i * 4,
+      endSec: (i + 1) * 4,
+      visualType: "ai_image",
+      searchQuery: `query ${i}`,
+      imagePrompt: `Distinct scene description number ${i} with unique color and motion`,
+      animation: {
+        visualStyle: "flat_vector",
+        svgMotif: "story_spark",
+        shotType: i % 2 === 0 ? "establishing_wide" : "close_up",
+        mood: "energy",
+        accentColor: "#FACC15",
+        cameraMove: i % 2 === 0 ? "punch_in" : "pan_left",
+        sfxCue: "whoosh",
+        visualFx: "floating_embers",
+      },
+    })),
+  });
+
+  const report = evaluateSlideshowRisk(sameMotif);
+  assert.ok(report.reasons.some((r) => r.includes("svgMotif")));
 });

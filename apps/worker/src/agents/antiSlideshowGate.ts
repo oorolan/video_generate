@@ -62,6 +62,15 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
       score += 1.0;
       reasons.push("Agrega movimiento visualFx o actores en escena para mayor dinamismo.");
     }
+
+    if (plan.templateId === "animated_story") {
+      const motifs = scenes.map((s) => s.animation?.svgMotif || "story_spark");
+      const topMotif = dominantRatio(motifs);
+      if (scenes.length >= 5 && topMotif.ratio > 0.65) {
+        score += 1.3;
+        reasons.push(`svgMotif repetitivo (${topMotif.value} en ${Math.round(topMotif.ratio * 100)}%). Varía entre city_network, growth_rocket, brain_idea, time_clock, global_world, team_collab, etc.`);
+      }
+    }
   }
 
   // 3. Unique search queries / prompt diversity

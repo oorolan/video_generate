@@ -28,8 +28,44 @@ export const CharacterPoseSchema = z.enum([
   "celebrating",
   "thinking",
   "floating",
+  "walking",
+  "running",
+  "jumping",
+  "working",
 ]);
 export type CharacterPose = z.infer<typeof CharacterPoseSchema>;
+
+export const MotionVisualStyleSchema = z.enum([
+  "flat_vector",
+  "isometric",
+  "line_art",
+  "infographics",
+  "whiteboard",
+  "vector_characters",
+]);
+export type MotionVisualStyle = z.infer<typeof MotionVisualStyleSchema>;
+
+export const SvgMotifSchema = z.enum([
+  "city_network",
+  "growth_rocket",
+  "brain_idea",
+  "time_clock",
+  "security_shield",
+  "global_world",
+  "team_collab",
+  "story_spark",
+  "comic_panel",
+  "code_terminal",
+  "money_wealth",
+]);
+export type SvgMotif = z.infer<typeof SvgMotifSchema>;
+
+export const InfographicDatumSchema = z.object({
+  label: z.string().min(1).max(24),
+  value: z.number().min(0).max(1000000),
+  unit: z.string().max(8).optional(),
+});
+export type InfographicDatum = z.infer<typeof InfographicDatumSchema>;
 
 export const SceneMoodSchema = z.enum([
   "celestial",
@@ -92,6 +128,11 @@ export const SceneAnimationSpecSchema = z.object({
   character: CharacterArchetypeSchema.default("none"),
   characterPose: CharacterPoseSchema.default("explaining"),
   actors: z.array(SceneActorSchema).max(3).default([]),
+  visualStyle: MotionVisualStyleSchema.default("flat_vector"),
+  svgMotif: SvgMotifSchema.default("story_spark"),
+  infographicTitle: z.string().optional(),
+  infographicData: z.array(InfographicDatumSchema).max(4).default([]),
+  whiteboardCaption: z.string().optional(),
   shotType: ShotTypeSchema.optional(),
   mood: SceneMoodSchema.default("dramatic"),
   accentColor: z.string().default("#FACC15"),
@@ -200,6 +241,7 @@ export type ScenePlanItem = z.infer<typeof ScenePlanItemSchema>;
 
 export const ScenesStageOutputSchema = z.object({
   templateId: TemplateIdSchema,
+  dominantStyle: MotionVisualStyleSchema.default("flat_vector"),
   musicMood: z.string(),
   pixelIntensity: z.number().int().min(0).max(16).default(6),
   crtEffect: z.boolean().default(false),
