@@ -140,6 +140,16 @@ export async function requeueStaleJobs(staleMinutes = 15): Promise<number> {
   return data?.length ?? 0;
 }
 
+export async function touchJobLock(jobId: string, workerId: string): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  await supabase
+    .from("jobs")
+    .update({ locked_at: new Date().toISOString() })
+    .eq("id", jobId)
+    .eq("status", "running")
+    .eq("locked_by", workerId);
+}
+
 export async function upsertStage(params: {
   projectId: string;
   userId: string;

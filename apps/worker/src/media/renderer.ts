@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, selectComposition } from "@remotion/renderer";
+import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/renderer";
 import { COMPOSITION_ID } from "@video-gen/remotion";
 import type { RemotionVideoProps } from "@video-gen/shared";
 import ffmpegStatic from "ffmpeg-static";
@@ -96,7 +96,8 @@ export async function renderAndPostProcessVideo(params: {
   props: RemotionVideoProps;
   workDir: string;
   musicDb?: number;
-  onProgress?: (pct: number) => void;
+  shouldCancel?: () => Promise<boolean>;
+  onProgress?: (pct: number) => void | Promise<void>;
 }): Promise<{ finalVideoPath: string; thumbnailPath: string }> {
   const serveUrl = await getRemotionBundle();
   const rawVideoPath = path.join(params.workDir, "raw.mp4");
@@ -119,20 +120,52 @@ export async function renderAndPostProcessVideo(params: {
     inputProps: renderProps as unknown as Record<string, unknown>,
   });
 
-  await renderMedia({
-    composition,
-    serveUrl,
-    codec: "h264",
-    outputLocation: rawVideoPath,
-    inputProps: renderProps as unknown as Record<string, unknown>,
-    concurrency: Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2) || 2)),
-    chromiumOptions: {
-      gl: "angle",
-    },
-    onProgress: ({ progress }) => {
-      params.onProgress?.(Math.round(progress * 80));
-    },
-  });
+  const { cancelSignal, cancel } = makeCancelSignal();
+  let cancelled = false;
+  const cancelTimer = params.shouldCancel
+    ? setInterval(() => {
+        if (cancelled) return;
+        void params
+          .shouldCancel!()
+          .then((hit) => {
+            if (hit && !cancelled) {
+              cancelled = true;
+              cancel();
+            }
+          })
+          .catch(() => undefined);
+      }, 2500)
+    : null;
+
+  try {
+    await renderMedia({
+      composition,
+      serveUrl,
+      codec: "h264",
+      outputLocation: rawVideoPath,
+      inputProps: renderProps as unknown as Record<string, unknown>,
+      concurrency: Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2) || 2)),
+      chromiumOptions: {
+        gl: "angle",
+      },
+      cancelSignal,
+      onProgress: ({ progress }) => {
+        if (!params.onProgress || cancelled) return;
+        void Promise.resolve(params.onProgress(Math.round(progress * 80))).catch(() => undefined);
+      },
+    });
+  } catch (err) {
+    if (cancelled) {
+      throw new Error("JOB_CANCELLED_BY_USER");
+    }
+    throw err;
+  } finally {
+    if (cancelTimer) clearInterval(cancelTimer);
+  }
+
+  if (cancelled) {
+    throw new Error("JOB_CANCELLED_BY_USER");
+  }
 
   const ffmpegPath = ffmpegStatic as unknown as string;
   if (!ffmpegPath) {

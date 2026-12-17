@@ -7,6 +7,7 @@ import {
   failOrRetryJob,
   getSupabaseAdmin,
   requeueStaleJobs,
+  touchJobLock,
 } from "./supabase.js";
 
 let isShuttingDown = false;
@@ -66,6 +67,9 @@ async function runLoop(): Promise<void> {
       }
 
       console.log(`[worker] Ejecutando job ${job.id} (${job.job_type}, intento ${job.attempts}/${job.max_attempts})`);
+      const heartbeat = setInterval(() => {
+        void touchJobLock(job.id, workerEnv.workerId).catch(() => undefined);
+      }, 60_000);
       try {
         await processWorkerJob(job);
         await completeJob(job.id, `Job ${job.job_type} finalizado con éxito`);
@@ -78,6 +82,8 @@ async function runLoop(): Promise<void> {
         const message = err instanceof Error ? err.message : String(err);
         const outcome = await failOrRetryJob(job, message);
         console.error(`[worker] Error en job ${job.id} (${outcome}):`, message);
+      } finally {
+        clearInterval(heartbeat);
       }
     } catch (loopErr) {
       console.error("[worker] Error en loop principal:", loopErr);
@@ -91,6 +97,12 @@ process.on("SIGINT", () => {
 });
 process.on("SIGTERM", () => {
   isShuttingDown = true;
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("[worker] Unhandled promise rejection:", reason);
+});
+process.on("uncaughtException", (err) => {
+  console.error("[worker] Uncaught exception:", err);
 });
 
 runLoop().catch((err) => {

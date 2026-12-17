@@ -41,6 +41,7 @@ import { publishToPlatform } from "./publishers/socialPublishers.js";
 import {
   JobCancelledError,
   getSupabaseAdmin,
+  isJobCancelled,
   logJob,
   throwIfJobCancelled,
   uploadRenderAsset,
@@ -223,23 +224,31 @@ async function runRenderStage(params: {
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), "vf-render-"));
   try {
     let lastLoggedPct = -1;
-    const rendered = await renderAndPostProcessVideo({
-      props: params.props,
-      workDir: tmpDir,
-      musicDb: params.musicDb,
-          onProgress: async (pct) => {
-        const bucket = Math.floor(pct / 5) * 5;
-        if (params.jobId && bucket !== lastLoggedPct) {
-          lastLoggedPct = bucket;
-          await throwIfJobCancelled(params.jobId);
-          await logJob(
-            params.jobId,
-            60 + Math.round(pct * 0.25),
-            `Renderizando video (${pct}%)...`,
-          );
-        }
-      },
-    });
+    let rendered: { finalVideoPath: string; thumbnailPath: string };
+    try {
+      rendered = await renderAndPostProcessVideo({
+        props: params.props,
+        workDir: tmpDir,
+        musicDb: params.musicDb,
+        shouldCancel: () => (params.jobId ? isJobCancelled(params.jobId) : Promise.resolve(false)),
+        onProgress: async (pct) => {
+          const bucket = Math.floor(pct / 5) * 5;
+          if (params.jobId && bucket !== lastLoggedPct) {
+            lastLoggedPct = bucket;
+            await logJob(
+              params.jobId,
+              60 + Math.round(pct * 0.25),
+              `Renderizando video (${pct}%)...`,
+            );
+          }
+        },
+      });
+    } catch (err) {
+      if (params.jobId && (err as Error)?.message === "JOB_CANCELLED_BY_USER") {
+        throw new JobCancelledError(params.jobId);
+      }
+      throw err;
+    }
 
     const expectedSec = Math.max(1, params.props.durationInFrames / (params.props.fps || 30));
     const mediaQa = await inspectRenderedMedia(rendered.finalVideoPath, expectedSec);
