@@ -126,11 +126,20 @@ export async function generateStructuredJson<T>(params: {
   throw new Error(`Gemini structured output failed after retries: ${String(lastError)}`);
 }
 
-export async function generateImageWithGemini(prompt: string): Promise<Buffer | null> {
+export async function generateImageWithGemini(
+  prompt: string,
+  aspectRatio: "9:16" | "1:1" | "16:9" = "9:16",
+): Promise<Buffer | null> {
   try {
     const ai = getGeminiClient();
     const imageModel = getActiveUserKeys().geminiImageModel;
-    const fullPrompt = `${prompt}. Vertical 9:16 composition, vibrant lighting, crisp details, no text overlays.`;
+    const orientationLabel =
+      aspectRatio === "16:9"
+        ? "Horizontal 16:9 widescreen composition"
+        : aspectRatio === "1:1"
+          ? "Square 1:1 balanced composition"
+          : "Vertical 9:16 composition";
+    const fullPrompt = `${prompt}. ${orientationLabel}, vibrant lighting, crisp details, no text overlays.`;
 
     if (imageModel.startsWith("imagen-")) {
       const res = await ai.models.generateImages({
@@ -138,7 +147,7 @@ export async function generateImageWithGemini(prompt: string): Promise<Buffer | 
         prompt: fullPrompt,
         config: {
           numberOfImages: 1,
-          aspectRatio: "9:16",
+          aspectRatio,
         },
       });
       const b64 = res.generatedImages?.[0]?.image?.imageBytes;

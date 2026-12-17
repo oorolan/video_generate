@@ -95,6 +95,7 @@ async function downloadMusicToTemp(musicUrl: string, workDir: string): Promise<s
 export async function renderAndPostProcessVideo(params: {
   props: RemotionVideoProps;
   workDir: string;
+  musicDb?: number;
   onProgress?: (pct: number) => void;
 }): Promise<{ finalVideoPath: string; thumbnailPath: string }> {
   const serveUrl = await getRemotionBundle();
@@ -156,7 +157,8 @@ export async function renderAndPostProcessVideo(params: {
   const ffArgs = ["-y", "-i", rawVideoPath];
   if (localMusicPath) {
     ffArgs.push("-stream_loop", "-1", "-i", localMusicPath);
-    const audioGraph = buildAudioMixFilterGraph(durationSec, -16);
+    const musicDb = typeof params.musicDb === "number" ? Math.max(-34, Math.min(-6, params.musicDb)) : -16;
+    const audioGraph = buildAudioMixFilterGraph(durationSec, musicDb);
     if (videoFilters.length > 0) {
       ffArgs.push(
         "-filter_complex",

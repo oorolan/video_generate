@@ -224,11 +224,12 @@ ${params.feedbackPrompt ? `Ajuste solicitado: ${params.feedbackPrompt}` : ""}`,
   }
 
   const { data } = await generateStructuredJson({
-    systemPrompt: `Eres el Agente 2 (Scriptwriter Agent) experto en retención para YouTube Shorts.
+    systemPrompt: `Eres el Agente 2 (Scriptwriter Agent) experto en retención para videos digitales.
 Escribes guiones directos, hablados de forma natural, sin relleno ni emojis dentro de fullNarration.
 Reglas:
 - Idioma: ${params.config.language}.
-- Tono: ${params.config.tone}.
+- Tono narrativo: ${params.config.tone}.
+${params.config.narratorInstructions ? `- Instrucciones específicas de voz/narrador del usuario: ${params.config.narratorInstructions}` : ""}
 - Duración objetivo: ~${params.config.targetDurationSec} segundos (aprox ${Math.round(params.config.targetDurationSec * 2.4)} palabras).
 - Divide el guion en 3-6 beats ("hook", "context", "body", "twist", "cta") cuya suma de durationSec sea cercana a ${params.config.targetDurationSec}.
 - "fullNarration" debe ser el texto exacto continuo que leerá la locución TTS.
@@ -254,6 +255,23 @@ export async function scenePlannerAgent(params: {
   const isAnimated = params.templateId === "animated_story";
   const isPixel = params.templateId === "gameplay_pixelated";
 
+  const paceGuide =
+    params.config.editingPace === "dynamic"
+      ? "10 a 14 escenas ágiles (~2.0s a 3.5s c/u)"
+      : params.config.editingPace === "slow"
+        ? "6 a 9 escenas pausadas (~4.5s a 7.0s c/u)"
+        : "8 a 12 escenas equilibradas (~3.0s a 5.0s c/u)";
+  const preferredStyleRule = params.config.dominantStyle
+    ? `- ESTILO MAESTRO PREFERIDO DEL USUARIO: "${params.config.dominantStyle}". Úsalo como "dominantStyle" y estilo base de las escenas salvo cortes puntuales muy justificados.`
+    : "";
+  const customStyleRule = params.config.customVisualStyle
+    ? `- INDICACIÓN VISUAL PERSONALIZADA: "${params.config.customVisualStyle}". Incorpórala en imagePrompt y paleta/motivos.`
+    : "";
+  const aspectNote =
+    params.config.aspectRatio && params.config.aspectRatio !== "9:16"
+      ? `- Relación de aspecto objetivo: ${params.config.aspectRatio}.`
+      : "";
+
   const runPlannerCall = async (extraFeedback?: string) => {
     const combinedFeedback = [params.feedbackPrompt, extraFeedback].filter(Boolean).join(" | ");
     const { data } = await generateStructuredJson({
@@ -261,6 +279,9 @@ export async function scenePlannerAgent(params: {
 Tu objetivo es diseñar escenas 100% animadas en SVG vectorial con movimiento fluido a 30fps (como Kurzgesagt, Vox, Whiteboard e Infografías profesionales).
 Regla de oro "Show, Don't Tell": La voz narra en off; NUNCA pongas presentadores mirando a cámara.
 Plantilla activa: ${params.templateId}.
+${preferredStyleRule}
+${customStyleRule}
+${aspectNote}
 
 ESTILOS SVG DISPONIBLES (Elige 1 "dominantStyle" maestro coherente para todo el video — Opción A):
 - "flat_vector": ilustraciones planas vibrantes, objetos editoriales y formas geométricas animadas (ideal historias, curiosidades, explicaciones dinámicas).
@@ -271,9 +292,9 @@ ESTILOS SVG DISPONIBLES (Elige 1 "dominantStyle" maestro coherente para todo el 
 - "vector_characters": storytelling protagonizado por personajes vectoriales de cuerpo completo con movimiento real (caminar, correr, saltar, señalar).
 
 Reglas ESTRICTAS para "animated_story" y "narrative_scenes":
-1. Define "dominantStyle" a nivel raíz según el tema. Mantén ese "visualStyle" en las escenas para dar identidad visual uniforme, y usa cortes puntuales a "infographics" SOLO cuando una frase mencione datos/números reales o a "line_art" en un giro simbólico breve.
-2. Divide en 8 a 14 escenas dinámicas (~2.5s a 5s c/u en Shorts, distribuidas a lo largo de ${params.script.estimatedDurationSec}s).
-3. "imagePrompt" (en INGLÉS, 20-35 palabras) describe la escena por si se requiere respaldo fotográfico en "narrative_scenes".
+1. Define "dominantStyle" a nivel raíz según el tema${params.config.dominantStyle ? ` (prioriza "${params.config.dominantStyle}")` : ""}. Mantén ese "visualStyle" en las escenas para dar identidad visual uniforme, y usa cortes puntuales a "infographics" SOLO cuando una frase mencione datos/números reales o a "line_art" en un giro simbólico breve.
+2. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s.
+3. "imagePrompt" (en INGLÉS, 20-35 palabras) describe la escena por si se requiere respaldo fotográfico en "narrative_scenes"${params.config.customVisualStyle ? ` incorporando: ${params.config.customVisualStyle}` : ""}.
 4. "searchQuery": 2–4 palabras en inglés.
 5. En CADA escena incluye "animation" con:
    - visualStyle: "flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard" | "vector_characters"
@@ -389,8 +410,11 @@ export async function assetDirectorAgent(params: {
   userId: string;
   projectId: string;
   scenesPlan: ScenesStageOutput;
+  config?: ProjectConfig;
 }): Promise<AssetsStageOutput> {
   const supabase = getSupabaseAdmin();
+  const aspectRatio = params.config?.aspectRatio || "9:16";
+  const musicEnabled = params.config?.musicEnabled ?? true;
 
   const { data: userAssets } = await supabase
     .from("assets")
@@ -415,7 +439,7 @@ export async function assetDirectorAgent(params: {
   let backgroundLoopUrl = loopMatch?.public_url;
   if (!backgroundLoopUrl && params.scenesPlan.templateId === "gameplay_pixelated") {
     const query = params.scenesPlan.scenes[0]?.searchQuery || "neon arcade retro loop";
-    const stockLoop = await searchStockMediaFallback(query, true);
+    const stockLoop = await searchStockMediaFallback(query, true, aspectRatio);
     if (stockLoop) backgroundLoopUrl = stockLoop.url;
   }
 
@@ -441,15 +465,18 @@ export async function assetDirectorAgent(params: {
       };
     }
 
+    const customSuffix = params.config?.customVisualStyle
+      ? `, ${params.config.customVisualStyle}`
+      : "";
     const imagePromptText =
-      scene.visualType === "pixel_art"
+      (scene.visualType === "pixel_art"
         ? `16-bit retro pixel art style, ${scene.imagePrompt}`
-        : scene.imagePrompt;
+        : scene.imagePrompt) + customSuffix;
     const cacheTag = buildCachedAssetTag(
       computeAssetFingerprintKey({
-        engine: "cinematic-9x16-v2",
+        engine: `cinematic-${aspectRatio}-v2`,
         prompt: imagePromptText,
-        aspectRatio: "9:16",
+        aspectRatio,
       }),
     );
 
@@ -476,7 +503,7 @@ export async function assetDirectorAgent(params: {
 
     if (!preferVideo && aiImagesUsed < MAX_AI_IMAGES_PER_PROJECT) {
       aiImagesUsed += 1;
-      const generated = await generateCinematicSceneImage(imagePromptText, i + 101);
+      const generated = await generateCinematicSceneImage(imagePromptText, i + 101, aspectRatio);
       if (generated) {
         const isPng = generated.buffer.subarray(0, 4).toString("hex") === "89504e47";
         const uploaded = await uploadRenderAsset({
@@ -512,7 +539,7 @@ export async function assetDirectorAgent(params: {
       }
     }
 
-    const stock = await searchStockMediaFallback(scene.searchQuery, preferVideo);
+    const stock = await searchStockMediaFallback(scene.searchQuery, preferVideo, aspectRatio);
     if (stock) {
       return {
         sceneId: scene.id,
@@ -543,12 +570,14 @@ export async function assetDirectorAgent(params: {
     });
   }
 
-  const resolvedMusic = await resolveBackgroundMusicUrl({
-    userId: params.userId,
-    projectId: params.projectId,
-    mood: params.scenesPlan.musicMood || "dramatic",
-    existingLibraryMusicUrl: musicMatch?.public_url,
-  });
+  const resolvedMusic = musicEnabled
+    ? await resolveBackgroundMusicUrl({
+        userId: params.userId,
+        projectId: params.projectId,
+        mood: params.scenesPlan.musicMood || "dramatic",
+        existingLibraryMusicUrl: musicMatch?.public_url,
+      })
+    : { url: undefined };
 
   return {
     backgroundLoopUrl,

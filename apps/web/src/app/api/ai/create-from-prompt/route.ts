@@ -2,13 +2,20 @@ import { NextResponse } from "next/server";
 import { GoogleGenAI, Type } from "@google/genai";
 import { z } from "zod";
 import {
-  CURATED_VOICES,
   CreateFromPromptInputSchema,
   SemanticIntentSchema,
+  StudioPreferencesSchema,
+  SubtitleStyleSchema,
   TemplateIdSchema,
+  TtsProviderSchema,
   analyzeTextLength,
+  composeToneDescription,
+  findCuratedVoice,
+  getVoicesForProvider,
   parseStructuredJsonResponse,
+  resolveVisualPresetMapping,
   splitScriptIntoContinuousParts,
+  type PublishMode,
 } from "@video-gen/shared";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getUserResolvedKeys } from "@/lib/userApiKeys";
@@ -22,6 +29,7 @@ const SemanticPlanZodSchema = z.object({
   tone: z.string().default("dinámico y envolvente"),
   recommendedVoiceId: z.string(),
   recommendedTemplate: TemplateIdSchema.default("animated_story"),
+  adaptationNote: z.string().optional(),
   summary: z.string(),
   items: z
     .array(
@@ -53,6 +61,7 @@ const SEMANTIC_RESPONSE_SCHEMA = {
       type: Type.STRING,
       enum: ["animated_story", "narrative_scenes", "gameplay_pixelated"],
     },
+    adaptationNote: { type: Type.STRING },
     summary: { type: Type.STRING },
     items: {
       type: Type.ARRAY,
@@ -155,10 +164,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: message }, { status: 400 });
   }
 
-  const { prompt, publishMode, decision, seriesCount } = parsed.data;
+  const { prompt, publishMode: requestedPublishMode, useSavedPublishMode, decision, seriesCount } = parsed.data;
   const textAnalysis = analyzeTextLength(prompt);
 
-  // If the user pasted a long text/script without specifying a decision yet, return an instant friendly estimate.
   if (!decision && textAnalysis.isLongText) {
     return NextResponse.json({
       mode: "needs_confirmation",
@@ -185,7 +193,19 @@ export async function POST(req: Request) {
     );
   }
 
-  const userKeys = await getUserResolvedKeys(supabase, user.id);
+  const [userKeys, prefsRes, ytRes] = await Promise.all([
+    getUserResolvedKeys(supabase, user.id),
+    supabase.from("user_preferences").select("*").eq("user_id", user.id).maybeSingle(),
+    supabase
+      .from("social_accounts")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("platform", "youtube")
+      .eq("is_active", true)
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
   const geminiKey = userKeys.geminiApiKey;
   if (!geminiKey) {
     return NextResponse.json(
@@ -197,9 +217,52 @@ export async function POST(req: Request) {
     );
   }
 
-  const voiceCatalogStr = CURATED_VOICES.map(
-    (v) => `${v.id} (${v.name}, ${v.languageLabel}, ${v.gender}, ${v.styleTag})`,
-  ).join("\n");
+  const prefs = prefsRes.data;
+  const hasActiveYoutube = Boolean(ytRes.data?.id);
+  const studio = StudioPreferencesSchema.parse(prefs?.studio_settings ?? {});
+  const subtitleStyle = SubtitleStyleSchema.parse(prefs?.default_subtitle_style ?? {});
+  const defaultLanguage = prefs?.default_language || "es";
+  const defaultTone =
+    prefs?.default_tone || composeToneDescription(studio.primaryTone, studio.secondaryTones);
+  const presetMap = resolveVisualPresetMapping(studio.visualPreset);
+
+  let effectiveProvider = TtsProviderSchema.catch("edge_tts").parse(
+    prefs?.default_tts_provider || "edge_tts",
+  );
+  if (effectiveProvider === "openai" && !userKeys.openaiApiKey) {
+    effectiveProvider = "edge_tts";
+  } else if (effectiveProvider === "elevenlabs" && !userKeys.elevenlabsApiKey) {
+    effectiveProvider = "edge_tts";
+  }
+
+  const defaultVoice = findCuratedVoice(prefs?.default_voice_id || "", effectiveProvider);
+  const providerVoices = getVoicesForProvider(effectiveProvider);
+  const voiceCatalogStr = providerVoices
+    .map((v) => `${v.id} (${v.name}, ${v.languageLabel}, ${v.accentLabel}, ${v.styleTag})`)
+    .join("\n");
+
+  let effectivePublishMode: PublishMode =
+    useSavedPublishMode && prefs?.default_publish_mode
+      ? (prefs.default_publish_mode as PublishMode)
+      : requestedPublishMode;
+  if (
+    (effectivePublishMode === "auto_publish" || effectivePublishMode === "scheduled") &&
+    !hasActiveYoutube
+  ) {
+    effectivePublishMode = "review_first";
+  }
+
+  const preferencesContextBlock = `PREFERENCIAS GUARDADAS DEL CREADOR (modo: ${studio.preferenceMode === "strict" ? "ESTRICTO" : "INTELIGENTE"}):
+- Idioma predeterminado: ${defaultLanguage}
+- Identidad visual preferida: ${studio.visualPreset} (plantilla="${presetMap.templateId}", estilo="${presetMap.dominantStyle}"${studio.customVisualStyle ? `, estilo personalizado="${studio.customVisualStyle}"` : ""})
+- Tono narrativo preferido: ${defaultTone}${studio.narratorInstructions ? ` | Indicaciones al narrador: "${studio.narratorInstructions}"` : ""}
+- Voz preferida (${effectiveProvider}): ${defaultVoice.id} (${defaultVoice.name}, ${defaultVoice.languageLabel})
+- Formato y duración objetivo: ${studio.aspectRatio} (${studio.resolution}), ~${studio.targetDurationSec}s, ritmo ${studio.editingPace}
+${
+  studio.preferenceMode === "strict"
+    ? "REGLA ESTRICTA: Respeta idioma, plantilla, tono y voz predeterminados salvo contradicción explícita literal del prompt."
+    : "REGLA INTELIGENTE: Usa estas preferencias como base automática (por ejemplo idioma, estilo, tono, voz y formato), PERO puedes proponer ajustes en `recommendedTemplate`, `tone` o `recommendedVoiceId` si el tema claramente se beneficia (explícalo brevemente en `adaptationNote`)."
+}`;
 
   const ai = new GoogleGenAI({ apiKey: geminiKey });
   const models = Array.from(
@@ -234,10 +297,11 @@ export async function POST(req: Request) {
           config: {
             abortSignal: AbortSignal.timeout(35_000),
             systemInstruction: `Eres el Director Editorial de VideoForge AI.
-Recibes ${parts.length} fragmentos continuos de un guion largo para producir una serie en YouTube.
-Elige la mejor voz del catálogo:
+Recibes ${parts.length} fragmentos continuos de un guion largo para producir una serie en video.
+${preferencesContextBlock}
+Elige la mejor voz del catálogo (${effectiveProvider}):
 ${voiceCatalogStr}
-Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate ("animated_story"), summary, hashtags (5-7 tags con #Shorts) y episodes (exactamente ${parts.length} objetos con title llamativo tipo "Parte X/${parts.length}: ...", topic e instruction breve para animar esa parte).`,
+Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate, summary, hashtags (5-7 tags) y episodes (exactamente ${parts.length} objetos con title llamativo tipo "Parte X/${parts.length}: ...", topic e instruction breve para animar esa parte).`,
             responseMimeType: "application/json",
             responseSchema: SERIES_META_SCHEMA,
             temperature: 0.3,
@@ -253,11 +317,18 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate ("ani
     }
 
     const validVoice =
-      meta && CURATED_VOICES.some((v) => v.id === meta.recommendedVoiceId)
-        ? meta.recommendedVoiceId
-        : CURATED_VOICES[0].id;
-    const language = meta?.language || "es";
-    const tone = meta?.tone || "dinámico y envolvente";
+      studio.preferenceMode === "strict"
+        ? defaultVoice.id
+        : meta && providerVoices.some((v) => v.id === meta.recommendedVoiceId)
+          ? meta.recommendedVoiceId
+          : defaultVoice.id;
+    const language =
+      studio.preferenceMode === "strict" ? defaultLanguage : meta?.language || defaultLanguage;
+    const tone = studio.preferenceMode === "strict" ? defaultTone : meta?.tone || defaultTone;
+    const templateId =
+      studio.preferenceMode === "strict"
+        ? presetMap.templateId
+        : meta?.recommendedTemplate || presetMap.templateId;
     const hashtags = meta?.hashtags?.length ? meta.hashtags : ["#Shorts", "#Historia"];
 
     const { data: batch, error: batchErr } = await supabase
@@ -283,7 +354,7 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate ("ani
       const topic = (ep?.topic || `Serie continua parte ${part.index} de ${part.total}`).slice(0, 240);
       const instruction =
         ep?.instruction ||
-        `Narra literalmente la parte ${part.index} de ${part.total} con escenas animadas continuas y ritmo dinámico.`;
+        `Narra literalmente la parte ${part.index} de ${part.total} manteniendo el tono ${tone}.`;
 
       const { data: proj, error: projErr } = await supabase
         .from("projects")
@@ -293,22 +364,38 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate ("ani
           title,
           topic,
           user_instruction: instruction,
-          template_id: "animated_story",
-          publish_mode: publishMode,
+          template_id: templateId,
+          publish_mode: effectivePublishMode,
           target_platforms: ["youtube"],
           config: {
             language,
             tone,
-            ttsProvider: "edge_tts",
+            narratorInstructions: studio.narratorInstructions,
+            ttsProvider: effectiveProvider,
             voiceId: validVoice,
-            targetDurationSec: Math.min(60, Math.max(15, part.estimatedSeconds)),
-            pixelIntensity: 0,
-            crtEffect: false,
+            voiceSpeed: studio.voiceSpeed,
+            voiceStability: studio.voiceStability,
+            voiceStyle: studio.voiceStyle,
+            targetDurationSec: Math.min(180, Math.max(15, part.estimatedSeconds)),
+            aspectRatio: studio.aspectRatio,
+            resolution: studio.resolution,
+            editingPace: studio.editingPace,
+            dominantStyle: presetMap.dominantStyle,
+            customVisualStyle: studio.customVisualStyle,
+            pixelIntensity:
+              templateId === "gameplay_pixelated"
+                ? (prefs?.default_pixel_intensity || presetMap.pixelIntensity)
+                : 0,
+            crtEffect: templateId === "gameplay_pixelated" ? studio.crtEffect : false,
             enableResearch: false,
+            musicEnabled: studio.musicEnabled,
+            musicDb: studio.musicDb,
+            sfxVolume: studio.sfxVolume,
+            preferenceMode: studio.preferenceMode,
             hashtags,
             providedScript: part.text,
             preserveVerbatimScript: true,
-            subtitleStyle: { position: "bottom" },
+            subtitleStyle,
           },
           status: "draft",
           current_stage: "script",
@@ -345,6 +432,12 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate ("ani
         summary:
           meta?.summary ||
           `Serie continua creada con ${parts.length} partes (~${parts[0]?.formattedDuration} c/u).`,
+        appliedPreferences: {
+          preferenceMode: studio.preferenceMode,
+          visualPreset: studio.visualPreset,
+          aspectRatio: studio.aspectRatio,
+          ttsProvider: effectiveProvider,
+        },
       },
       { status: 201 },
     );
@@ -357,24 +450,26 @@ Devuelve JSON con: language, tone, recommendedVoiceId, recommendedTemplate ("ani
 
   const decisionInstructionHint =
     decision === "single_summary"
-      ? `MODO FORZADO: El usuario pegó un texto largo y eligió RESUMIRLO EN 1 SOLO SHORT DE ~50 SEGUNDOS.
-Pon intent="single_topic", requestedCount=1, preserveVerbatimScript=false, items con 1 elemento cuyo instruction pida resumir las ideas más impactantes del texto en ~50 segundos.`
+      ? `MODO FORZADO: El usuario pegó un texto largo y eligió RESUMIRLO EN 1 SOLO VIDEO DE ~${studio.targetDurationSec} SEGUNDOS.
+Pon intent="single_topic", requestedCount=1, preserveVerbatimScript=false, items con 1 elemento cuyo instruction pida resumir las ideas más impactantes del texto en ~${studio.targetDurationSec} segundos.`
       : decision === "full_video"
         ? `MODO FORZADO: El usuario eligió generar el VIDEO COMPLETO narrando TODO su texto literalmente.
 Pon intent="provided_script", requestedCount=1, preserveVerbatimScript=true y coloca "__USER_PROMPT__" en item.providedScript.`
         : `1. "intent":
    - "provided_script": el usuario pegó un guion/texto narrado listo para locutar (o dijo "usa este guion", "narra esto"). Pon preserveVerbatimScript=true; si el texto supera ~2500 caracteres, coloca exactamente "__USER_PROMPT__" en item.providedScript.
    - "batch_topics": el usuario pide varios videos (ej. "creame 4 videos", "hazme una serie", "varios shorts de..."). Pon requestedCount entre 2 y 5 (3 si dijo plural sin número) y genera ese número exacto de objetos en "items".
-   - "reference_url": el prompt incluye uno o más links de referencia y quiere crear un Short inspirado o resumiendo ese contenido.
+   - "reference_url": el prompt incluye uno o más links de referencia y quiere crear un video inspirado o resumiendo ese contenido.
    - "single_topic": pide un solo video sobre un tema o idea.`;
 
-  const systemInstruction = `Eres el Orquestador Semántico de VideoForge AI para YouTube Shorts.
-Tu trabajo es entender la intención exacta del usuario a partir de una sola instrucción en lenguaje natural y decidir TODO automáticamente sin formularios:
+  const systemInstruction = `Eres el Orquestador Semántico de VideoForge AI.
+Tu trabajo es entender la intención exacta del usuario a partir de una sola instrucción en lenguaje natural y aplicar inteligentemente sus preferencias guardadas:
+${preferencesContextBlock}
+
 ${decisionInstructionHint}
-2. Elige el mejor "recommendedVoiceId" del catálogo:
+2. Elige "recommendedVoiceId" del catálogo del proveedor activo (${effectiveProvider}):
 ${voiceCatalogStr}
-3. Elige "recommendedTemplate": usa "animated_story" por defecto (personajes animados actuando la historia sin narrador estático, ideal para retención); usa "narrative_scenes" solo si el tema requiere estética documental realista.
-4. Para cada objeto en "items", redacta un "title" llamativo para YouTube Shorts (<70 chars), "topic", "instruction" detallada para los agentes de producción, y 5–7 "hashtags" incluyendo "#Shorts".`;
+3. Elige "recommendedTemplate": parte de "${presetMap.templateId}" (preferida del usuario), usando "animated_story" (motion graphics 2D/isométrico/pizarra/infografía), "narrative_scenes" (estilo documental realista / fotos e imágenes IA) o "gameplay_pixelated" (pixel art / gameplay retro).
+4. Para cada objeto en "items", redacta un "title" llamativo (<70 chars), "topic", "instruction" detallada acorde al tono (${defaultTone}) y 5–7 "hashtags" relevantes.`;
 
   const promptForLlm =
     prompt.length > 16000
@@ -420,9 +515,19 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
     );
   }
 
-  const validVoice = CURATED_VOICES.some((v) => v.id === plan.recommendedVoiceId)
-    ? plan.recommendedVoiceId
-    : CURATED_VOICES[0].id;
+  const validVoice =
+    studio.preferenceMode === "strict"
+      ? defaultVoice.id
+      : providerVoices.some((v) => v.id === plan.recommendedVoiceId)
+        ? plan.recommendedVoiceId
+        : defaultVoice.id;
+
+  const resolvedLanguage =
+    studio.preferenceMode === "strict" ? defaultLanguage : plan.language || defaultLanguage;
+  const resolvedTone =
+    studio.preferenceMode === "strict" ? defaultTone : plan.tone || defaultTone;
+  const resolvedTemplate =
+    studio.preferenceMode === "strict" ? presetMap.templateId : plan.recommendedTemplate;
 
   const isSingleSummary = decision === "single_summary";
   const isFullVideo = decision === "full_video";
@@ -455,7 +560,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
   }
 
   const combinedRefContext = isSingleSummary
-    ? [referenceContext, `TEXTO FUENTE DEL USUARIO A RESUMIR EN ~50 SEGUNDOS:\n${prompt.slice(0, 14000)}`]
+    ? [referenceContext, `TEXTO FUENTE DEL USUARIO A RESUMIR EN ~${studio.targetDurationSec} SEGUNDOS:\n${prompt.slice(0, 14000)}`]
         .filter(Boolean)
         .join("\n\n")
     : referenceContext || undefined;
@@ -480,24 +585,39 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
         title: item.title.slice(0, 100),
         topic: item.topic.slice(0, 240),
         user_instruction: item.instruction,
-        template_id:
-          plan.recommendedTemplate === "gameplay_pixelated" ? "animated_story" : plan.recommendedTemplate,
-        publish_mode: publishMode,
+        template_id: resolvedTemplate,
+        publish_mode: effectivePublishMode,
         target_platforms: ["youtube"],
         config: {
-          language: plan.language,
-          tone: plan.tone,
-          ttsProvider: "edge_tts",
+          language: resolvedLanguage,
+          tone: resolvedTone,
+          narratorInstructions: studio.narratorInstructions,
+          ttsProvider: effectiveProvider,
           voiceId: validVoice,
-          targetDurationSec: isSingleSummary ? 50 : 45,
-          pixelIntensity: 0,
-          crtEffect: false,
+          voiceSpeed: studio.voiceSpeed,
+          voiceStability: studio.voiceStability,
+          voiceStyle: studio.voiceStyle,
+          targetDurationSec: studio.targetDurationSec,
+          aspectRatio: studio.aspectRatio,
+          resolution: studio.resolution,
+          editingPace: studio.editingPace,
+          dominantStyle: presetMap.dominantStyle,
+          customVisualStyle: studio.customVisualStyle,
+          pixelIntensity:
+            resolvedTemplate === "gameplay_pixelated"
+              ? (prefs?.default_pixel_intensity || presetMap.pixelIntensity)
+              : 0,
+          crtEffect: resolvedTemplate === "gameplay_pixelated" ? studio.crtEffect : false,
           enableResearch: isSingleSummary ? false : !effectivePreserveVerbatim,
+          musicEnabled: studio.musicEnabled,
+          musicDb: studio.musicDb,
+          sfxVolume: studio.sfxVolume,
+          preferenceMode: studio.preferenceMode,
           hashtags: item.hashtags,
           providedScript: resolvedProvidedScript,
           preserveVerbatimScript: effectivePreserveVerbatim,
           referenceContext: combinedRefContext,
-          subtitleStyle: { position: "bottom" },
+          subtitleStyle,
         },
         status: "draft",
         current_stage: effectivePreserveVerbatim || isSingleSummary ? "script" : "research",
@@ -529,7 +649,14 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
       count: createdProjectIds.length,
       inferredIntent: plan.intent,
       voiceId: validVoice,
+      adaptationNote: plan.adaptationNote || null,
       summary: plan.summary,
+      appliedPreferences: {
+        preferenceMode: studio.preferenceMode,
+        visualPreset: studio.visualPreset,
+        aspectRatio: studio.aspectRatio,
+        ttsProvider: effectiveProvider,
+      },
     },
     { status: 201 },
   );

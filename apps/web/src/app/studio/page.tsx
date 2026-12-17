@@ -96,13 +96,20 @@ const STATUS_META: Record<string, { label: string; dot: string; text: string }> 
   rendering: { label: "Renderizando", dot: "bg-blue-600", text: "text-blue-700" },
   preparing_copy: { label: "Copy SEO", dot: "bg-blue-600", text: "text-blue-700" },
   awaiting_approval: { label: "Listo para subir", dot: "bg-amber-500", text: "text-amber-700" },
+  completed: { label: "Borrador listo", dot: "bg-emerald-600", text: "text-emerald-700" },
   approved: { label: "Subiendo", dot: "bg-blue-600", text: "text-blue-700" },
   published: { label: "Publicado", dot: "bg-emerald-600", text: "text-emerald-700" },
   failed: { label: "Error", dot: "bg-rose-600", text: "text-rose-700" },
   cancelled: { label: "Cancelado", dot: "bg-gray-400", text: "text-gray-600" },
 };
 
-const TERMINAL_STATUSES = new Set(["awaiting_approval", "published", "failed", "cancelled"]);
+const TERMINAL_STATUSES = new Set([
+  "awaiting_approval",
+  "completed",
+  "published",
+  "failed",
+  "cancelled",
+]);
 
 function isProjectRunning(p: ProjectRow): boolean {
   if (p.latestJob && (p.latestJob.status === "queued" || p.latestJob.status === "running")) {

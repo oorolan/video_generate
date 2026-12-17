@@ -1,20 +1,62 @@
 import { generateImageWithGemini } from "./geminiClient.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
-const CINEMA_STYLE_SUFFIX =
-  "cinematic animated film frame, dramatic volumetric lighting, rich color grading, deep atmospheric perspective, crisp 4k detail, vertical 9:16 framing, no text, no watermarks, no UI boxes";
+const CINEMA_STYLE_BASE =
+  "cinematic animated film frame, dramatic volumetric lighting, rich color grading, deep atmospheric perspective, crisp 4k detail, no text, no watermarks, no UI boxes";
+
+export type ImageAspectRatio = "9:16" | "1:1" | "16:9";
+
+function resolveAspectConfig(aspectRatio: ImageAspectRatio): {
+  width: number;
+  height: number;
+  framing: string;
+  openverse: string;
+  pexels: string;
+  pixabay: string;
+} {
+  if (aspectRatio === "16:9") {
+    return {
+      width: 1344,
+      height: 768,
+      framing: "horizontal 16:9 widescreen framing",
+      openverse: "wide",
+      pexels: "landscape",
+      pixabay: "horizontal",
+    };
+  }
+  if (aspectRatio === "1:1") {
+    return {
+      width: 1024,
+      height: 1024,
+      framing: "square 1:1 framing",
+      openverse: "square",
+      pexels: "square",
+      pixabay: "all",
+    };
+  }
+  return {
+    width: 768,
+    height: 1344,
+    framing: "vertical 9:16 framing",
+    openverse: "tall",
+    pexels: "portrait",
+    pixabay: "vertical",
+  };
+}
 
 /**
- * Generate vertical 9:16 cinematic scene artwork using Pollinations.ai (zero API key)
+ * Generate scene artwork using Pollinations.ai (zero API key)
  * when Gemini Imagen quota is unavailable.
  */
 export async function generatePollinationsImage(
   prompt: string,
   seed: number,
+  aspectRatio: ImageAspectRatio = "9:16",
 ): Promise<Buffer | null> {
-  const fullPrompt = `${prompt}, ${CINEMA_STYLE_SUFFIX}`;
+  const cfg = resolveAspectConfig(aspectRatio);
+  const fullPrompt = `${prompt}, ${CINEMA_STYLE_BASE}, ${cfg.framing}`;
   const encoded = encodeURIComponent(fullPrompt.slice(0, 480));
-  const url = `https://image.pollinations.ai/prompt/${encoded}?width=768&height=1344&model=flux&nologo=true&seed=${Math.abs(seed)}`;
+  const url = `https://image.pollinations.ai/prompt/${encoded}?width=${cfg.width}&height=${cfg.height}&model=flux&nologo=true&seed=${Math.abs(seed)}`;
 
   try {
     const res = await fetch(url, {
@@ -36,13 +78,14 @@ export async function generatePollinationsImage(
 export async function generateCinematicSceneImage(
   prompt: string,
   seed: number,
+  aspectRatio: ImageAspectRatio = "9:16",
 ): Promise<{ buffer: Buffer; source: "gemini_imagen" | "pollinations" } | null> {
-  const geminiBuf = await generateImageWithGemini(prompt);
+  const geminiBuf = await generateImageWithGemini(prompt, aspectRatio);
   if (geminiBuf && geminiBuf.byteLength >= 4000) {
     return { buffer: geminiBuf, source: "gemini_imagen" };
   }
 
-  const pollinationsBuf = await generatePollinationsImage(prompt, seed);
+  const pollinationsBuf = await generatePollinationsImage(prompt, seed, aspectRatio);
   if (pollinationsBuf) {
     return { buffer: pollinationsBuf, source: "pollinations" };
   }
@@ -50,11 +93,15 @@ export async function generateCinematicSceneImage(
   return null;
 }
 
-export async function searchOpenverseImage(query: string): Promise<string | null> {
+export async function searchOpenverseImage(
+  query: string,
+  aspectRatio: ImageAspectRatio = "9:16",
+): Promise<string | null> {
   try {
+    const cfg = resolveAspectConfig(aspectRatio);
     const url = new URL("https://api.openverse.org/v1/images/");
     url.searchParams.set("q", query);
-    url.searchParams.set("aspect_ratio", "tall");
+    url.searchParams.set("aspect_ratio", cfg.openverse);
     url.searchParams.set("page_size", "5");
 
     const res = await fetch(url.toString(), {
@@ -77,18 +124,20 @@ export async function searchOpenverseImage(query: string): Promise<string | null
 export async function searchStockMediaFallback(
   query: string,
   preferVideo: boolean,
+  aspectRatio: ImageAspectRatio = "9:16",
 ): Promise<{
   url: string;
   assetType: "video" | "image";
   source: "pexels" | "pixabay" | "openverse";
 } | null> {
   const { pexelsApiKey, pixabayApiKey } = getActiveUserKeys();
+  const cfg = resolveAspectConfig(aspectRatio);
 
   if (pexelsApiKey) {
     try {
       const endpoint = preferVideo
-        ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=3`
-        : `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=3`;
+        ? `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=${cfg.pexels}&per_page=3`
+        : `https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&orientation=${cfg.pexels}&per_page=3`;
       const res = await fetch(endpoint, {
         headers: { Authorization: pexelsApiKey },
         signal: AbortSignal.timeout(6000),
@@ -101,8 +150,13 @@ export async function searchStockMediaFallback(
           const best = files.find((f) => f.width >= 720 && f.width <= 1280) ?? files[0];
           if (best?.link) return { url: best.link, assetType: "video", source: "pexels" };
         } else {
-          const photos = (json.photos as Array<{ src?: { large2x?: string; portrait?: string } }>) ?? [];
-          const photo = photos[0]?.src?.portrait || photos[0]?.src?.large2x;
+          const photos = (json.photos as Array<{ src?: { large2x?: string; portrait?: string; landscape?: string } }>) ?? [];
+          const photo =
+            aspectRatio === "16:9"
+              ? photos[0]?.src?.landscape || photos[0]?.src?.large2x
+              : aspectRatio === "1:1"
+                ? photos[0]?.src?.large2x || photos[0]?.src?.portrait
+                : photos[0]?.src?.portrait || photos[0]?.src?.large2x;
           if (photo) return { url: photo, assetType: "image", source: "pexels" };
         }
       }
@@ -115,7 +169,7 @@ export async function searchStockMediaFallback(
     try {
       const endpoint = preferVideo
         ? `https://pixabay.com/api/videos/?key=${pixabayApiKey}&q=${encodeURIComponent(query)}&per_page=3`
-        : `https://pixabay.com/api/?key=${pixabayApiKey}&q=${encodeURIComponent(query)}&orientation=vertical&per_page=3`;
+        : `https://pixabay.com/api/?key=${pixabayApiKey}&q=${encodeURIComponent(query)}&orientation=${cfg.pixabay}&per_page=3`;
       const res = await fetch(endpoint, { signal: AbortSignal.timeout(6000) });
       if (res.ok) {
         const json = (await res.json()) as Record<string, unknown>;
@@ -134,7 +188,7 @@ export async function searchStockMediaFallback(
     }
   }
 
-  const openverseUrl = await searchOpenverseImage(query);
+  const openverseUrl = await searchOpenverseImage(query, aspectRatio);
   if (openverseUrl) {
     return { url: openverseUrl, assetType: "image", source: "openverse" };
   }

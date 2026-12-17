@@ -83,8 +83,10 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
   lightBackground = false,
 }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, width, height } = useVideoConfig();
   const currentMs = (frame / fps) * 1000;
+  const isLandscape = width > height;
+  const isSquare = width === height;
 
   const chunks = useMemo<CaptionChunk[]>(
     () => buildCaptionChunks(words, style.wordsPerLine || 3),
@@ -98,9 +100,25 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
 
   if (!activeChunk) return null;
 
-  // Shorts safe zone positioning: bottom stays around y=1228 (64%) away from bottom/right UI
+  // Safe zone positioning adapted to 9:16 Shorts vs 16:9 / 1:1
   const topOffset =
-    style.position === "top" ? "18%" : style.position === "bottom" ? "64%" : "52%";
+    style.position === "top"
+      ? isLandscape
+        ? "10%"
+        : "18%"
+      : style.position === "bottom"
+        ? isLandscape
+          ? "76%"
+          : isSquare
+            ? "72%"
+            : "64%"
+        : "50%";
+
+  const horizontalInsets = isLandscape
+    ? { left: 96, right: 96 }
+    : isSquare
+      ? { left: 64, right: 64 }
+      : { left: 52, right: 132 };
 
   const chunkStartFrame = Math.floor((activeChunk.startMs / 1000) * fps);
   const popProgress = spring({
@@ -114,8 +132,8 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
       dir={direction}
       style={{
         position: "absolute",
-        left: 52,
-        right: 132,
+        left: horizontalInsets.left,
+        right: horizontalInsets.right,
         top: topOffset,
         transform: `translateY(-50%) scale(${0.92 + popProgress * 0.08})`,
         display: "flex",

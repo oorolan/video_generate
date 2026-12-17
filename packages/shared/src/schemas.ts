@@ -148,11 +148,60 @@ export type SceneAnimationSpec = z.infer<typeof SceneAnimationSpecSchema>;
 export const PlatformSchema = z.enum(["youtube"]);
 export type SocialPlatform = z.infer<typeof PlatformSchema>;
 
-export const PublishModeSchema = z.enum(["review_first", "auto_publish", "scheduled"]);
+export const PublishModeSchema = z.enum(["draft_only", "review_first", "auto_publish", "scheduled"]);
 export type PublishMode = z.infer<typeof PublishModeSchema>;
 
 export const TtsProviderSchema = z.enum(["edge_tts", "openai", "elevenlabs"]);
 export type TtsProvider = z.infer<typeof TtsProviderSchema>;
+
+export const VisualPresetIdSchema = z.enum([
+  "2d_flat",
+  "2d_characters",
+  "isometric_3d",
+  "whiteboard",
+  "infographics",
+  "line_art",
+  "documentary_realistic",
+  "pixel_gameplay",
+  "custom",
+]);
+export type VisualPresetId = z.infer<typeof VisualPresetIdSchema>;
+
+export const PrimaryToneIdSchema = z.enum([
+  "cinematografico",
+  "misterioso",
+  "educativo",
+  "documental",
+  "emocional",
+  "epico",
+  "divertido",
+  "conversacional",
+  "suspenso",
+  "periodistico",
+]);
+export type PrimaryToneId = z.infer<typeof PrimaryToneIdSchema>;
+
+export const SecondaryToneTraitSchema = z.enum([
+  "directo",
+  "poetico",
+  "con_humor",
+  "ritmo_rapido",
+  "reflexivo",
+  "provocador",
+]);
+export type SecondaryToneTrait = z.infer<typeof SecondaryToneTraitSchema>;
+
+export const VideoAspectRatioSchema = z.enum(["9:16", "1:1", "16:9"]);
+export type VideoAspectRatio = z.infer<typeof VideoAspectRatioSchema>;
+
+export const VideoResolutionSchema = z.enum(["1080p", "720p"]);
+export type VideoResolution = z.infer<typeof VideoResolutionSchema>;
+
+export const EditingPaceSchema = z.enum(["slow", "balanced", "dynamic"]);
+export type EditingPace = z.infer<typeof EditingPaceSchema>;
+
+export const PreferenceModeSchema = z.enum(["smart", "strict"]);
+export type PreferenceMode = z.infer<typeof PreferenceModeSchema>;
 
 export const StageNameSchema = z.enum([
   "research",
@@ -316,6 +365,7 @@ export const RemotionVideoPropsSchema = z.object({
   audioUrl: z.string().optional(),
   musicUrl: z.string().optional(),
   musicVolume: z.number().min(0).max(1).default(0.14),
+  sfxVolume: z.number().min(0).max(1).default(0.28),
   backgroundLoopUrl: z.string().optional(),
   pixelIntensity: z.number().int().min(0).max(16).default(0),
   crtEffect: z.boolean().default(false),
@@ -328,12 +378,25 @@ export type RemotionVideoProps = z.infer<typeof RemotionVideoPropsSchema>;
 export const ProjectConfigSchema = z.object({
   language: z.string().default("es"),
   tone: z.string().default("dinamico y directo"),
+  narratorInstructions: z.string().max(600).optional(),
   ttsProvider: TtsProviderSchema.default("edge_tts"),
   voiceId: z.string().default("es-MX-DaliaNeural"),
-  targetDurationSec: z.number().int().min(15).max(60).default(45),
+  voiceSpeed: z.number().min(0.75).max(1.35).default(1),
+  voiceStability: z.number().min(0).max(1).default(0.5),
+  voiceStyle: z.number().min(0).max(1).default(0.35),
+  targetDurationSec: z.number().int().min(15).max(180).default(45),
+  aspectRatio: VideoAspectRatioSchema.default("9:16"),
+  resolution: VideoResolutionSchema.default("1080p"),
+  editingPace: EditingPaceSchema.default("dynamic"),
+  dominantStyle: MotionVisualStyleSchema.optional(),
+  customVisualStyle: z.string().max(400).optional(),
   pixelIntensity: z.number().int().min(0).max(16).default(0),
   crtEffect: z.boolean().default(false),
   enableResearch: z.boolean().default(true),
+  musicEnabled: z.boolean().default(true),
+  musicDb: z.number().min(-36).max(-4).default(-16),
+  sfxVolume: z.number().min(0).max(1).default(0.28),
+  preferenceMode: PreferenceModeSchema.default("smart"),
   hashtags: z.array(z.string()).default([]),
   providedScript: z.string().optional(),
   preserveVerbatimScript: z.boolean().default(false),
@@ -341,6 +404,76 @@ export const ProjectConfigSchema = z.object({
   subtitleStyle: SubtitleStyleSchema.default({}),
 });
 export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
+
+export const StudioPreferencesSchema = z.object({
+  preferenceMode: PreferenceModeSchema.default("smart"),
+  visualPreset: VisualPresetIdSchema.default("2d_flat"),
+  customVisualStyle: z.string().max(400).default(""),
+  primaryTone: PrimaryToneIdSchema.default("cinematografico"),
+  secondaryTones: z.array(SecondaryToneTraitSchema).max(3).default(["directo"]),
+  narratorInstructions: z.string().max(600).default(""),
+  voiceSpeed: z.number().min(0.75).max(1.35).default(1),
+  voiceStability: z.number().min(0).max(1).default(0.5),
+  voiceStyle: z.number().min(0).max(1).default(0.35),
+  aspectRatio: VideoAspectRatioSchema.default("9:16"),
+  resolution: VideoResolutionSchema.default("1080p"),
+  targetDurationSec: z.number().int().min(15).max(120).default(45),
+  editingPace: EditingPaceSchema.default("dynamic"),
+  musicEnabled: z.boolean().default(true),
+  musicDb: z.number().min(-36).max(-4).default(-16),
+  sfxVolume: z.number().min(0).max(1).default(0.28),
+  crtEffect: z.boolean().default(false),
+});
+export type StudioPreferences = z.infer<typeof StudioPreferencesSchema>;
+
+export function resolveDimensionsFromFormat(
+  aspectRatio: VideoAspectRatio = "9:16",
+  resolution: VideoResolution = "1080p",
+): { width: number; height: number } {
+  const is720 = resolution === "720p";
+  if (aspectRatio === "16:9") {
+    return is720 ? { width: 1280, height: 720 } : { width: 1920, height: 1080 };
+  }
+  if (aspectRatio === "1:1") {
+    return is720 ? { width: 720, height: 720 } : { width: 1080, height: 1080 };
+  }
+  return is720 ? { width: 720, height: 1280 } : { width: 1080, height: 1920 };
+}
+
+export function resolveVisualPresetMapping(preset: VisualPresetId): {
+  templateId: TemplateId;
+  dominantStyle: MotionVisualStyle;
+  pixelIntensity: number;
+} {
+  switch (preset) {
+    case "2d_characters":
+      return { templateId: "animated_story", dominantStyle: "vector_characters", pixelIntensity: 0 };
+    case "isometric_3d":
+      return { templateId: "animated_story", dominantStyle: "isometric", pixelIntensity: 0 };
+    case "whiteboard":
+      return { templateId: "animated_story", dominantStyle: "whiteboard", pixelIntensity: 0 };
+    case "infographics":
+      return { templateId: "animated_story", dominantStyle: "infographics", pixelIntensity: 0 };
+    case "line_art":
+      return { templateId: "animated_story", dominantStyle: "line_art", pixelIntensity: 0 };
+    case "documentary_realistic":
+      return { templateId: "narrative_scenes", dominantStyle: "flat_vector", pixelIntensity: 0 };
+    case "pixel_gameplay":
+      return { templateId: "gameplay_pixelated", dominantStyle: "flat_vector", pixelIntensity: 6 };
+    case "custom":
+    case "2d_flat":
+    default:
+      return { templateId: "animated_story", dominantStyle: "flat_vector", pixelIntensity: 0 };
+  }
+}
+
+export function composeToneDescription(
+  primaryTone: PrimaryToneId,
+  secondaryTones: SecondaryToneTrait[] = [],
+): string {
+  const secondary = secondaryTones.map((t) => t.replace(/_/g, " ")).join(", ");
+  return secondary ? `${primaryTone} (${secondary})` : primaryTone;
+}
 
 export const SemanticIntentSchema = z.enum([
   "single_topic",
@@ -359,7 +492,8 @@ export type PromptExecutionDecision = z.infer<typeof PromptExecutionDecisionSche
 
 export const CreateFromPromptInputSchema = z.object({
   prompt: z.string().trim().min(3).max(50000),
-  publishMode: z.enum(["review_first", "auto_publish"]).default("review_first"),
+  publishMode: z.enum(["draft_only", "review_first", "auto_publish"]).default("review_first"),
+  useSavedPublishMode: z.boolean().optional(),
   decision: PromptExecutionDecisionSchema.optional(),
   seriesCount: z.number().int().min(2).max(12).optional(),
 });

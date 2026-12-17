@@ -445,15 +445,16 @@ export const AnimatedStory: React.FC<RemotionVideoProps> = (props) => {
       </TransitionSeries>
 
       {/* Frame-accurate SFX hits on scene changes */}
-      {scenes.map((scene, idx) => {
-        const sfxSrc = getSfxSrc(scene.animation?.sfxCue);
-        if (!sfxSrc) return null;
-        return (
-          <Sequence key={`sfx-${scene.id}-${idx}`} from={Math.max(0, scene.startFrame)} durationInFrames={45}>
-            <Audio src={sfxSrc} volume={0.28} />
-          </Sequence>
-        );
-      })}
+      {(props.sfxVolume ?? 0.28) > 0 &&
+        scenes.map((scene, idx) => {
+          const sfxSrc = getSfxSrc(scene.animation?.sfxCue);
+          if (!sfxSrc) return null;
+          return (
+            <Sequence key={`sfx-${scene.id}-${idx}`} from={Math.max(0, scene.startFrame)} durationInFrames={45}>
+              <Audio src={sfxSrc} volume={props.sfxVolume ?? 0.28} />
+            </Sequence>
+          );
+        })}
 
       {/* Top retention progress bar */}
       <div

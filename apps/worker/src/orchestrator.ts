@@ -3,10 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import {
   ProjectConfigSchema,
+  StudioPreferencesSchema,
+  composeToneDescription,
   getDownstreamStages,
+  resolveDimensionsFromFormat,
+  resolveVisualPresetMapping,
   type AssetsStageOutput,
   type CopyQaStageOutput,
   type ProjectConfig,
+  type PublishMode,
   type RemotionVideoProps,
   type ResearchStageOutput,
   type ScenesStageOutput,
@@ -51,7 +56,7 @@ interface ProjectRow {
   topic: string;
   user_instruction: string;
   template_id: TemplateId;
-  publish_mode: "review_first" | "auto_publish" | "scheduled";
+  publish_mode: PublishMode;
   scheduled_for: string | null;
   target_platforms: SocialPlatform[];
   config: Record<string, unknown>;
@@ -115,20 +120,31 @@ export function buildRemotionProps(params: {
 
   const isPixel = params.templateId === "gameplay_pixelated";
   const subtitleStyle =
-    params.templateId === "animated_story"
+    params.templateId === "animated_story" && params.config.subtitleStyle.position === "center"
       ? { ...params.config.subtitleStyle, position: "bottom" as const }
       : params.config.subtitleStyle;
+
+  const { width, height } = resolveDimensionsFromFormat(
+    params.config.aspectRatio,
+    params.config.resolution,
+  );
+  const musicEnabled = params.config.musicEnabled ?? true;
+  const musicVolume = musicEnabled
+    ? Math.max(0.02, Math.min(0.45, Math.pow(10, (params.config.musicDb ?? -16) / 20)))
+    : 0;
+  const sfxVolume = typeof params.config.sfxVolume === "number" ? params.config.sfxVolume : 0.28;
 
   return {
     templateId: params.templateId,
     title: params.title,
-    width: 1080,
-    height: 1920,
+    width,
+    height,
     fps,
     durationInFrames,
     audioUrl: params.voice.audioUrl,
-    musicUrl: params.assets.musicUrl,
-    musicVolume: 0.14,
+    musicUrl: musicEnabled ? params.assets.musicUrl : undefined,
+    musicVolume,
+    sfxVolume,
     backgroundLoopUrl: params.assets.backgroundLoopUrl,
     pixelIntensity: isPixel ? params.config.pixelIntensity : 0,
     crtEffect: isPixel ? params.config.crtEffect : false,
@@ -150,6 +166,11 @@ async function runVoiceStage(params: {
       provider: params.config.ttsProvider,
       voiceId: params.config.voiceId,
       outDir: tmpDir,
+      options: {
+        speed: params.config.voiceSpeed,
+        stability: params.config.voiceStability,
+        style: params.config.voiceStyle,
+      },
     });
     const durationSec = await measureAudioDurationSec(ttsRes.audioPath);
     const aligned = await alignAudioSubtitles({
@@ -183,6 +204,7 @@ async function runVoiceStage(params: {
 async function runRenderStage(params: {
   project: ProjectRow;
   props: RemotionVideoProps;
+  musicDb?: number;
   jobId?: string;
 }): Promise<{
   finalVideoUrl: string;
@@ -204,6 +226,7 @@ async function runRenderStage(params: {
     const rendered = await renderAndPostProcessVideo({
       props: params.props,
       workDir: tmpDir,
+      musicDb: params.musicDb,
           onProgress: async (pct) => {
         const bucket = Math.floor(pct / 5) * 5;
         if (params.jobId && bucket !== lastLoggedPct) {
@@ -256,6 +279,10 @@ async function syncPublishJobs(params: {
   copyQa: CopyQaStageOutput;
   dryRunDefault: boolean;
 }): Promise<string[]> {
+  if (params.project.publish_mode === "draft_only") {
+    return [];
+  }
+
   const supabase = getSupabaseAdmin();
   const createdIds: string[] = [];
 
@@ -268,7 +295,8 @@ async function syncPublishJobs(params: {
     .limit(1)
     .maybeSingle();
 
-  const resolvedDryRun = activeYoutube ? false : params.dryRunDefault;
+  // Honoring user's dryRun toggle: if dryRunDefault is ON, always simulate upload even if YouTube is connected.
+  const resolvedDryRun = params.dryRunDefault || !activeYoutube;
 
   for (const item of params.copyQa.platforms) {
     const { data: existing } = await supabase
@@ -504,13 +532,34 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     .eq("user_id", project.user_id)
     .maybeSingle();
 
+  const studio = StudioPreferencesSchema.parse(prefs?.studio_settings ?? {});
+  const presetMap = resolveVisualPresetMapping(studio.visualPreset);
+  const resolvedTone =
+    prefs?.default_tone ||
+    composeToneDescription(studio.primaryTone, studio.secondaryTones);
+
   const config = ProjectConfigSchema.parse({
     language: prefs?.default_language ?? "es",
-    tone: prefs?.default_tone ?? "dinamico y directo",
+    tone: resolvedTone,
+    narratorInstructions: studio.narratorInstructions,
     ttsProvider: prefs?.default_tts_provider ?? "edge_tts",
     voiceId: prefs?.default_voice_id ?? "es-MX-DaliaNeural",
-    pixelIntensity: prefs?.default_pixel_intensity ?? 0,
+    voiceSpeed: studio.voiceSpeed,
+    voiceStability: studio.voiceStability,
+    voiceStyle: studio.voiceStyle,
+    pixelIntensity: prefs?.default_pixel_intensity ?? presetMap.pixelIntensity,
+    crtEffect: studio.crtEffect,
     subtitleStyle: prefs?.default_subtitle_style ?? {},
+    aspectRatio: studio.aspectRatio,
+    resolution: studio.resolution,
+    targetDurationSec: studio.targetDurationSec,
+    editingPace: studio.editingPace,
+    dominantStyle: presetMap.dominantStyle,
+    customVisualStyle: studio.customVisualStyle,
+    musicEnabled: studio.musicEnabled,
+    musicDb: studio.musicDb,
+    sfxVolume: studio.sfxVolume,
+    preferenceMode: studio.preferenceMode,
     ...(project.config || {}),
   });
 
@@ -596,6 +645,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         userId: project.user_id,
         projectId: project.id,
         scenesPlan,
+        config,
       });
       await upsertStage({
         projectId: project.id,
@@ -660,7 +710,12 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         assets,
         voice,
       });
-      const rendered = await runRenderStage({ project, props, jobId: job.id });
+      const rendered = await runRenderStage({
+        project,
+        props,
+        musicDb: config.musicDb,
+        jobId: job.id,
+      });
       await upsertStage({
         projectId: project.id,
         userId: project.user_id,
@@ -819,6 +874,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       userId: project.user_id,
       projectId: project.id,
       scenesPlan: scenesOut,
+      config,
     });
     await upsertStage({
       projectId: project.id,
@@ -877,8 +933,17 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "running",
       agentName: "Remotion & FFmpeg Renderer",
     });
-    await logJob(job.id, 65, "Renderizando MP4 9:16 con Remotion + FFmpeg...");
-    const renderOut = await runRenderStage({ project, props: remotionProps, jobId: job.id });
+    await logJob(
+      job.id,
+      65,
+      `Renderizando MP4 ${config.aspectRatio} (${remotionProps.width}x${remotionProps.height}) con Remotion + FFmpeg...`,
+    );
+    const renderOut = await runRenderStage({
+      project,
+      props: remotionProps,
+      musicDb: config.musicDb,
+      jobId: job.id,
+    });
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,
@@ -941,6 +1006,11 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         payload: {},
         status: "queued",
       });
+    } else if (project.publish_mode === "draft_only") {
+      await supabase
+        .from("projects")
+        .update({ status: "completed", current_stage: "copy_qa" })
+        .eq("id", project.id);
     } else {
       await supabase
         .from("projects")

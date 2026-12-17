@@ -13,6 +13,7 @@ const defaultProps: RemotionVideoProps = {
   fps: 30,
   durationInFrames: 300,
   musicVolume: 0.14,
+  sfxVolume: 0.28,
   pixelIntensity: 0,
   crtEffect: false,
   subtitleStyle: {

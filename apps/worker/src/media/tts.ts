@@ -85,33 +85,50 @@ async function concatAudioFiles(parts: string[], outPath: string): Promise<void>
   ]);
 }
 
+export interface VoiceSynthesisOptions {
+  speed?: number; // 0.75 - 1.35
+  stability?: number; // ElevenLabs 0..1
+  style?: number; // ElevenLabs 0..1
+}
+
+function toEdgeRate(speed?: number): string | undefined {
+  if (!speed || Math.abs(speed - 1) < 0.02) return undefined;
+  const pct = Math.round((speed - 1) * 100);
+  const clamped = Math.max(-40, Math.min(50, pct));
+  return `${clamped >= 0 ? "+" : ""}${clamped}%`;
+}
+
 export async function synthesizeVoice(params: {
   text: string;
   provider: TtsProvider;
   voiceId: string;
   outDir: string;
+  options?: VoiceSynthesisOptions;
 }): Promise<TtsSynthesisResult> {
   const keys = getActiveUserKeys();
+  const opts = params.options ?? {};
   if (params.provider === "openai" && keys.openaiApiKey) {
-    return synthesizeOpenAi(params.text, params.voiceId, params.outDir, keys.openaiApiKey);
+    return synthesizeOpenAi(params.text, params.voiceId, params.outDir, keys.openaiApiKey, opts);
   }
   if (params.provider === "elevenlabs" && keys.elevenlabsApiKey) {
-    return synthesizeElevenLabs(params.text, params.voiceId, params.outDir, keys.elevenlabsApiKey);
+    return synthesizeElevenLabs(params.text, params.voiceId, params.outDir, keys.elevenlabsApiKey, opts);
   }
-  return synthesizeEdgeTts(params.text, params.voiceId || "es-MX-DaliaNeural", params.outDir);
+  return synthesizeEdgeTts(params.text, params.voiceId || "es-MX-DaliaNeural", params.outDir, opts);
 }
 
 async function synthesizeEdgeSingleChunk(
   text: string,
   voiceId: string,
   outPath: string,
+  options?: VoiceSynthesisOptions,
 ): Promise<WordTiming[]> {
   const tts = new MsEdgeTTS();
   await tts.setMetadata(voiceId, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3, {
     wordBoundaryEnabled: true,
   });
 
-  const { audioStream, metadataStream } = tts.toStream(text);
+  const rate = toEdgeRate(options?.speed);
+  const { audioStream, metadataStream } = tts.toStream(text, rate ? { rate } : undefined);
   const audioChunks: Buffer[] = [];
   const wordBoundaries: WordTiming[] = [];
 
@@ -156,12 +173,13 @@ async function synthesizeEdgeTts(
   text: string,
   voiceId: string,
   outDir: string,
+  options?: VoiceSynthesisOptions,
 ): Promise<TtsSynthesisResult> {
   const outPath = path.join(outDir, "voiceover.mp3");
   const chunks = splitTextIntoTtsChunks(text, 2400);
 
   if (chunks.length <= 1) {
-    const wordBoundaries = await synthesizeEdgeSingleChunk(chunks[0] || text, voiceId, outPath);
+    const wordBoundaries = await synthesizeEdgeSingleChunk(chunks[0] || text, voiceId, outPath, options);
     return { audioPath: outPath, wordBoundaries };
   }
 
@@ -171,7 +189,7 @@ async function synthesizeEdgeTts(
 
   for (let i = 0; i < chunks.length; i++) {
     const partPath = path.join(outDir, `voiceover-part-${i}.mp3`);
-    const boundaries = await synthesizeEdgeSingleChunk(chunks[i], voiceId, partPath);
+    const boundaries = await synthesizeEdgeSingleChunk(chunks[i], voiceId, partPath, options);
     const durSec = await measureAudioDurationSec(partPath);
     for (const b of boundaries) {
       allBoundaries.push({
@@ -193,10 +211,12 @@ async function synthesizeOpenAi(
   voiceId: string,
   outDir: string,
   apiKey: string,
+  options?: VoiceSynthesisOptions,
 ): Promise<TtsSynthesisResult> {
   const outPath = path.join(outDir, "voiceover.mp3");
   const chunks = splitTextIntoTtsChunks(text, 3500);
   const partPaths: string[] = [];
+  const speed = options?.speed ? Math.max(0.75, Math.min(1.5, options.speed)) : 1;
 
   for (let i = 0; i < Math.max(1, chunks.length); i++) {
     const input = chunks[i] || text;
@@ -210,6 +230,7 @@ async function synthesizeOpenAi(
         model: "gpt-4o-mini-tts",
         voice: voiceId || "alloy",
         input,
+        speed,
         format: "mp3",
       }),
     });
@@ -233,8 +254,18 @@ async function synthesizeElevenLabs(
   voiceId: string,
   outDir: string,
   apiKey: string,
+  options?: VoiceSynthesisOptions,
 ): Promise<TtsSynthesisResult> {
   const targetVoice = voiceId || "21m00Tcm4TlvDq8ikWAM";
+  const voiceSettings: Record<string, number> = {
+    stability: typeof options?.stability === "number" ? Math.max(0, Math.min(1, options.stability)) : 0.5,
+    similarity_boost: 0.75,
+    style: typeof options?.style === "number" ? Math.max(0, Math.min(1, options.style)) : 0.15,
+  };
+  if (typeof options?.speed === "number") {
+    voiceSettings.speed = Math.max(0.7, Math.min(1.2, options.speed));
+  }
+
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${targetVoice}`, {
     method: "POST",
     headers: {
@@ -244,6 +275,7 @@ async function synthesizeElevenLabs(
     body: JSON.stringify({
       text,
       model_id: "eleven_multilingual_v2",
+      voice_settings: voiceSettings,
     }),
   });
   if (!res.ok) {

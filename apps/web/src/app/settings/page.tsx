@@ -13,8 +13,16 @@ import {
   Loader2,
   Save,
 } from "lucide-react";
+import {
+  StudioPreferencesSchema,
+  SubtitleStyleSchema,
+} from "@video-gen/shared";
 import { Navbar } from "@/components/Navbar";
-import { VoiceSelector } from "@/components/VoiceSelector";
+import {
+  VideoPreferencesPanel,
+  type CapabilitiesInfo,
+  type PreferencesPayloadState,
+} from "@/components/VideoPreferencesPanel";
 
 interface SecretStatus {
   configured: boolean;
@@ -42,26 +50,28 @@ interface ApiKeysResponse {
   };
 }
 
-interface UserPreferencesState {
-  default_template: "animated_story" | "narrative_scenes" | "gameplay_pixelated";
-  default_language: string;
-  default_tone: string;
-  default_niche: string;
-  default_tts_provider: "edge_tts" | "openai" | "elevenlabs";
-  default_voice_id: string;
-  default_publish_mode: "review_first" | "auto_publish";
-  dry_run_publish: boolean;
-}
-
-const DEFAULT_PREFS: UserPreferencesState = {
+const DEFAULT_PREFS: PreferencesPayloadState = {
   default_template: "animated_story",
   default_language: "es",
-  default_tone: "dinamico y directo",
+  default_tone: "cinematografico (directo)",
   default_niche: "curiosidades y tecnologia",
   default_tts_provider: "edge_tts",
   default_voice_id: "es-MX-DaliaNeural",
+  default_subtitle_style: SubtitleStyleSchema.parse({}),
+  default_pixel_intensity: 0,
+  default_platforms: ["youtube"],
   default_publish_mode: "review_first",
   dry_run_publish: true,
+  studio_settings: StudioPreferencesSchema.parse({}),
+};
+
+const DEFAULT_CAPABILITIES: CapabilitiesInfo = {
+  hasActiveYoutube: false,
+  youtubeChannel: null,
+  hasOpenAiKey: false,
+  hasElevenLabsKey: false,
+  hasGeminiKey: false,
+  hasStockKeys: false,
 };
 
 export default function SettingsPage() {
@@ -70,6 +80,7 @@ export default function SettingsPage() {
   const [savingKeys, setSavingKeys] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [migrationRequired, setMigrationRequired] = useState(false);
+  const [prefsMigrationRequired, setPrefsMigrationRequired] = useState(false);
   const [originUrl, setOriginUrl] = useState("http://localhost:3000");
   const [copiedCallback, setCopiedCallback] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -89,7 +100,8 @@ export default function SettingsPage() {
   const [googleRedirectUri, setGoogleRedirectUri] = useState("");
   const [youtubeChannelHandle, setYoutubeChannelHandle] = useState("");
 
-  const [prefs, setPrefs] = useState<UserPreferencesState>(DEFAULT_PREFS);
+  const [prefs, setPrefs] = useState<PreferencesPayloadState>(DEFAULT_PREFS);
+  const [capabilities, setCapabilities] = useState<CapabilitiesInfo>(DEFAULT_CAPABILITIES);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -112,10 +124,23 @@ export default function SettingsPage() {
 
       if (prefsRes.ok) {
         const pJson = (await prefsRes.json()) as {
-          preferences?: Partial<UserPreferencesState> | null;
+          preferences?: Partial<PreferencesPayloadState> | null;
+          capabilities?: CapabilitiesInfo | null;
         };
         if (pJson.preferences) {
-          setPrefs((prev) => ({ ...prev, ...pJson.preferences }));
+          setPrefs((prev) => ({
+            ...prev,
+            ...pJson.preferences,
+            default_subtitle_style: SubtitleStyleSchema.parse(
+              pJson.preferences?.default_subtitle_style ?? prev.default_subtitle_style,
+            ),
+            studio_settings: StudioPreferencesSchema.parse(
+              pJson.preferences?.studio_settings ?? prev.studio_settings,
+            ),
+          }));
+        }
+        if (pJson.capabilities) {
+          setCapabilities(pJson.capabilities);
         }
       }
     } finally {
@@ -127,6 +152,10 @@ export default function SettingsPage() {
     setOriginUrl(window.location.origin);
     const params = new URLSearchParams(window.location.search);
     const err = params.get("error");
+    const tab = params.get("tab");
+    if (tab === "preferences") {
+      setActiveTab("preferences");
+    }
     if (err) {
       setFeedback({ type: "err", text: err });
     }
@@ -202,8 +231,7 @@ export default function SettingsPage() {
     }
   }
 
-  async function handleSavePreferences(e: React.FormEvent) {
-    e.preventDefault();
+  async function handleSavePreferences() {
     setSavingPrefs(true);
     setFeedback(null);
     try {
@@ -212,9 +240,21 @@ export default function SettingsPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(prefs),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json()) as {
+        error?: string;
+        preferences?: Partial<PreferencesPayloadState>;
+        capabilities?: CapabilitiesInfo;
+        migrationRequired?: boolean;
+      };
       if (!res.ok) throw new Error(json.error || "No se pudieron guardar las preferencias");
-      setFeedback({ type: "ok", text: "Preferencias guardadas." });
+      setPrefsMigrationRequired(Boolean(json.migrationRequired));
+      if (json.capabilities) setCapabilities(json.capabilities);
+      setFeedback({
+        type: "ok",
+        text: json.migrationRequired
+          ? "Preferencias base guardadas. Ejecuta 0003_preferences_studio_settings.sql para los ajustes avanzados."
+          : "Preferencias de video guardadas y activas para tus próximas producciones.",
+      });
     } catch (err) {
       setFeedback({ type: "err", text: (err as Error).message });
     } finally {
@@ -227,7 +267,7 @@ export default function SettingsPage() {
   return (
     <div className="min-h-screen pb-16">
       <Navbar />
-      <main className="mx-auto max-w-2xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
         <header className="pb-4">
           <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900">
             Configuración
@@ -557,127 +597,22 @@ export default function SettingsPage() {
             </div>
           </form>
         ) : (
-          <form
-            onSubmit={handleSavePreferences}
-            className="mt-6 space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm"
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="pref-template"
-                  className="block text-xs font-semibold text-gray-700"
-                >
-                  Plantilla visual
-                </label>
-                <select
-                  id="pref-template"
-                  value={prefs.default_template}
-                  onChange={(e) =>
-                    setPrefs((p) => ({
-                      ...p,
-                      default_template: e.target.value as UserPreferencesState["default_template"],
-                    }))
-                  }
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
-                >
-                  <option value="animated_story">Historia animada</option>
-                  <option value="narrative_scenes">Escenas narrativas</option>
-                  <option value="gameplay_pixelated">Gameplay retro</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="pref-language"
-                  className="block text-xs font-semibold text-gray-700"
-                >
-                  Idioma
-                </label>
-                <select
-                  id="pref-language"
-                  value={prefs.default_language}
-                  onChange={(e) => setPrefs((p) => ({ ...p, default_language: e.target.value }))}
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
-                >
-                  <option value="es">Español</option>
-                  <option value="en">Inglés</option>
-                  <option value="pt">Portugués</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="pref-tone" className="block text-xs font-semibold text-gray-700">
-                  Tono narrativo
-                </label>
-                <input
-                  id="pref-tone"
-                  type="text"
-                  value={prefs.default_tone}
-                  onChange={(e) => setPrefs((p) => ({ ...p, default_tone: e.target.value }))}
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="pref-publish"
-                  className="block text-xs font-semibold text-gray-700"
-                >
-                  Al finalizar el video
-                </label>
-                <select
-                  id="pref-publish"
-                  value={prefs.default_publish_mode}
-                  onChange={(e) =>
-                    setPrefs((p) => ({
-                      ...p,
-                      default_publish_mode: e.target.value as "review_first" | "auto_publish",
-                    }))
-                  }
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
-                >
-                  <option value="review_first">Revisar antes de publicar</option>
-                  <option value="auto_publish">Publicar al terminar</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="border-t border-gray-200 pt-5">
-              <VoiceSelector
-                value={prefs.default_voice_id}
-                onChange={(voiceId) => setPrefs((p) => ({ ...p, default_voice_id: voiceId }))}
-                ttsProvider={prefs.default_tts_provider}
-                onProviderChange={(provider) =>
-                  setPrefs((p) => ({ ...p, default_tts_provider: provider }))
-                }
-              />
-            </div>
-
-            <label className="flex cursor-pointer items-center gap-2 border-t border-gray-200 pt-4 text-xs font-medium text-gray-700">
-              <input
-                type="checkbox"
-                checked={prefs.dry_run_publish}
-                onChange={(e) => setPrefs((p) => ({ ...p, dry_run_publish: e.target.checked }))}
-                className="accent-zinc-900"
-              />
-              Activar modo simulación (Dry-Run) por defecto
-            </label>
-
-            <div className="flex justify-end pt-2">
-              <button
-                type="submit"
-                disabled={savingPrefs}
-                className="inline-flex items-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
-              >
-                {savingPrefs ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="h-4 w-4" />
-                )}
-                Guardar preferencias
-              </button>
-            </div>
-          </form>
+          <VideoPreferencesPanel
+            prefs={prefs}
+            capabilities={capabilities}
+            saving={savingPrefs}
+            migrationNotice={prefsMigrationRequired}
+            onChange={setPrefs}
+            onSave={handleSavePreferences}
+            onReset={() => {
+              setPrefs(DEFAULT_PREFS);
+              setFeedback({
+                type: "ok",
+                text: "Valores restablecidos. Pulsa Guardar preferencias para aplicarlos.",
+              });
+            }}
+            onGoToKeysTab={() => setActiveTab("keys")}
+          />
         )}
       </main>
     </div>
