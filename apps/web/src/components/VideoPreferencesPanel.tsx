@@ -3,19 +3,17 @@
 import { useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Captions,
-  ChevronDown,
   Clock,
   Film,
   Info,
   Loader2,
   Mic,
   Music,
-  Palette,
   Play,
   RotateCcw,
   Save,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Square,
   UploadCloud,
@@ -23,7 +21,6 @@ import {
 } from "lucide-react";
 import {
   StudioPreferencesSchema,
-  SubtitleStyleSchema,
   getVoicesForProvider,
   resolveDimensionsFromFormat,
   type EditingPace,
@@ -35,7 +32,6 @@ import {
   type TtsProvider,
   type VideoAspectRatio,
   type VideoResolution,
-  type VisualPresetId,
 } from "@video-gen/shared";
 
 export interface PreferencesPayloadState {
@@ -73,90 +69,6 @@ interface Props {
   onGoToKeysTab: () => void;
 }
 
-interface VisualOptionMeta {
-  id: VisualPresetId;
-  title: string;
-  engineBadge: string;
-  description: string;
-  accent: string;
-  bg: string;
-}
-
-const VISUAL_PRESETS: VisualOptionMeta[] = [
-  {
-    id: "2d_flat",
-    title: "Animación 2D Editorial",
-    engineBadge: "Motion SVG",
-    description: "Ilustraciones vectoriales limpias con transiciones suaves.",
-    accent: "#2563EB",
-    bg: "#EFF6FF",
-  },
-  {
-    id: "2d_characters",
-    title: "Personajes 2D Actuando",
-    engineBadge: "Motion SVG",
-    description: "Actores vectoriales expresivos para historias y diálogos narrados.",
-    accent: "#7C3AED",
-    bg: "#F5F3FF",
-  },
-  {
-    id: "isometric_3d",
-    title: "Isométrico Tech",
-    engineBadge: "SVG Perspectiva",
-    description: "Redes, servidores y arquitectura en perspectiva isométrica.",
-    accent: "#0284C7",
-    bg: "#F0F9FF",
-  },
-  {
-    id: "whiteboard",
-    title: "Pizarra Explicativa",
-    engineBadge: "Whiteboard SVG",
-    description: "Trazos sobre papel claro ideal para tutoriales y educación.",
-    accent: "#D97706",
-    bg: "#FFFBEB",
-  },
-  {
-    id: "infographics",
-    title: "Infografías y Datos",
-    engineBadge: "Gráficas SVG",
-    description: "Barras animadas, métricas y comparativas visuales.",
-    accent: "#059669",
-    bg: "#ECFDF5",
-  },
-  {
-    id: "line_art",
-    title: "Line-Art Cinematográfico",
-    engineBadge: "Trazos Luz SVG",
-    description: "Líneas luminosas minimalistas sobre fondo oscuro.",
-    accent: "#EAB308",
-    bg: "#18181B",
-  },
-  {
-    id: "documentary_realistic",
-    title: "Documental Realista",
-    engineBadge: "Imagen IA / Stock",
-    description: "Fotografía generada por IA y clips reales (Pexels/Pixabay).",
-    accent: "#0F766E",
-    bg: "#F0FDFA",
-  },
-  {
-    id: "pixel_gameplay",
-    title: "Pixel Art Retro",
-    engineBadge: "Shader FFmpeg",
-    description: "Fondo pixelado estilo arcade con filtro CRT opcional.",
-    accent: "#DB2777",
-    bg: "#FDF2F8",
-  },
-  {
-    id: "custom",
-    title: "Estilo Personalizado",
-    engineBadge: "Prompt Visual",
-    description: "Define tu propia dirección artística para guion e imágenes.",
-    accent: "#3F3F46",
-    bg: "#F4F4F5",
-  },
-];
-
 const PRIMARY_TONES: Array<{ id: PrimaryToneId; label: string; hint: string }> = [
   { id: "cinematografico", label: "Cinematográfico", hint: "Evocador y visual" },
   { id: "misterioso", label: "Misterioso", hint: "Intriga desde el segundo 1" },
@@ -178,84 +90,6 @@ const SECONDARY_TRAITS: Array<{ id: SecondaryToneTrait; label: string }> = [
   { id: "reflexivo", label: "Reflexivo" },
   { id: "provocador", label: "Provocador" },
 ];
-
-const FONT_OPTIONS = [
-  { label: "Inter (Moderna)", value: "Inter, system-ui, sans-serif" },
-  { label: "Montserrat (Impacto)", value: "Montserrat, Inter, sans-serif" },
-  { label: "Georgia (Editorial)", value: "Georgia, serif" },
-  { label: "Monospace (Tech)", value: "ui-monospace, SFMono-Regular, monospace" },
-];
-
-function PresetThumbnail({ preset }: { preset: VisualOptionMeta }) {
-  const isDark = preset.id === "line_art" || preset.id === "pixel_gameplay";
-  return (
-    <div
-      className="relative flex h-14 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-black/10"
-      style={{ backgroundColor: preset.bg }}
-      aria-hidden="true"
-    >
-      {preset.id === "2d_flat" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full">
-          <circle cx="28" cy="18" r="10" fill={preset.accent} opacity="0.22" />
-          <rect x="8" y="28" width="28" height="16" rx="4" fill={preset.accent} />
-          <circle cx="15" cy="18" r="5" fill="#F59E0B" />
-        </svg>
-      )}
-      {preset.id === "2d_characters" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full">
-          <circle cx="22" cy="18" r="6" fill={preset.accent} />
-          <path d="M12 42c0-7 4.5-11 10-11s10 4 10 11" fill={preset.accent} opacity="0.85" />
-          <circle cx="33" cy="13" r="3" fill="#F59E0B" />
-        </svg>
-      )}
-      {preset.id === "isometric_3d" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full">
-          <polygon points="22,12 36,20 22,28 8,20" fill="#38BDF8" />
-          <polygon points="8,20 22,28 22,44 8,36" fill="#0284C7" />
-          <polygon points="36,20 22,28 22,44 36,36" fill="#0369A1" />
-        </svg>
-      )}
-      {preset.id === "whiteboard" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full">
-          <rect x="6" y="10" width="32" height="36" rx="3" fill="#FFFFFF" stroke="#D97706" strokeWidth="1.5" />
-          <path d="M12 22h18M12 29h14M12 36h20" stroke="#1F2937" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-      )}
-      {preset.id === "infographics" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full">
-          <rect x="8" y="30" width="6" height="16" rx="1.5" fill="#10B981" opacity="0.45" />
-          <rect x="19" y="21" width="6" height="25" rx="1.5" fill="#10B981" opacity="0.75" />
-          <rect x="30" y="12" width="6" height="34" rx="1.5" fill="#059669" />
-        </svg>
-      )}
-      {preset.id === "line_art" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full">
-          <circle cx="22" cy="24" r="10" fill="none" stroke="#FACC15" strokeWidth="1.75" />
-          <path d="M12 42 Q22 30 32 42" fill="none" stroke="#FDE047" strokeWidth="1.75" />
-        </svg>
-      )}
-      {preset.id === "documentary_realistic" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full">
-          <rect x="4" y="8" width="36" height="40" rx="4" fill="#134E4A" />
-          <path d="M4 38 L16 25 L26 34 L34 27 L40 35 L40 48 L4 48 Z" fill="#2DD4BF" opacity="0.65" />
-          <circle cx="30" cy="18" r="4" fill="#FDE68A" />
-        </svg>
-      )}
-      {preset.id === "pixel_gameplay" && (
-        <svg viewBox="0 0 44 56" className="h-full w-full" shapeRendering="crispEdges">
-          <rect width="44" height="56" fill="#1E1B4B" />
-          <rect x="8" y="14" width="8" height="8" fill="#EC4899" />
-          <rect x="16" y="22" width="8" height="8" fill="#8B5CF6" />
-          <rect x="24" y="14" width="8" height="8" fill="#22D3EE" />
-          <rect x="12" y="34" width="20" height="6" fill="#F43F5E" />
-        </svg>
-      )}
-      {preset.id === "custom" && (
-        <Sparkles className={`h-5 w-5 ${isDark ? "text-white" : "text-zinc-600"}`} />
-      )}
-    </div>
-  );
-}
 
 function SectionCard({
   icon,
@@ -304,12 +138,8 @@ export function VideoPreferencesPanel({
   onGoToKeysTab,
 }: Props) {
   const studio = useMemo(
-    () => StudioPreferencesSchema.parse(prefs.studio_settings ?? {}),
+    () => StudioPreferencesSchema.parse({ ...prefs.studio_settings, visualPreset: "2d_characters" }),
     [prefs.studio_settings],
-  );
-  const sub = useMemo(
-    () => SubtitleStyleSchema.parse(prefs.default_subtitle_style ?? {}),
-    [prefs.default_subtitle_style],
   );
 
   const [voiceLangFilter, setVoiceLangFilter] = useState<"all" | "es" | "en">("all");
@@ -319,18 +149,15 @@ export function VideoPreferencesPanel({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const updateStudio = (patch: Partial<StudioPreferences>) => {
-    const nextStudio = StudioPreferencesSchema.parse({ ...studio, ...patch });
-    onChange({
-      ...prefs,
-      studio_settings: nextStudio,
+    const nextStudio = StudioPreferencesSchema.parse({
+      ...studio,
+      ...patch,
+      visualPreset: "2d_characters",
     });
-  };
-
-  const updateSubtitle = (patch: Partial<SubtitleStyle>) => {
-    const nextSub = SubtitleStyleSchema.parse({ ...sub, ...patch });
     onChange({
       ...prefs,
-      default_subtitle_style: nextSub,
+      default_template: "animated_story",
+      studio_settings: nextStudio,
     });
   };
 
@@ -412,16 +239,6 @@ export function VideoPreferencesPanel({
     updateStudio({ secondaryTones: next });
   }
 
-  const activePresetMeta =
-    VISUAL_PRESETS.find((p) => p.id === studio.visualPreset) ?? VISUAL_PRESETS[0];
-
-  const previewPositionClass =
-    sub.position === "top"
-      ? "top-4"
-      : sub.position === "bottom"
-        ? "bottom-4"
-        : "top-1/2 -translate-y-1/2";
-
   return (
     <form
       onSubmit={(e) => {
@@ -438,17 +255,30 @@ export function VideoPreferencesPanel({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <span>
             Ejecuta <code className="font-mono">supabase/migrations/0003_preferences_studio_settings.sql</code>{" "}
-            en el SQL Editor de Supabase para persistir los ajustes avanzados (estilo, velocidad, formato y mezcla).
+            en el SQL Editor de Supabase para persistir los ajustes avanzados (velocidad, formato y mezcla).
           </span>
         </div>
       )}
 
-      {/* Resumen + Inteligencia */}
+      {/* Aviso de estilo automático v2 */}
+      <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3.5 text-xs text-blue-950">
+        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
+        <div className="min-w-0">
+          <div className="font-semibold">Motor visual activo: Storytelling 2D v2</div>
+          <p className="mt-0.5 text-blue-900/80">
+            Todos los videos usan automáticamente escenarios dinámicos (día, noche, ciudad, cosmos),
+            personajes animados con accesorios y subtítulos limpios en la parte superior para dejar
+            despejada la escena.
+          </p>
+        </div>
+      </div>
+
+      {/* Comportamiento inteligente + Idioma */}
       <SectionCard
         icon={<Sparkles className="h-4 w-4" />}
-        title="Comportamiento del Agente Inteligente"
-        subtitle="Define cómo interpreta tus preferencias al recibir un prompt nuevo (ej. “hazme un video sobre Nikola Tesla”)."
-        badge={studio.preferenceMode === "smart" ? "Adaptativo" : "Fijo"}
+        title="Comportamiento del Agente e Idioma"
+        subtitle="Define cómo interpreta tus preferencias al recibir un prompt nuevo."
+        badge={studio.preferenceMode === "smart" ? "Inteligente" : "Estricto"}
       >
         <div className="grid gap-3 sm:grid-cols-2">
           <button
@@ -462,8 +292,8 @@ export function VideoPreferencesPanel({
           >
             <div className="text-sm font-semibold text-gray-900">Inteligente (Recomendado)</div>
             <p className="mt-1 text-xs text-gray-600">
-              Aplica tu idioma, estilo, voz y formato por defecto, pero el agente puede adaptar
-              la plantilla si el tema claramente lo mejora (ej. documental para historia).
+              Aplica tu idioma, tono, voz y formato por defecto, pero el agente puede ajustar matices
+              si el tema lo pide.
             </p>
           </button>
 
@@ -478,8 +308,7 @@ export function VideoPreferencesPanel({
           >
             <div className="text-sm font-semibold text-gray-900">Estricto</div>
             <p className="mt-1 text-xs text-gray-600">
-              Fuerza exactamente tu idioma, estilo visual, tono narrativo y voz guardada en cada
-              producción salvo instrucción contraria explícita.
+              Mantiene siempre fijos tu idioma, tono narrativo y voz guardada salvo instrucción contraria explícita.
             </p>
           </button>
         </div>
@@ -509,95 +338,11 @@ export function VideoPreferencesPanel({
               type="text"
               value={prefs.default_niche}
               onChange={(e) => onChange({ ...prefs, default_niche: e.target.value })}
-              placeholder="Ej. historia científica, tecnología, finanzas..."
+              placeholder="Ej. historia bíblica, tecnología, ciencia..."
               className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
             />
           </div>
         </div>
-      </SectionCard>
-
-      {/* Identidad visual */}
-      <SectionCard
-        icon={<Palette className="h-4 w-4" />}
-        title="Identidad visual"
-        subtitle="Solo mostramos estilos que nuestro motor Remotion + Imagen IA/Stock puede producir realmente."
-        badge={activePresetMeta.engineBadge}
-      >
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-          {VISUAL_PRESETS.map((preset) => {
-            const active = studio.visualPreset === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => updateStudio({ visualPreset: preset.id })}
-                className={`flex items-start gap-3 rounded-xl border p-3 text-left transition ${
-                  active
-                    ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-600"
-                    : "border-gray-200 hover:border-gray-300 hover:bg-gray-50/60"
-                }`}
-              >
-                <PresetThumbnail preset={preset} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-bold text-gray-900">{preset.title}</div>
-                  <div className="text-[11px] font-medium text-blue-700">{preset.engineBadge}</div>
-                  <p className="mt-0.5 line-clamp-2 text-[11px] text-gray-600">
-                    {preset.description}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        {studio.visualPreset === "pixel_gameplay" && (
-          <div className="mt-4 grid gap-4 rounded-xl border border-gray-200 bg-gray-50 p-3.5 sm:grid-cols-2">
-            <div>
-              <div className="flex justify-between text-xs font-semibold text-gray-700">
-                <label htmlFor="pref-pixel">Intensidad pixelado</label>
-                <span>{prefs.default_pixel_intensity}</span>
-              </div>
-              <input
-                id="pref-pixel"
-                type="range"
-                min={2}
-                max={14}
-                step={2}
-                value={Math.max(2, prefs.default_pixel_intensity || 6)}
-                onChange={(e) =>
-                  onChange({ ...prefs, default_pixel_intensity: Number(e.target.value) })
-                }
-                className="mt-2 w-full accent-zinc-900"
-              />
-            </div>
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-800">
-              <input
-                type="checkbox"
-                checked={studio.crtEffect}
-                onChange={(e) => updateStudio({ crtEffect: e.target.checked })}
-                className="accent-zinc-900"
-              />
-              Activar líneas CRT retro en el renderizado
-            </label>
-          </div>
-        )}
-
-        {(studio.visualPreset === "custom" || studio.visualPreset === "documentary_realistic") && (
-          <div className="mt-4">
-            <label htmlFor="pref-custom-style" className="block text-xs font-semibold text-gray-700">
-              Indicaciones visuales {studio.visualPreset === "custom" ? "(obligatorio para estilo personalizado)" : "(opcional)"}
-            </label>
-            <input
-              id="pref-custom-style"
-              type="text"
-              maxLength={400}
-              value={studio.customVisualStyle}
-              onChange={(e) => updateStudio({ customVisualStyle: e.target.value })}
-              placeholder="Ej. iluminación cálida estilo cine analógico 35mm, tonos azul cobalto y ámbar"
-              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
-            />
-          </div>
-        )}
       </SectionCard>
 
       {/* Tono narrativo */}
@@ -614,14 +359,14 @@ export function VideoPreferencesPanel({
                 key={t.id}
                 type="button"
                 onClick={() => updateStudio({ primaryTone: t.id })}
-                className={`rounded-xl border px-3 py-2 text-left transition ${
+                className={`min-w-0 rounded-xl border px-3 py-2 text-left transition ${
                   selected
                     ? "border-zinc-900 bg-zinc-900 text-white"
                     : "border-gray-200 bg-white text-gray-800 hover:border-gray-300"
                 }`}
               >
-                <div className="text-xs font-semibold">{t.label}</div>
-                <div className={`text-[10px] ${selected ? "text-zinc-300" : "text-gray-500"}`}>
+                <div className="truncate text-xs font-semibold">{t.label}</div>
+                <div className={`truncate text-[10px] ${selected ? "text-zinc-300" : "text-gray-500"}`}>
                   {t.hint}
                 </div>
               </button>
@@ -667,7 +412,7 @@ export function VideoPreferencesPanel({
             maxLength={600}
             value={studio.narratorInstructions}
             onChange={(e) => updateStudio({ narratorInstructions: e.target.value })}
-            placeholder="Ej. Abre con una pregunta intrigante sin decir 'Hola chicos', usa frases cortas de menos de 14 palabras y cierra invitando a debatir."
+            placeholder="Ej. Abre con una pregunta intrigante sin decir 'Hola chicos', usa frases claras y cierra invitando a reflexionar."
             className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder-gray-400 focus:border-blue-600"
           />
         </div>
@@ -677,7 +422,7 @@ export function VideoPreferencesPanel({
       <SectionCard
         icon={<Mic className="h-4 w-4" />}
         title="Voz de narración y mezcla de audio"
-        subtitle="Filtra por proveedor real y escucha una muestra con tus parámetros aplicados."
+        subtitle="Elige proveedor, escucha muestras reales y ajusta velocidad, música y efectos."
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <div className="grid w-full grid-cols-3 rounded-xl border border-gray-200 bg-gray-100 p-1 sm:inline-flex sm:w-auto">
@@ -711,7 +456,7 @@ export function VideoPreferencesPanel({
             })}
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             {(["all", "es", "en"] as const).map((lang) => (
               <button
                 key={lang}
@@ -801,11 +546,9 @@ export function VideoPreferencesPanel({
 
         <p className="mt-2.5 flex items-center gap-1.5 text-[11px] text-gray-500">
           <Info className="h-3.5 w-3.5 shrink-0" />
-          Pista única de locución por video (Edge-TTS/OpenAI/ElevenLabs). La velocidad aplica en
-          todos los proveedores; estabilidad y expresividad solo aplican en ElevenLabs.
+          La velocidad aplica en todos los proveedores; estabilidad y expresividad solo aplican en ElevenLabs.
         </p>
 
-        {/* Controles reales de voz */}
         <div className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-3">
           <div>
             <div className="flex justify-between text-xs font-semibold text-gray-700">
@@ -863,7 +606,6 @@ export function VideoPreferencesPanel({
           )}
         </div>
 
-        {/* Música y SFX */}
         <div className="mt-4 grid gap-4 border-t border-gray-100 pt-4 sm:grid-cols-3">
           <label className="flex cursor-pointer items-center gap-2.5 text-xs font-semibold text-gray-800">
             <input
@@ -915,11 +657,11 @@ export function VideoPreferencesPanel({
         </div>
       </SectionCard>
 
-      {/* Formato y Subtítulos */}
+      {/* Formato, duración y ritmo */}
       <SectionCard
-        icon={<Captions className="h-4 w-4" />}
-        title="Formato, ritmo y subtítulos"
-        subtitle={`Salida configurada: ${dims.width} × ${dims.height} px a 30 fps.`}
+        icon={<SlidersHorizontal className="h-4 w-4" />}
+        title="Formato, duración y ritmo"
+        subtitle={`Salida configurada: ${dims.width} × ${dims.height} px a 30 fps con subtítulos superiores limpios.`}
         badge={`${studio.aspectRatio} · ${studio.resolution}`}
       >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -986,172 +728,6 @@ export function VideoPreferencesPanel({
               <option value="balanced">Equilibrado (cortes 3–5s)</option>
               <option value="slow">Pausado (tomas largas 4.5–7s)</option>
             </select>
-          </div>
-        </div>
-
-        <div className="mt-5 grid gap-5 border-t border-gray-100 pt-5 lg:grid-cols-[1fr_220px]">
-          <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label htmlFor="sub-pos" className="block text-xs font-semibold text-gray-700">
-                  Posición
-                </label>
-                <select
-                  id="sub-pos"
-                  value={sub.position}
-                  onChange={(e) =>
-                    updateSubtitle({ position: e.target.value as "top" | "center" | "bottom" })
-                  }
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-                >
-                  <option value="top">Superior</option>
-                  <option value="center">Centro</option>
-                  <option value="bottom">Inferior (Seguro Shorts)</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="sub-words" className="block text-xs font-semibold text-gray-700">
-                  Densidad (palabras/bloque)
-                </label>
-                <select
-                  id="sub-words"
-                  value={sub.wordsPerLine}
-                  onChange={(e) => updateSubtitle({ wordsPerLine: Number(e.target.value) })}
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-                >
-                  <option value={2}>2 palabras (Dinámico)</option>
-                  <option value={3}>3 palabras (Estándar)</option>
-                  <option value={4}>4 palabras (Narrativo)</option>
-                  <option value={5}>5 palabras (Bloque amplio)</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="sub-font" className="block text-xs font-semibold text-gray-700">
-                  Tipografía
-                </label>
-                <select
-                  id="sub-font"
-                  value={sub.fontFamily}
-                  onChange={(e) => updateSubtitle({ fontFamily: e.target.value })}
-                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900"
-                >
-                  {FONT_OPTIONS.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
-                <span>Texto</span>
-                <input
-                  type="color"
-                  value={sub.textColor}
-                  onChange={(e) => updateSubtitle({ textColor: e.target.value })}
-                  className="h-7 w-10 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
-                />
-              </label>
-
-              <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
-                <span>Resaltado palabra</span>
-                <input
-                  type="color"
-                  value={sub.highlightColor}
-                  onChange={(e) => updateSubtitle({ highlightColor: e.target.value })}
-                  className="h-7 w-10 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
-                />
-              </label>
-
-              <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700">
-                <input
-                  type="checkbox"
-                  checked={sub.uppercase}
-                  onChange={(e) => updateSubtitle({ uppercase: e.target.checked })}
-                  className="accent-zinc-900"
-                />
-                Mayúsculas
-              </label>
-            </div>
-
-            <details>
-              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs font-medium text-gray-600 hover:text-gray-900">
-                <ChevronDown className="h-3.5 w-3.5" />
-                Ajustes tipográficos avanzados (tamaño y borde)
-              </summary>
-              <div className="mt-3 grid gap-3 rounded-xl border border-gray-200 bg-gray-50 p-3 sm:grid-cols-2">
-                <div>
-                  <div className="flex justify-between text-xs font-semibold text-gray-700">
-                    <label htmlFor="sub-size">Tamaño fuente</label>
-                    <span>{sub.fontSize} px</span>
-                  </div>
-                  <input
-                    id="sub-size"
-                    type="range"
-                    min={38}
-                    max={92}
-                    step={2}
-                    value={sub.fontSize}
-                    onChange={(e) => updateSubtitle({ fontSize: Number(e.target.value) })}
-                    className="mt-1.5 w-full accent-zinc-900"
-                  />
-                </div>
-                <label className="flex items-center gap-2 text-xs font-semibold text-gray-700">
-                  <span>Color de borde</span>
-                  <input
-                    type="color"
-                    value={sub.strokeColor}
-                    onChange={(e) => updateSubtitle({ strokeColor: e.target.value })}
-                    className="h-7 w-10 cursor-pointer rounded border border-gray-300 bg-white p-0.5"
-                  />
-                </label>
-              </div>
-            </details>
-          </div>
-
-          {/* Vista previa en vivo del subtítulo */}
-          <div className="flex flex-col items-center justify-center rounded-xl border border-gray-200 bg-gray-50 p-3">
-            <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
-              Vista previa ({studio.aspectRatio})
-            </div>
-            <div
-              className={`relative overflow-hidden rounded-lg bg-gradient-to-br from-zinc-800 via-slate-900 to-zinc-950 shadow-inner ${
-                studio.aspectRatio === "16:9"
-                  ? "h-28 w-48"
-                  : studio.aspectRatio === "1:1"
-                    ? "h-36 w-36"
-                    : "h-48 w-28"
-              }`}
-            >
-              <div
-                className={`absolute inset-x-2 flex flex-wrap justify-center gap-1 rounded-lg px-2 py-1 text-center leading-tight ${previewPositionClass}`}
-                style={{
-                  backgroundColor: sub.backgroundColor || "rgba(0,0,0,0.5)",
-                  fontFamily: sub.fontFamily,
-                  fontSize: `${Math.max(10, Math.round(sub.fontSize / 4.5))}px`,
-                  fontWeight: 800,
-                }}
-              >
-                {["NIKOLA", "TESLA", "DESCUBRIÓ"]
-                  .slice(0, Math.min(3, sub.wordsPerLine))
-                  .map((w, i) => (
-                    <span
-                      key={w}
-                      style={{
-                        color: i === 1 ? sub.highlightColor : sub.textColor,
-                        textShadow: `0 1px 2px ${sub.strokeColor}`,
-                        textTransform: sub.uppercase ? "uppercase" : "none",
-                      }}
-                    >
-                      {w}
-                    </span>
-                  ))}
-              </div>
-            </div>
           </div>
         </div>
       </SectionCard>

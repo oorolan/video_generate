@@ -69,12 +69,21 @@ export async function GET() {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  const studioSettings = StudioPreferencesSchema.parse(data?.studio_settings ?? {});
-  const subtitleStyle = SubtitleStyleSchema.parse(data?.default_subtitle_style ?? {});
+  const studioSettings = StudioPreferencesSchema.parse({
+    ...(data?.studio_settings ?? {}),
+    visualPreset: "2d_characters",
+  });
+  const subtitleStyle = SubtitleStyleSchema.parse({
+    ...(data?.default_subtitle_style ?? {}),
+    position: "top",
+    wordsPerLine: 3,
+    uppercase: false,
+    backgroundColor: "rgba(4, 6, 12, 0.24)",
+  });
 
   return NextResponse.json({
     preferences: {
-      default_template: data?.default_template ?? "animated_story",
+      default_template: "animated_story",
       default_language: data?.default_language ?? "es",
       default_tone:
         data?.default_tone ??
@@ -83,7 +92,7 @@ export async function GET() {
       default_tts_provider: data?.default_tts_provider ?? "edge_tts",
       default_voice_id: data?.default_voice_id ?? "es-MX-DaliaNeural",
       default_subtitle_style: subtitleStyle,
-      default_pixel_intensity: data?.default_pixel_intensity ?? 0,
+      default_pixel_intensity: 0,
       default_platforms: data?.default_platforms ?? ["youtube"],
       default_publish_mode: data?.default_publish_mode ?? "review_first",
       dry_run_publish: data?.dry_run_publish ?? true,
@@ -110,11 +119,17 @@ export async function PUT(req: Request) {
   }
 
   const body = parsed.data;
-  const studio = body.studio_settings ? StudioPreferencesSchema.parse(body.studio_settings) : undefined;
-  const presetMap = studio ? resolveVisualPresetMapping(studio.visualPreset) : undefined;
-  const subtitleStyle = body.default_subtitle_style
-    ? SubtitleStyleSchema.parse(body.default_subtitle_style)
+  const studio = body.studio_settings
+    ? StudioPreferencesSchema.parse({ ...body.studio_settings, visualPreset: "2d_characters" })
     : undefined;
+  const presetMap = resolveVisualPresetMapping("2d_characters");
+  const subtitleStyle = SubtitleStyleSchema.parse({
+    ...(body.default_subtitle_style ?? {}),
+    position: "top",
+    wordsPerLine: 3,
+    uppercase: false,
+    backgroundColor: "rgba(4, 6, 12, 0.24)",
+  });
 
   const provider = body.default_tts_provider ?? "edge_tts";
   const resolvedVoice = body.default_voice_id
@@ -143,18 +158,10 @@ export async function PUT(req: Request) {
   if (body.default_tts_provider !== undefined) payload.default_tts_provider = body.default_tts_provider;
   if (resolvedVoice !== undefined) payload.default_voice_id = resolvedVoice;
   if (presetMap) {
-    payload.default_template = body.default_template ?? presetMap.templateId;
-    payload.default_pixel_intensity =
-      studio?.visualPreset === "pixel_gameplay"
-        ? (body.default_pixel_intensity ?? presetMap.pixelIntensity)
-        : 0;
-  } else {
-    if (body.default_template !== undefined) payload.default_template = body.default_template;
-    if (body.default_pixel_intensity !== undefined) {
-      payload.default_pixel_intensity = body.default_pixel_intensity;
-    }
+    payload.default_template = presetMap.templateId;
+    payload.default_pixel_intensity = 0;
   }
-  if (subtitleStyle !== undefined) payload.default_subtitle_style = subtitleStyle;
+  payload.default_subtitle_style = subtitleStyle;
   if (body.default_platforms !== undefined) payload.default_platforms = body.default_platforms;
   if (publishMode !== undefined) payload.default_publish_mode = publishMode;
   if (body.dry_run_publish !== undefined) payload.dry_run_publish = body.dry_run_publish;

@@ -541,11 +541,25 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     .eq("user_id", project.user_id)
     .maybeSingle();
 
-  const studio = StudioPreferencesSchema.parse(prefs?.studio_settings ?? {});
-  const presetMap = resolveVisualPresetMapping(studio.visualPreset);
+  const studio = StudioPreferencesSchema.parse({
+    ...(prefs?.studio_settings ?? {}),
+    visualPreset: "2d_characters",
+  });
+  const presetMap = resolveVisualPresetMapping("2d_characters");
   const resolvedTone =
     prefs?.default_tone ||
     composeToneDescription(studio.primaryTone, studio.secondaryTones);
+  const rawSub = (prefs?.default_subtitle_style as Record<string, unknown> | undefined) ?? {};
+  const defaultSubStyle = {
+    ...rawSub,
+    position: rawSub.position === "center" || !rawSub.position ? "top" : rawSub.position,
+    uppercase: typeof rawSub.uppercase === "boolean" ? rawSub.uppercase : false,
+    backgroundColor:
+      typeof rawSub.backgroundColor === "string" &&
+      rawSub.backgroundColor !== "rgba(0,0,0,0.45)"
+        ? rawSub.backgroundColor
+        : "rgba(4, 6, 12, 0.24)",
+  };
 
   const config = ProjectConfigSchema.parse({
     language: prefs?.default_language ?? "es",
@@ -556,9 +570,9 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     voiceSpeed: studio.voiceSpeed,
     voiceStability: studio.voiceStability,
     voiceStyle: studio.voiceStyle,
-    pixelIntensity: prefs?.default_pixel_intensity ?? presetMap.pixelIntensity,
-    crtEffect: studio.crtEffect,
-    subtitleStyle: prefs?.default_subtitle_style ?? {},
+    pixelIntensity: 0,
+    crtEffect: false,
+    subtitleStyle: defaultSubStyle,
     aspectRatio: studio.aspectRatio,
     resolution: studio.resolution,
     targetDurationSec: studio.targetDurationSec,

@@ -1,11 +1,13 @@
 import React, { useId } from "react";
 import { spring, useCurrentFrame, useVideoConfig } from "remotion";
-import type { CharacterArchetype, CharacterPose } from "@video-gen/shared";
+import type { CharacterArchetype, CharacterHandProp, CharacterPose } from "@video-gen/shared";
 
 interface AnimatedCharacterProps {
   archetype: CharacterArchetype;
   pose: CharacterPose;
   accentColor: string;
+  handProp?: CharacterHandProp;
+  accentTint?: string;
   compact?: boolean;
   isSpeaking?: boolean;
   flipX?: boolean;
@@ -37,6 +39,8 @@ export const AnimatedCharacter: React.FC<AnimatedCharacterProps> = ({
   archetype,
   pose,
   accentColor,
+  handProp = "none",
+  accentTint,
   compact = false,
   isSpeaking = false,
   flipX = false,
@@ -48,7 +52,10 @@ export const AnimatedCharacter: React.FC<AnimatedCharacterProps> = ({
 
   if (archetype === "none") return null;
 
-  const palette = ARCHETYPE_PALETTES[archetype] || ARCHETYPE_PALETTES.explorer;
+  const basePalette = ARCHETYPE_PALETTES[archetype] || ARCHETYPE_PALETTES.explorer;
+  const palette = accentTint
+    ? { ...basePalette, coat: accentTint, trim: "#fde68a" }
+    : basePalette;
   const enter = spring({
     frame,
     fps,
@@ -162,6 +169,9 @@ export const AnimatedCharacter: React.FC<AnimatedCharacterProps> = ({
         height: compact ? 420 : 540,
         transform: `translateY(${(1 - enter) * 65}px) scale(${0.8 + enter * 0.2}) scaleX(${flipX ? -1 : 1})`,
         opacity: enter,
+        filter: sketchOutline
+          ? "none"
+          : "drop-shadow(0 0 2.5px rgba(254, 240, 138, 0.85))",
       }}
     >
       <svg viewBox="0 0 340 500" width="100%" height="100%">
@@ -298,7 +308,54 @@ export const AnimatedCharacter: React.FC<AnimatedCharacterProps> = ({
               <g transform="translate(0, 56) rotate(-14)">
                 <rect x="-10" y="0" width="20" height="54" rx="10" fill={palette.coat} stroke={inkStroke} strokeWidth="2.5" />
                 <circle cx="0" cy="58" r="12" fill={palette.skin} />
-                {pose === "pointing" && (
+                {handProp === "sword" && (
+                  <g transform="translate(6, 56) rotate(-32)">
+                    <rect x="-4" y="-128" width="8" height="108" rx="3" fill="#e2e8f0" stroke="#94a3b8" strokeWidth="1.5" />
+                    <polygon points="-4,-126 4,-126 0,-142" fill="#f8fafc" />
+                    <rect x="-18" y="-22" width="36" height="8" rx="3" fill="#eab308" />
+                    <rect x="-4" y="-14" width="8" height="22" rx="3" fill="#78350f" />
+                  </g>
+                )}
+                {handProp === "torch" && (
+                  <g transform="translate(4, 54) rotate(-12)">
+                    <rect x="-4" y="-68" width="8" height="72" rx="3" fill="#78350f" />
+                    <rect x="-8" y="-76" width="16" height="12" rx="3" fill="#52525b" />
+                    <path
+                      d={`M -11 -76 Q 0 ${-116 - Math.sin(frame * 0.45) * 10} 11 -76 Z`}
+                      fill="#f97316"
+                    />
+                    <path
+                      d={`M -6 -76 Q 0 ${-102 - Math.cos(frame * 0.5) * 7} 6 -76 Z`}
+                      fill="#fef08a"
+                    />
+                  </g>
+                )}
+                {handProp === "scroll" && (
+                  <g transform="translate(8, 52) rotate(14)">
+                    <rect x="-14" y="-34" width="28" height="44" rx="5" fill="#fef3c7" stroke="#92400e" strokeWidth="2.5" />
+                    <line x1="-8" y1="-20" x2="8" y2="-20" stroke="#78350f" strokeWidth="2.5" />
+                    <line x1="-8" y1="-8" x2="8" y2="-8" stroke="#78350f" strokeWidth="2.5" />
+                  </g>
+                )}
+                {handProp === "book" && (
+                  <g transform="translate(8, 50) rotate(10)">
+                    <rect x="-16" y="-26" width="32" height="38" rx="4" fill="#1e3a8a" stroke="#facc15" strokeWidth="2.5" />
+                    <line x1="-12" y1="-16" x2="-12" y2="8" stroke="#fef9c3" strokeWidth="2" />
+                  </g>
+                )}
+                {handProp === "staff" && (
+                  <g transform="translate(4, 54) rotate(-8)">
+                    <rect x="-3.5" y="-135" width="7" height="185" rx="3.5" fill="#78350f" />
+                    <circle cx="0" cy="-140" r="9" fill={accentColor} />
+                  </g>
+                )}
+                {handProp === "shield" && (
+                  <g transform="translate(14, 40)">
+                    <ellipse cx="0" cy="0" rx="22" ry="30" fill="#ca8a04" stroke="#fef08a" strokeWidth="4" />
+                    <circle cx="0" cy="0" r="8" fill="#1e293b" />
+                  </g>
+                )}
+                {pose === "pointing" && handProp === "none" && (
                   <circle cx="4" cy="72" r={6 + Math.sin(frame / 5) * 2} fill={accentColor} opacity="0.92" />
                 )}
               </g>

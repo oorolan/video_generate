@@ -111,10 +111,57 @@ export const ShotTypeSchema = z.enum([
 ]);
 export type ShotType = z.infer<typeof ShotTypeSchema>;
 
+export const StoryAtmosphereSchema = z.enum([
+  "dawn_battle",
+  "night_camp",
+  "ancient_gate",
+  "city_modern",
+  "space_cosmos",
+  "sacred_light",
+  "nature_horizon",
+]);
+export type StoryAtmosphere = z.infer<typeof StoryAtmosphereSchema>;
+
+export const CelestialBodySchema = z.enum([
+  "none",
+  "sun_rays",
+  "moon_stars",
+  "solar_eclipse",
+  "divine_beam",
+]);
+export type CelestialBody = z.infer<typeof CelestialBodySchema>;
+
+export const StoryScenePropSchema = z.enum([
+  "none",
+  "quote_scroll",
+  "hourglass",
+  "energy_waves",
+  "falling_stones",
+  "debate_bubbles",
+  "sundial_sword",
+  "golden_scales",
+  "crowd_march",
+  "broken_chains",
+]);
+export type StorySceneProp = z.infer<typeof StoryScenePropSchema>;
+
+export const CharacterHandPropSchema = z.enum([
+  "none",
+  "sword",
+  "torch",
+  "scroll",
+  "staff",
+  "book",
+  "shield",
+]);
+export type CharacterHandProp = z.infer<typeof CharacterHandPropSchema>;
+
 export const SceneActorSchema = z.object({
   id: z.string(),
   archetype: CharacterArchetypeSchema,
   pose: CharacterPoseSchema.default("explaining"),
+  handProp: CharacterHandPropSchema.default("none"),
+  accentTint: z.string().optional(),
   roleLabel: z.string().optional(),
   xPercent: z.number().min(12).max(88).default(50),
   yPercent: z.number().min(20).max(85).default(64),
@@ -127,8 +174,13 @@ export const SceneAnimationSpecSchema = z.object({
   narratorVisible: z.boolean().default(false),
   character: CharacterArchetypeSchema.default("none"),
   characterPose: CharacterPoseSchema.default("explaining"),
-  actors: z.array(SceneActorSchema).max(3).default([]),
+  actors: z.array(SceneActorSchema).max(5).default([]),
   visualStyle: MotionVisualStyleSchema.default("flat_vector"),
+  atmosphere: StoryAtmosphereSchema.optional(),
+  celestialBody: CelestialBodySchema.default("none"),
+  sceneProp: StoryScenePropSchema.default("none"),
+  propText: z.string().max(180).optional(),
+  crowdCount: z.number().int().min(0).max(12).default(0),
   svgMotif: SvgMotifSchema.default("story_spark"),
   infographicTitle: z.string().optional(),
   infographicData: z.array(InfographicDatumSchema).max(4).default([]),

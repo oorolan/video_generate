@@ -223,12 +223,21 @@ export async function POST(req: Request) {
 
   const prefs = prefsRes.data;
   const hasActiveYoutube = Boolean(ytRes.data?.id);
-  const studio = StudioPreferencesSchema.parse(prefs?.studio_settings ?? {});
-  const subtitleStyle = SubtitleStyleSchema.parse(prefs?.default_subtitle_style ?? {});
+  const studio = StudioPreferencesSchema.parse({
+    ...(prefs?.studio_settings ?? {}),
+    visualPreset: "2d_characters",
+  });
+  const subtitleStyle = SubtitleStyleSchema.parse({
+    ...(prefs?.default_subtitle_style ?? {}),
+    position: "top",
+    wordsPerLine: 3,
+    uppercase: false,
+    backgroundColor: "rgba(4, 6, 12, 0.24)",
+  });
   const defaultLanguage = prefs?.default_language || "es";
   const defaultTone =
     prefs?.default_tone || composeToneDescription(studio.primaryTone, studio.secondaryTones);
-  const presetMap = resolveVisualPresetMapping(studio.visualPreset);
+  const presetMap = resolveVisualPresetMapping("2d_characters");
 
   let effectiveProvider = TtsProviderSchema.catch("edge_tts").parse(
     prefs?.default_tts_provider || "edge_tts",
@@ -338,10 +347,7 @@ Devuelve JSON con:
     const language =
       studio.preferenceMode === "strict" ? defaultLanguage : meta?.language || defaultLanguage;
     const tone = studio.preferenceMode === "strict" ? defaultTone : meta?.tone || defaultTone;
-    const templateId =
-      studio.preferenceMode === "strict"
-        ? presetMap.templateId
-        : meta?.recommendedTemplate || presetMap.templateId;
+    const templateId = presetMap.templateId;
     const hashtags = meta?.hashtags?.length ? meta.hashtags : ["#Shorts", "#Historia"];
 
     const { data: batch, error: batchErr } = await supabase
@@ -550,8 +556,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
     studio.preferenceMode === "strict" ? defaultLanguage : plan.language || defaultLanguage;
   const resolvedTone =
     studio.preferenceMode === "strict" ? defaultTone : plan.tone || defaultTone;
-  const resolvedTemplate =
-    studio.preferenceMode === "strict" ? presetMap.templateId : plan.recommendedTemplate;
+  const resolvedTemplate = presetMap.templateId;
 
   const isSingleSummary = decision === "single_summary";
   const isFullVideo = decision === "full_video";

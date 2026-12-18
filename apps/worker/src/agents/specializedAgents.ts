@@ -318,8 +318,29 @@ Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes
 3. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s, sincronizadas exactamente con lo que narra cada beat del guion.
 4. "imagePrompt" (EN INGLÉS, 22-40 palabras): describe con precisión visual qué escena, acción, personajes, objetos históricos/científicos/espirituales y ambiente se deben representar.
 5. "searchQuery": 2–4 palabras en inglés describiendo la escena literal.
-6. En CADA escena incluye "animation" con:
+6. En CADA escena incluye "animation" con el sistema modular cinematográfico v2:
    - visualStyle: "flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard" | "vector_characters"
+   - atmosphere: elige el escenario real de la escena según lo que narra el guion:
+     * "dawn_battle" (atardecer épico, historia antigua, batalla, desierto)
+     * "night_camp" (noche con estrellas, fogata, misterio, espera)
+     * "ancient_gate" (muralla, alianza, ciudad antigua, encuentro histórico)
+     * "city_modern" (presente, reflexión actual, sociedad, tecnología)
+     * "space_cosmos" (universo, creación, ciencia, Tierra, astronomía)
+     * "sacred_light" (revelación espiritual, luz celestial, milagro)
+     * "nature_horizon" (naturaleza, esperanza, paisaje amplio de día)
+   - celestialBody: "sun_rays" (sol con rayos giratorios) | "moon_stars" (luna y estrellas) | "solar_eclipse" (eclipse) | "divine_beam" (haz de luz vertical) | "none"
+   - sceneProp: prop animado específico cuando la frase lo amerite:
+     * "quote_scroll" (pergamino desplegándose — úsalo cuando cites un versículo, libro o frase célebre y pon la cita exacta en propText!)
+     * "hourglass" (reloj de arena — prisa, tiempo que se acaba, espera)
+     * "energy_waves" (ondas emitidas — llamado, oración, señal, voz poderosa)
+     * "falling_stones" (piedras/granizo cayendo — impacto desde el cielo)
+     * "debate_bubbles" (dos globos comparando ideas opuestas)
+     * "sundial_sword" (espada/eje marcando el paso de las horas)
+     * "golden_scales" (balanza — valor, justicia, oro vs algo superior)
+     * "broken_chains" (cadenas rompiéndose — liberación, rescate, redención)
+     * "none" (cuando protagonicen solo los personajes y el escenario)
+   - propText (opcional): cita breve o concepto en "${params.config.language}" cuando sceneProp="quote_scroll" (ej. "«Y no hubo día como aquel» — Josué 10:14").
+   - crowdCount: 0..10 (ej. 5-8 para mostrar multitud o ejército marchando en el horizonte cuando el guion hable de ejércitos, naciones o multitudes).
    - svgMotif: "city_network" | "growth_rocket" | "brain_idea" | "time_clock" | "security_shield" | "global_world" | "team_collab" | "story_spark" | "comic_panel" | "code_terminal" | "money_wealth"
    - infographicTitle (solo si visualStyle="infographics"): título corto en "${params.config.language}".
    - infographicData (solo si visualStyle="infographics"): 2 a 4 barras con cifras reales del guion.
@@ -327,10 +348,15 @@ Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes
    - narratorVisible: false
    - character: "none"
    - shotType: ALTERNA tomas en cada escena ("establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action")
-   - actors: ¡ESTO ES CLAVE PARA QUE EL VIDEO TENGA VIDA Y MOVIMIENTO! En al menos el 65% de las escenas (y en TODAS si dominantStyle === "vector_characters"), incluye 1 o 2 personajes vectoriales expresivos ("angel", "sage", "guardian", "knight", "astronaut", "explorer", "scientist", "robot", "villain") actuando lo que narra el guion con poses de movimiento REAL ("walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating"), xPercent: 25..75, yPercent: 65..74, scale: 0.78..1.1. Solo deja actors: [] en tomas de gráfica "infographics" o "close_up" de objeto puro.
+   - actors: ¡ESTO DA VIDA REAL AL VIDEO! Mantén un protagonista coherente en la historia (por ej. "knight"/"guardian" para guerreros/líderes, "sage" para sabios/profetas, "scientist" para ciencia, "explorer" para época moderna) e incluye 1 a 5 actores en al menos 75% de las escenas (en 2+ escenas coloca varios actores juntos cuando hablen de reyes/alianzas/debates!). Cada actor lleva:
+     * archetype: "angel" | "sage" | "guardian" | "knight" | "astronaut" | "explorer" | "scientist" | "robot" | "villain"
+     * pose: "walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating"
+     * handProp: "sword" | "torch" | "scroll" | "staff" | "book" | "shield" | "none" (¡usa antorchas en escenas nocturnas, espadas/escudos en acción, pergaminos/libros en citas o ciencia!)
+     * accentTint (opcional): hex de túnica para diferenciar personajes (ej. "#7c3aed", "#b91c1c", "#15803d", "#b45309")
+     * xPercent: 20..80, yPercent: 64..74, scale: 0.72..1.05, flipX: boolean
    - mood: "celestial" | "mystery" | "energy" | "tech" | "nature" | "dramatic"
    - accentColor: hex vibrante ("#FACC15", "#38BDF8", "#FB7185", "#34D399", "#C084FC")
-   - calloutBadge: opcional, máx 2-3 palabras SOLO en cambios clave de capítulo (vacío "" en la mayoría).
+   - calloutBadge: opcional, máx 2-3 palabras en "${params.config.language}" SOLO en cambios clave de capítulo (vacío "" en la mayoría).
    - cameraMove: varía en cada plano ("punch_in", "pan_left", "pan_right", "shake_impact", "parallax_float", "zoom_out")
    - sfxCue: "whoosh" | "whip" | "ding" | "vineBoom" | "uiSwitch" | "none"
    - visualFx: "light_burst" | "speed_lines" | "floating_embers" | "shockwave_ring" | "lightning" | "none"
@@ -400,6 +426,11 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
               characterPose: s.animation?.characterPose ?? "explaining",
               actors,
               visualStyle: s.animation?.visualStyle ?? data.dominantStyle ?? "flat_vector",
+              atmosphere: s.animation?.atmosphere,
+              celestialBody: s.animation?.celestialBody ?? "none",
+              sceneProp: s.animation?.sceneProp ?? "none",
+              propText: s.animation?.propText?.trim() || undefined,
+              crowdCount: s.animation?.crowdCount ?? 0,
               svgMotif: s.animation?.svgMotif ?? "story_spark",
               infographicTitle: s.animation?.infographicTitle,
               infographicData: s.animation?.infographicData ?? [],
@@ -418,7 +449,18 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     };
   });
 
-  const withCustomSvgArt = isAnimated
+  // Only generate custom raw SVGs for scenes that do not use our v2 modular scenarios/props
+  const needsFallbackSvg = isAnimated
+    ? enrichedScenes.some(
+        (s) =>
+          s.animation &&
+          (s.animation.visualStyle === "whiteboard" || s.animation.visualStyle === "line_art") &&
+          !s.animation.atmosphere &&
+          s.animation.sceneProp === "none" &&
+          !s.animation.svgMarkup,
+      )
+    : false;
+  const withCustomSvgArt = needsFallbackSvg
     ? await enrichScenesWithCustomSvgArt(enrichedScenes, params.script.title)
     : enrichedScenes;
 
@@ -580,7 +622,11 @@ export async function assetDirectorAgent(params: {
       sceneVisualStyle === "infographics" &&
       Boolean(scene.animation?.infographicData && scene.animation.infographicData.length > 0);
     const hasCustomSceneSvg = Boolean(scene.animation?.svgMarkup && scene.animation.svgMarkup.trim().length > 20);
-    if (isAnimatedTemplate && (hasInteractiveInfographic || hasCustomSceneSvg)) {
+    const hasModularV2 =
+      Boolean(scene.animation?.atmosphere) ||
+      (scene.animation?.sceneProp && scene.animation.sceneProp !== "none") ||
+      (scene.animation?.crowdCount ?? 0) > 0;
+    if (isAnimatedTemplate && (hasInteractiveInfographic || hasCustomSceneSvg || hasModularV2)) {
       return buildPureSvgSceneAsset(scene.id, i);
     }
 

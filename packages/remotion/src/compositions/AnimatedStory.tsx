@@ -27,6 +27,8 @@ import { AnimatedCaptions } from "../components/AnimatedCaptions.js";
 import { AnimatedCharacter } from "../components/AnimatedCharacter.js";
 import { AnimatedSvgFigure } from "../components/AnimatedSvgFigure.js";
 import { SceneVisualFx } from "../components/SceneVisualFx.js";
+import { StoryCrowdMarchLayer, StoryScenePropsLayer } from "../components/StorySceneProps.js";
+import { StoryStageScenarios, inferAtmosphereFromMood } from "../components/StoryStageScenarios.js";
 import { SvgMotionStyleBackdrop } from "../components/SvgMotionStyles.js";
 
 const TRANSITION_FRAMES = 8;
@@ -72,6 +74,9 @@ const StoryScene: React.FC<{
     characterPose: "explaining" as const,
     actors: [],
     visualStyle: "flat_vector" as const,
+    celestialBody: "none" as const,
+    sceneProp: "none" as const,
+    crowdCount: 0,
     svgMotif: "story_spark" as const,
     infographicData: [],
     shotType: "medium_shot" as const,
@@ -94,6 +99,8 @@ const StoryScene: React.FC<{
               id: "main-actor",
               archetype: anim.character,
               pose: anim.characterPose,
+              handProp: "none" as const,
+              accentTint: undefined,
               xPercent: 50,
               yPercent: 56,
               scale: 1,
@@ -110,6 +117,13 @@ const StoryScene: React.FC<{
 
   const cleanSvg = anim.svgMarkup ? sanitizeVectorSvg(anim.svgMarkup) : null;
   const cleanBgSvg = anim.sceneBackgroundSvg ? sanitizeVectorSvg(anim.sceneBackgroundSvg) : null;
+  const sceneProp = anim.sceneProp ?? "none";
+  const useModularScenario =
+    !hasExternalMedia &&
+    anim.visualStyle !== "infographics" &&
+    anim.visualStyle !== "whiteboard" &&
+    anim.visualStyle !== "line_art";
+  const resolvedAtmosphere = anim.atmosphere ?? inferAtmosphereFromMood(anim.mood);
 
   // Deterministic camera rig driven by noise2D + interpolate + spring
   const cameraMove = anim.cameraMove || "parallax_float";
@@ -203,6 +217,12 @@ const StoryScene: React.FC<{
               }}
             />
           </AbsoluteFill>
+        ) : useModularScenario ? (
+          <StoryStageScenarios
+            atmosphere={resolvedAtmosphere}
+            celestialBody={anim.celestialBody ?? "none"}
+            accentColor={anim.accentColor}
+          />
         ) : (
           <SvgMotionStyleBackdrop
             visualStyle={anim.visualStyle || "flat_vector"}
@@ -213,7 +233,7 @@ const StoryScene: React.FC<{
             infographicData={anim.infographicData}
             whiteboardCaption={anim.whiteboardCaption}
             hasActors={actorsToRender.length > 0}
-            suppressMotif={Boolean(cleanSvg)}
+            suppressMotif={Boolean(cleanSvg) || sceneProp !== "none"}
           />
         )}
 
@@ -283,33 +303,51 @@ const StoryScene: React.FC<{
         </div>
       )}
 
-      {/* Plane 2 + 3 (0.65x / 1.0x parallax): Character Action Stage */}
+      {/* Plane 1.5: Horizon crowd / marching army */}
+      {(anim.crowdCount ?? 0) > 0 && (
+        <StoryCrowdMarchLayer
+          crowdCount={anim.crowdCount ?? 0}
+          accentColor={anim.accentColor}
+        />
+      )}
+
+      {/* Plane 2 + 3 (0.65x / 1.0x parallax): Props + Character Action Stage */}
       <AbsoluteFill
         style={{
           transform: `translate3d(${camPanX + shakeX}px, ${shakeY}px, 0) scale(${camZoom})`,
           zIndex: 20,
         }}
       >
-        {!hasExternalMedia && cleanSvg && (
-          <div
-            style={{
-              position: "absolute",
-              top: actorsToRender.length > 0 ? 195 : 270,
-              left: 48,
-              right: 48,
-              height: actorsToRender.length > 0 ? 540 : 720,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              transform: `translateX(${camPanX * -0.28}px)`,
-            }}
-          >
-            <AnimatedSvgFigure
-              svgMarkup={cleanSvg}
-              accentColor={anim.accentColor}
-              hasActors={actorsToRender.length > 0}
-            />
-          </div>
+        {sceneProp !== "none" ? (
+          <StoryScenePropsLayer
+            sceneProp={sceneProp}
+            propText={anim.propText}
+            accentColor={anim.accentColor}
+            crowdCount={anim.crowdCount ?? 0}
+          />
+        ) : (
+          !hasExternalMedia &&
+          cleanSvg && (
+            <div
+              style={{
+                position: "absolute",
+                top: actorsToRender.length > 0 ? 195 : 270,
+                left: 48,
+                right: 48,
+                height: actorsToRender.length > 0 ? 540 : 720,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                transform: `translateX(${camPanX * -0.28}px)`,
+              }}
+            >
+              <AnimatedSvgFigure
+                svgMarkup={cleanSvg}
+                accentColor={anim.accentColor}
+                hasActors={actorsToRender.length > 0}
+              />
+            </div>
+          )
         )}
 
         {actorsToRender.map((actor, actorIdx) => {
@@ -353,7 +391,9 @@ const StoryScene: React.FC<{
                   archetype={actor.archetype}
                   pose={actor.pose}
                   accentColor={anim.accentColor}
-                  compact={(!hasExternalMedia && Boolean(cleanSvg)) || actorsToRender.length > 1}
+                  handProp={actor.handProp ?? "none"}
+                  accentTint={actor.accentTint}
+                  compact={(!hasExternalMedia && (Boolean(cleanSvg) || sceneProp !== "none")) || actorsToRender.length > 1}
                   isSpeaking={isSpeaking && actorIdx === 0}
                   flipX={actor.flipX}
                   sketchOutline={anim.visualStyle === "whiteboard"}
@@ -407,13 +447,18 @@ export const AnimatedStory: React.FC<RemotionVideoProps> = (props) => {
                   id: "hero",
                   archetype: "explorer",
                   pose: "pointing",
+                  handProp: "torch",
                   xPercent: 50,
-                  yPercent: 48,
+                  yPercent: 64,
                   scale: 1,
                   flipX: false,
                 },
               ],
               visualStyle: "flat_vector",
+              atmosphere: "dawn_battle",
+              celestialBody: "sun_rays",
+              sceneProp: "none",
+              crowdCount: 0,
               svgMotif: "story_spark",
               infographicData: [],
               mood: "celestial",

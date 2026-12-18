@@ -57,12 +57,17 @@ const DEFAULT_PREFS: PreferencesPayloadState = {
   default_niche: "curiosidades y tecnologia",
   default_tts_provider: "edge_tts",
   default_voice_id: "es-MX-DaliaNeural",
-  default_subtitle_style: SubtitleStyleSchema.parse({}),
+  default_subtitle_style: SubtitleStyleSchema.parse({
+    position: "top",
+    wordsPerLine: 3,
+    uppercase: false,
+    backgroundColor: "rgba(4, 6, 12, 0.24)",
+  }),
   default_pixel_intensity: 0,
   default_platforms: ["youtube"],
   default_publish_mode: "review_first",
   dry_run_publish: true,
-  studio_settings: StudioPreferencesSchema.parse({}),
+  studio_settings: StudioPreferencesSchema.parse({ visualPreset: "2d_characters" }),
 };
 
 const DEFAULT_CAPABILITIES: CapabilitiesInfo = {

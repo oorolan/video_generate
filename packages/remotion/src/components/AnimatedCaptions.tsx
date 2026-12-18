@@ -127,6 +127,11 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
     config: { damping: 14, stiffness: 220, mass: 0.6 },
   });
 
+  const hasCustomDarkBox =
+    style.backgroundColor &&
+    style.backgroundColor !== "rgba(0,0,0,0.45)" &&
+    style.backgroundColor !== "rgba(4, 6, 12, 0.76)";
+
   return (
     <div
       dir={direction}
@@ -140,15 +145,19 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
         flexWrap: "wrap",
         justifyContent: "center",
         alignItems: "center",
-        gap: "12px 20px",
-        padding: "14px 24px",
-        borderRadius: 20,
+        gap: "10px 18px",
+        padding: lightBackground || hasCustomDarkBox ? "14px 24px" : "8px 16px",
+        borderRadius: 18,
         backgroundColor: lightBackground
-          ? "rgba(15, 23, 42, 0.92)"
-          : style.backgroundColor || "rgba(4, 6, 12, 0.76)",
+          ? "rgba(15, 23, 42, 0.88)"
+          : hasCustomDarkBox
+            ? style.backgroundColor
+            : "rgba(4, 6, 12, 0.24)",
         boxShadow: lightBackground
           ? "0 12px 28px rgba(15, 23, 42, 0.25)"
-          : "0 12px 32px rgba(0, 0, 0, 0.45)",
+          : hasCustomDarkBox
+            ? "0 12px 32px rgba(0, 0, 0, 0.45)"
+            : "none",
         zIndex: 35,
       }}
     >
