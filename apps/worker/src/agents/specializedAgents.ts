@@ -454,9 +454,12 @@ async function enrichScenesWithCustomSvgArt(
   if (targets.length === 0) return scenes;
 
   const svgMap = new Map<string, string>();
-  const batchSize = 5;
+  const batchSize = 10;
 
   for (let start = 0; start < targets.length; start += batchSize) {
+    if (start > 0) {
+      await new Promise((r) => setTimeout(r, 1500));
+    }
     const chunk = targets.slice(start, start + batchSize);
     const chunkBrief = chunk.map((s) => ({
       sceneId: s.id,

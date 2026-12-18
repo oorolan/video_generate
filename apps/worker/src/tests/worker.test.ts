@@ -14,6 +14,7 @@ import {
 } from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
+import { classifyQuotaError } from "../agents/geminiClient.js";
 import { buildRemotionProps } from "../orchestrator.js";
 
 test("estimateWordTimings distributes words across audio duration", () => {
@@ -479,4 +480,13 @@ test("evaluateSlideshowRisk flags repeated svgMotif across 5+ animated_story sce
 
   const report = evaluateSlideshowRisk(sameMotif);
   assert.ok(report.reasons.some((r) => r.includes("svgMotif")));
+});
+
+test("classifyQuotaError separates daily PerDay exhaustion from FreeTier RPM throttling", () => {
+  const daily = classifyQuotaError(new Error("429 GenerateRequestsPerDayPerProjectPerModel-FreeTier exceeded"));
+  assert.equal(daily?.kind, "dead");
+  const rpm = classifyQuotaError(new Error("429 GenerateRequestsPerMinutePerProjectPerModel-FreeTier exceeded"));
+  assert.equal(rpm?.kind, "rpm");
+  const retired = classifyQuotaError(new Error("404 models/gemini-2.5-flash is no longer available"));
+  assert.equal(retired?.kind, "dead");
 });

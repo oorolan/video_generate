@@ -22,6 +22,8 @@ export function getGeminiClient(): GoogleGenAI {
 
 // Cooldown map for models that hit rate-limit (429) or don't exist (404) so retries skip straight to healthy models.
 const modelCooldownUntil = new Map<string, number>();
+// Separate permanent/daily-exhausted tracker so fallback NEVER loops back to a dead PerDay/404 model.
+const dailyExhaustedModels = new Map<string, number>();
 
 function isTransientGeminiError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
@@ -45,14 +47,18 @@ function isTransientGeminiError(err: unknown): boolean {
   );
 }
 
-function isQuotaOrUnavailableError(err: unknown): { skipMs: number } | null {
+export function classifyQuotaError(err: unknown): { kind: "dead" | "rpm"; skipMs: number } | null {
   const msg = err instanceof Error ? err.message : String(err);
   if (msg.includes("404") || msg.includes("no longer available")) {
-    return { skipMs: 6 * 60 * 60_000 };
+    return { kind: "dead", skipMs: 6 * 60 * 60_000 };
   }
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("quota")) {
-    const isDaily = msg.includes("PerDay") || msg.includes("FreeTier");
-    return { skipMs: isDaily ? 30 * 60_000 : 90_000 };
+    // Only treat as daily-exhausted if Google explicitly says PerDay or RequestsPerDay (do NOT confuse FreeTier RPM with PerDay!)
+    const isDaily = /RequestsPerDay|PerDay/i.test(msg);
+    if (isDaily) {
+      return { kind: "dead", skipMs: 60 * 60_000 };
+    }
+    return { kind: "rpm", skipMs: 35_000 };
   }
   return null;
 }
@@ -71,28 +77,45 @@ export async function generateStructuredJson<T>(params: {
       primaryModel,
       "gemini-3.1-flash-lite",
       "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite-preview",
       "gemini-flash-lite-latest",
+      "gemini-3-flash-preview",
       "gemini-flash-latest",
+      "gemini-3.7-flash",
     ]),
   );
 
   let allowGrounding = Boolean(params.useSearchGrounding);
   let jsonParseError: unknown = null;
   let lastError: unknown = null;
-  const attemptedDeadInThisCall = new Set<string>();
+  const attemptedInThisCall = new Set<string>();
 
-  const pickModel = () => {
+  const pickModel = (): { model: string; waitedForRpm: boolean } => {
     const now = Date.now();
-    const healthy = allCandidates.filter(
-      (m) => !attemptedDeadInThisCall.has(m) && (modelCooldownUntil.get(m) ?? 0) <= now,
+    const notDailyDead = allCandidates.filter((m) => (dailyExhaustedModels.get(m) ?? 0) <= now);
+    const pool = notDailyDead.length > 0 ? notDailyDead : allCandidates;
+
+    const healthy = pool.filter(
+      (m) => !attemptedInThisCall.has(m) && (modelCooldownUntil.get(m) ?? 0) <= now,
     );
-    if (healthy.length > 0) return healthy[0];
-    const fallback = allCandidates.filter((m) => !attemptedDeadInThisCall.has(m));
-    return fallback[0] ?? allCandidates[0];
+    if (healthy.length > 0) return { model: healthy[0], waitedForRpm: false };
+
+    const notTriedYet = pool.filter((m) => !attemptedInThisCall.has(m));
+    if (notTriedYet.length > 0) return { model: notTriedYet[0], waitedForRpm: false };
+
+    // All non-daily-dead models were tried once: reset call attempt set and pause for RPM window
+    attemptedInThisCall.clear();
+    return { model: pool[0], waitedForRpm: true };
   };
 
-  for (let attempt = 1; attempt <= 7; attempt++) {
-    const activeModel = pickModel();
+  for (let attempt = 1; attempt <= 9; attempt++) {
+    const picked = pickModel();
+    const activeModel = picked.model;
+    if (picked.waitedForRpm) {
+      console.warn(`[gemini] Todos los modelos en enfriamiento RPM; esperando 12s antes de usar ${activeModel}...`);
+      await new Promise((r) => setTimeout(r, 12_000));
+    }
+
     const promptWithHint = jsonParseError
       ? `${params.userPrompt}\n\nIMPORTANT: Return ONLY valid JSON matching the requested schema. Previous error: ${String(jsonParseError)}`
       : params.userPrompt;
@@ -112,21 +135,29 @@ export async function generateStructuredJson<T>(params: {
       });
     } catch (apiErr) {
       lastError = apiErr;
-      const quotaSkip = isQuotaOrUnavailableError(apiErr);
-      if (quotaSkip) {
-        modelCooldownUntil.set(activeModel, Date.now() + quotaSkip.skipMs);
-        attemptedDeadInThisCall.add(activeModel);
-        console.warn(`[gemini] ${activeModel} sin cuota/no disponible; cambiando al siguiente modelo.`);
+      const quota = classifyQuotaError(apiErr);
+      if (quota?.kind === "dead") {
+        dailyExhaustedModels.set(activeModel, Date.now() + quota.skipMs);
+        attemptedInThisCall.add(activeModel);
+        console.warn(`[gemini] ${activeModel} sin cuota diaria o retirado; descartado del pool.`);
         if (allowGrounding) allowGrounding = false;
         continue;
       }
+      if (quota?.kind === "rpm") {
+        modelCooldownUntil.set(activeModel, Date.now() + quota.skipMs);
+        attemptedInThisCall.add(activeModel);
+        console.warn(`[gemini] ${activeModel} en límite por minuto (RPM); rotando al siguiente modelo.`);
+        if (allowGrounding) allowGrounding = false;
+        await new Promise((r) => setTimeout(r, 1500));
+        continue;
+      }
       if (allowGrounding && isTransientGeminiError(apiErr)) {
-        console.warn("[gemini] Google Search grounding lento o sin cuota; continuando sin búsqueda web.");
+        console.warn("[gemini] Google Search grounding lento o no disponible; continuando sin búsqueda web.");
         allowGrounding = false;
         continue;
       }
       if (isTransientGeminiError(apiErr)) {
-        attemptedDeadInThisCall.add(activeModel);
+        attemptedInThisCall.add(activeModel);
         const waitMs = Math.min(4000, 1000 * attempt);
         console.warn(`[gemini] Error transitorio en ${activeModel} (${apiErr instanceof Error ? apiErr.name : "err"}), probando siguiente en ${waitMs}ms...`);
         await new Promise((r) => setTimeout(r, waitMs));
@@ -155,7 +186,7 @@ export async function generateStructuredJson<T>(params: {
       lastError = err;
       // Disable search grounding on parse failure so the retry enforces strict JSON mode, and rotate model
       allowGrounding = false;
-      attemptedDeadInThisCall.add(activeModel);
+      attemptedInThisCall.add(activeModel);
     }
   }
 

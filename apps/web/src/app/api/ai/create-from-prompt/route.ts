@@ -274,7 +274,10 @@ ${
       userKeys.geminiModel || "gemini-3.1-flash-lite",
       "gemini-3.1-flash-lite",
       "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite-preview",
       "gemini-flash-lite-latest",
+      "gemini-3-flash-preview",
+      "gemini-flash-latest",
     ]),
   );
 
