@@ -2,14 +2,14 @@ import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { WordTiming } from "@video-gen/shared";
-import ffmpegStatic from "ffmpeg-static";
+import { resolveFfmpegPath } from "./ffmpegPath.js";
 import { workerEnv } from "../env.js";
 import { alignWordsToScript } from "./captionAligner.js";
 
 const execFileAsync = promisify(execFile);
 
 export async function measureAudioDurationSec(audioPath: string): Promise<number> {
-  const ffmpegPath = ffmpegStatic as unknown as string;
+  const ffmpegPath = resolveFfmpegPath();
   if (!ffmpegPath) return 30;
   try {
     // ffmpeg -i <file> prints "Duration: HH:MM:SS.xx" to stderr and exits non-zero when no output is given

@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { encryptSecret } from "@video-gen/shared/crypto";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { resolveRequestBaseUrl, resolveYouTubeRedirectUri } from "@/lib/oauthRedirect";
 import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
 const FALLBACK_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -15,7 +16,7 @@ function safeCompare(a: string, b: string): boolean {
 }
 
 export async function GET(req: Request) {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const baseUrl = resolveRequestBaseUrl(req);
   const { searchParams } = new URL(req.url);
 
   const oauthError = searchParams.get("error");
@@ -48,8 +49,7 @@ export async function GET(req: Request) {
   }
 
   const userKeys = await getUserResolvedKeys(supabase, user.id);
-  const redirectUri =
-    userKeys.googleRedirectUri || `${baseUrl}/api/oauth/youtube/callback`;
+  const redirectUri = resolveYouTubeRedirectUri(baseUrl, userKeys.googleRedirectUri);
 
   const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",

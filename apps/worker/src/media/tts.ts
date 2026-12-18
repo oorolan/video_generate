@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { TtsProvider, WordTiming } from "@video-gen/shared";
-import ffmpegStatic from "ffmpeg-static";
+import { resolveFfmpegPath } from "./ffmpegPath.js";
 import { MsEdgeTTS, OUTPUT_FORMAT } from "msedge-tts";
 import { getActiveUserKeys } from "../userKeysContext.js";
 import { measureAudioDurationSec } from "./whisper.js";
@@ -61,7 +61,7 @@ export function splitTextIntoTtsChunks(text: string, maxChars = 2400): string[] 
 }
 
 async function concatAudioFiles(parts: string[], outPath: string): Promise<void> {
-  const ffmpegPath = ffmpegStatic as unknown as string;
+  const ffmpegPath = resolveFfmpegPath();
   if (!ffmpegPath || parts.length === 0) return;
   const ins: string[] = [];
   const streams: string[] = [];

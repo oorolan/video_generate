@@ -33,4 +33,4 @@ Plataforma web full-stack para generar videos verticales (`9:16`, `1080×1920`) 
 ## Despliegue
 
 - **Web (`apps/web`):** Conecta el repositorio en **Vercel** con Root Directory `apps/web` y las variables públicas/OAuth de Supabase y Google (YouTube).
-- **Worker (`apps/worker`):** Despliega en Railway, Fly.io, Render o un VPS con Node 20+ y las variables de Supabase (`SUPABASE_SERVICE_ROLE_KEY`), `GEMINI_API_KEY` y `TOKEN_ENCRYPTION_KEY`.
+- **Worker (`apps/worker`):** Despliega en Railway, Fly.io, Render o un VPS con Node 20+ y las variables de Supabase (`SUPABASE_SERVICE_ROLE_KEY`), `GEMINI_API_KEY` y `TOKEN_ENCRYPTION_KEY`. **Sin worker encendido los videos se quedan en cola al 0%** (Vercel no puede ejecutarlo). Guía paso a paso y Dockerfile: [`docs/deploy-worker.md`](docs/deploy-worker.md).

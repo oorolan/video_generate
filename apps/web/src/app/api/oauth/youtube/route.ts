@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { resolveRequestBaseUrl, resolveYouTubeRedirectUri } from "@/lib/oauthRedirect";
 import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
-export async function GET() {
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+export async function GET(req: Request) {
+  const baseUrl = resolveRequestBaseUrl(req);
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -13,8 +14,7 @@ export async function GET() {
 
   const userKeys = await getUserResolvedKeys(supabase, user.id);
   const clientId = userKeys.googleClientId;
-  const redirectUri =
-    userKeys.googleRedirectUri || `${baseUrl}/api/oauth/youtube/callback`;
+  const redirectUri = resolveYouTubeRedirectUri(baseUrl, userKeys.googleRedirectUri);
 
   if (!clientId) {
     return NextResponse.redirect(

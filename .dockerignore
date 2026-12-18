@@ -1,0 +1,16 @@
+**/node_modules
+**/dist
+**/.next
+**/.vercel
+**/*.tsbuildinfo
+.git
+.agents
+docs
+.env
+.env.*
+!.env.example
+**/*.mp4
+**/*.mp3
+**/*.wav
+**/*.log
+

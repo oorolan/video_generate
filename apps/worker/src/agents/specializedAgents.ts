@@ -349,6 +349,7 @@ Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes
    - character: "none"
    - shotType: ALTERNA tomas en cada escena ("establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action")
    - actors: ¡ESTO DA VIDA REAL AL VIDEO! Mantén un protagonista coherente en la historia (por ej. "knight"/"guardian" para guerreros/líderes, "sage" para sabios/profetas, "scientist" para ciencia, "explorer" para época moderna) e incluye 1 a 5 actores en al menos 75% de las escenas (en 2+ escenas coloca varios actores juntos cuando hablen de reyes/alianzas/debates!). Cada actor lleva:
+     * id: string corto único (ej. "actor-1")
      * archetype: "angel" | "sage" | "guardian" | "knight" | "astronaut" | "explorer" | "scientist" | "robot" | "villain"
      * pose: "walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating"
      * handProp: "sword" | "torch" | "scroll" | "staff" | "book" | "shield" | "none" (¡usa antorchas en escenas nocturnas, espadas/escudos en acción, pergaminos/libros en citas o ciencia!)
@@ -361,7 +362,7 @@ Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes
    - sfxCue: "whoosh" | "whip" | "ding" | "vineBoom" | "uiSwitch" | "none"
    - visualFx: "light_burst" | "speed_lines" | "floating_embers" | "shockwave_ring" | "lightning" | "none"
 - Si es "gameplay_pixelated": visualType = "gameplay_loop" o "pixel_art", pixelEffect = true.
-Devuelve JSON con: templateId, dominantStyle, musicMood, pixelIntensity, crtEffect, scenes (id, beatId, startSec, endSec, visualType, searchQuery, imagePrompt, transition, pixelEffect, animation).`,
+Devuelve JSON con: templateId, dominantStyle, musicMood, pixelIntensity, crtEffect, scenes (id como string ej. "scene-1", beatId como string exacto del beat, startSec, endSec, visualType estrictamente "ai_image" | "stock_video" | "pixel_art" | "gameplay_loop" —usa "ai_image" en animated_story—, searchQuery, imagePrompt, transition estrictamente "cut" | "fade" | "zoom_in" | "zoom_out" | "slide", pixelEffect, animation).`,
       userPrompt: `Título: ${params.script.title}
 Guion completo: ${summarizeLongTextForPrompt(params.script.fullNarration, 5500)}
 Beats:

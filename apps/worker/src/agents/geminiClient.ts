@@ -49,18 +49,31 @@ function isTransientGeminiError(err: unknown): boolean {
 
 export function classifyQuotaError(err: unknown): { kind: "dead" | "rpm"; skipMs: number } | null {
   const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes("404") || msg.includes("no longer available")) {
+  if (
+    msg.includes("404") ||
+    msg.includes("NOT_FOUND") ||
+    msg.includes("is not found") ||
+    msg.includes("no longer available")
+  ) {
     return { kind: "dead", skipMs: 6 * 60 * 60_000 };
   }
   if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("quota")) {
-    // Only treat as daily-exhausted if Google explicitly says PerDay or RequestsPerDay (do NOT confuse FreeTier RPM with PerDay!)
-    const isDaily = /RequestsPerDay|PerDay/i.test(msg);
+    // Only treat as daily-exhausted if Google explicitly says PerDay, RequestsPerDay, or limit: 0
+    const isDaily = /RequestsPerDay|PerDay|limit:\s*0/i.test(msg);
     if (isDaily) {
       return { kind: "dead", skipMs: 60 * 60_000 };
     }
     return { kind: "rpm", skipMs: 35_000 };
   }
   return null;
+}
+
+function summarizeSchemaError(err: unknown): string {
+  if (err && typeof err === "object" && "issues" in err && Array.isArray((err as { issues: unknown[] }).issues)) {
+    const issues = (err as { issues: Array<{ path?: Array<string | number>; message?: string }> }).issues.slice(0, 4);
+    return issues.map((i) => `${(i.path ?? []).join(".") || "root"}: ${i.message ?? "invalid"}`).join("; ");
+  }
+  return String(err).slice(0, 300);
 }
 
 export async function generateStructuredJson<T>(params: {
@@ -80,8 +93,6 @@ export async function generateStructuredJson<T>(params: {
       "gemini-3.1-flash-lite-preview",
       "gemini-flash-lite-latest",
       "gemini-3-flash-preview",
-      "gemini-flash-latest",
-      "gemini-3.7-flash",
     ]),
   );
 
@@ -108,7 +119,7 @@ export async function generateStructuredJson<T>(params: {
     return { model: pool[0], waitedForRpm: true };
   };
 
-  for (let attempt = 1; attempt <= 9; attempt++) {
+  for (let attempt = 1; attempt <= 10; attempt++) {
     const picked = pickModel();
     const activeModel = picked.model;
     if (picked.waitedForRpm) {
@@ -117,7 +128,7 @@ export async function generateStructuredJson<T>(params: {
     }
 
     const promptWithHint = jsonParseError
-      ? `${params.userPrompt}\n\nIMPORTANT: Return ONLY valid JSON matching the requested schema. Previous error: ${String(jsonParseError)}`
+      ? `${params.userPrompt}\n\nIMPORTANT: Return ONLY valid JSON matching the requested schema. Fix: ${summarizeSchemaError(jsonParseError)}`
       : params.userPrompt;
 
     let response;
@@ -126,7 +137,7 @@ export async function generateStructuredJson<T>(params: {
         model: activeModel,
         contents: promptWithHint,
         config: {
-          abortSignal: AbortSignal.timeout(110_000),
+          abortSignal: AbortSignal.timeout(45_000),
           systemInstruction: params.systemPrompt,
           responseMimeType: allowGrounding ? undefined : "application/json",
           tools: allowGrounding ? [{ googleSearch: {} }] : undefined,
@@ -158,7 +169,15 @@ export async function generateStructuredJson<T>(params: {
       }
       if (isTransientGeminiError(apiErr)) {
         attemptedInThisCall.add(activeModel);
-        const waitMs = Math.min(4000, 1000 * attempt);
+        const isTimeout =
+          (apiErr instanceof Error && apiErr.name === "AbortError") ||
+          /TIMEOUT|aborted/i.test(apiErr instanceof Error ? apiErr.message : String(apiErr));
+        if (isTimeout) {
+          modelCooldownUntil.set(activeModel, Date.now() + 5 * 60_000);
+        } else {
+          modelCooldownUntil.set(activeModel, Date.now() + 15_000);
+        }
+        const waitMs = isTimeout ? 500 : Math.min(4000, 1000 * attempt);
         console.warn(`[gemini] Error transitorio en ${activeModel} (${apiErr instanceof Error ? apiErr.name : "err"}), probando siguiente en ${waitMs}ms...`);
         await new Promise((r) => setTimeout(r, waitMs));
         continue;

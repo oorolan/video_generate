@@ -156,8 +156,40 @@ export const CharacterHandPropSchema = z.enum([
 ]);
 export type CharacterHandProp = z.infer<typeof CharacterHandPropSchema>;
 
+const coerceStringId = z.union([z.string(), z.number()]).transform((v) => String(v));
+
+const VALID_VISUAL_TYPES = ["gameplay_loop", "pixel_art", "stock_video", "ai_image"] as const;
+const VALID_TRANSITIONS = ["cut", "fade", "zoom_in", "zoom_out", "slide"] as const;
+
+function normalizeVisualType(raw: unknown): (typeof VALID_VISUAL_TYPES)[number] {
+  if (typeof raw === "string") {
+    const v = raw.trim().toLowerCase();
+    if ((VALID_VISUAL_TYPES as readonly string[]).includes(v)) {
+      return v as (typeof VALID_VISUAL_TYPES)[number];
+    }
+    if (v.includes("pixel")) return "pixel_art";
+    if (v.includes("gameplay")) return "gameplay_loop";
+    if (v.includes("video") || v.includes("stock")) return "stock_video";
+  }
+  return "ai_image";
+}
+
+function normalizeTransition(raw: unknown): (typeof VALID_TRANSITIONS)[number] {
+  if (typeof raw === "string") {
+    const v = raw.trim().toLowerCase();
+    if ((VALID_TRANSITIONS as readonly string[]).includes(v)) {
+      return v as (typeof VALID_TRANSITIONS)[number];
+    }
+    if (v.startsWith("slide")) return "slide";
+    if (v.includes("dissolve") || v.includes("crossfade") || v.includes("fade")) return "fade";
+    if (v.includes("out")) return "zoom_out";
+    if (v.includes("zoom")) return "zoom_in";
+  }
+  return "zoom_in";
+}
+
 export const SceneActorSchema = z.object({
-  id: z.string(),
+  id: coerceStringId.default("actor"),
   archetype: CharacterArchetypeSchema,
   pose: CharacterPoseSchema.default("explaining"),
   handProp: CharacterHandPropSchema.default("none"),
@@ -296,18 +328,29 @@ export const WordTimingSchema = z.object({
 });
 export type WordTiming = z.infer<typeof WordTimingSchema>;
 
+const ResearchSourceSchema = z.preprocess(
+  (raw) => {
+    if (typeof raw === "string") {
+      const trimmed = raw.trim();
+      return /^https?:\/\//i.test(trimmed) ? { title: trimmed, url: trimmed } : { title: trimmed || "Fuente" };
+    }
+    return raw;
+  },
+  z.object({ title: z.string(), url: z.string().optional() }),
+);
+
 export const ResearchStageOutputSchema = z.object({
   niche: z.string(),
   angle: z.string(),
   trendingHooks: z.array(z.string()).min(1),
   keyFacts: z.array(z.string()).min(1),
   recommendedTemplate: TemplateIdSchema,
-  sources: z.array(z.object({ title: z.string(), url: z.string().optional() })).default([]),
+  sources: z.array(ResearchSourceSchema).default([]),
 });
 export type ResearchStageOutput = z.infer<typeof ResearchStageOutputSchema>;
 
 export const ScriptBeatSchema = z.object({
-  id: z.string(),
+  id: coerceStringId,
   label: z.enum(["hook", "context", "body", "twist", "cta"]),
   text: z.string().min(1),
   durationSec: z.number().positive(),
@@ -326,14 +369,14 @@ export const ScriptStageOutputSchema = z.object({
 export type ScriptStageOutput = z.infer<typeof ScriptStageOutputSchema>;
 
 export const ScenePlanItemSchema = z.object({
-  id: z.string(),
-  beatId: z.string(),
+  id: coerceStringId,
+  beatId: coerceStringId,
   startSec: z.number().min(0),
   endSec: z.number().positive(),
-  visualType: z.enum(["gameplay_loop", "pixel_art", "stock_video", "ai_image"]),
+  visualType: z.preprocess(normalizeVisualType, z.enum(VALID_VISUAL_TYPES)),
   searchQuery: z.string(),
   imagePrompt: z.string(),
-  transition: z.enum(["cut", "fade", "zoom_in", "zoom_out", "slide"]).default("zoom_in"),
+  transition: z.preprocess(normalizeTransition, z.enum(VALID_TRANSITIONS)).default("zoom_in"),
   pixelEffect: z.boolean().default(false),
   overlayText: z.string().optional(),
   animation: SceneAnimationSpecSchema.optional(),

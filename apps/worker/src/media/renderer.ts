@@ -8,12 +8,28 @@ import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/renderer";
 import { COMPOSITION_ID } from "@video-gen/remotion";
 import type { RemotionVideoProps } from "@video-gen/shared";
-import ffmpegStatic from "ffmpeg-static";
+import { resolveFfmpegPath } from "./ffmpegPath.js";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
 
 let cachedBundleUrl: string | null = null;
+
+type ChromiumGl = "angle" | "swangle" | "angle-egl" | "egl" | "swiftshader" | "vulkan";
+const CHROMIUM_GL_VALUES: ChromiumGl[] = ["angle", "swangle", "angle-egl", "egl", "swiftshader", "vulkan"];
+
+/**
+ * Linux servers (Docker/Railway) have no GPU: Remotion recommends `swangle` there.
+ * Desktop (Windows/macOS) keeps `angle`. Override with REMOTION_GL.
+ */
+export function resolveChromiumGl(
+  envValue = process.env.REMOTION_GL,
+  platform: NodeJS.Platform = process.platform,
+): ChromiumGl {
+  const wanted = envValue?.trim() as ChromiumGl | undefined;
+  if (wanted && CHROMIUM_GL_VALUES.includes(wanted)) return wanted;
+  return platform === "linux" ? "swangle" : "angle";
+}
 let cachedNvencSupport: boolean | null = null;
 
 async function getRemotionBundle(): Promise<string> {
@@ -146,7 +162,7 @@ export async function renderAndPostProcessVideo(params: {
       inputProps: renderProps as unknown as Record<string, unknown>,
       concurrency: Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2) || 2)),
       chromiumOptions: {
-        gl: "angle",
+        gl: resolveChromiumGl(),
       },
       cancelSignal,
       onProgress: ({ progress }) => {
@@ -167,7 +183,7 @@ export async function renderAndPostProcessVideo(params: {
     throw new Error("JOB_CANCELLED_BY_USER");
   }
 
-  const ffmpegPath = ffmpegStatic as unknown as string;
+  const ffmpegPath = resolveFfmpegPath();
   if (!ffmpegPath) {
     return { finalVideoPath: rawVideoPath, thumbnailPath };
   }

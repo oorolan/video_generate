@@ -7,6 +7,7 @@ import {
   CreateFromPromptInputSchema,
   EnhancePromptOutputSchema,
   RemotionVideoPropsSchema,
+  ResearchStageOutputSchema,
   ScenesStageOutputSchema,
   analyzeTextLength,
   detectExplicitVerbatimIntent,
@@ -255,6 +256,31 @@ test("ScenesStageOutputSchema supports 6 SVG motion styles, infographic data, an
     ],
   });
   assert.equal(legacy.dominantStyle, "flat_vector");
+
+  const llmCoerced = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "dramatic",
+    scenes: [
+      {
+        id: 1,
+        beatId: 1,
+        startSec: 0,
+        endSec: 4,
+        visualType: "vector_characters",
+        searchQuery: "ancient temple",
+        imagePrompt: "Ancient stone temple",
+        transition: "slide_left",
+        animation: {
+          actors: [{ archetype: "knight", pose: "walking" }],
+        },
+      },
+    ],
+  });
+  assert.equal(llmCoerced.scenes[0].id, "1");
+  assert.equal(llmCoerced.scenes[0].beatId, "1");
+  assert.equal(llmCoerced.scenes[0].visualType, "ai_image");
+  assert.equal(llmCoerced.scenes[0].transition, "slide");
+  assert.equal(llmCoerced.scenes[0].animation?.actors[0].id, "actor");
 });
 
 test("sanitizeSourceTextForPrompt strips command prefixes/bullets and distinguishes verbatim intent", () => {
@@ -264,4 +290,19 @@ test("sanitizeSourceTextForPrompt strips command prefixes/bullets and distinguis
   assert.equal(cleaned.includes(""), false);
   assert.equal(detectExplicitVerbatimIntent(dirty), false);
   assert.equal(detectExplicitVerbatimIntent("Usa este guion exacto: Hola mundo"), true);
+});
+
+test("ResearchStageOutputSchema coerces string sources into { title, url? }", () => {
+  const parsed = ResearchStageOutputSchema.parse({
+    niche: "Historia",
+    angle: "Contexto",
+    trendingHooks: ["Hook 1"],
+    keyFacts: ["Hecho 1"],
+    recommendedTemplate: "animated_story",
+    sources: ["Archivo histórico", "https://example.com/art"],
+  });
+  assert.deepEqual(parsed.sources, [
+    { title: "Archivo histórico" },
+    { title: "https://example.com/art", url: "https://example.com/art" },
+  ]);
 });

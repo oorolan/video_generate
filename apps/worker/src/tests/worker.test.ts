@@ -5,7 +5,8 @@ import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
 import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
 import { parseFfmpegMediaInspection } from "../media/qaValidator.js";
-import { buildAudioMixFilterGraph } from "../media/renderer.js";
+import { buildAudioMixFilterGraph, resolveChromiumGl } from "../media/renderer.js";
+import { resolveFfmpegPath } from "../media/ffmpegPath.js";
 import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
 import {
   buildDeterministicScriptSegments,
@@ -16,6 +17,19 @@ import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
 import { classifyQuotaError } from "../agents/geminiClient.js";
 import { buildRemotionProps } from "../orchestrator.js";
+
+test("resolveChromiumGl uses swangle on GPU-less Linux servers and honors REMOTION_GL", () => {
+  assert.equal(resolveChromiumGl(undefined, "linux"), "swangle");
+  assert.equal(resolveChromiumGl(undefined, "win32"), "angle");
+  assert.equal(resolveChromiumGl("angle-egl", "linux"), "angle-egl");
+  assert.equal(resolveChromiumGl("bogus", "linux"), "swangle");
+});
+
+test("resolveFfmpegPath falls back to system ffmpeg when bundled binary is missing", () => {
+  assert.equal(resolveFfmpegPath("/opt/ffmpeg", () => true), "/opt/ffmpeg");
+  assert.equal(resolveFfmpegPath("/missing/ffmpeg", () => false), "ffmpeg");
+  assert.equal(resolveFfmpegPath(null, () => true), "ffmpeg");
+});
 
 test("estimateWordTimings distributes words across audio duration", () => {
   const words = estimateWordTimings("Hola mundo esto es una prueba rápida", 7);

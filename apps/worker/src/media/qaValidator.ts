@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { RemotionVideoProps } from "@video-gen/shared";
-import ffmpegStatic from "ffmpeg-static";
+import { resolveFfmpegPath } from "./ffmpegPath.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -146,7 +146,7 @@ export async function inspectRenderedMedia(
   videoPath: string,
   expectedDurationSec: number,
 ): Promise<MediaQaInspection> {
-  const ffmpegPath = ffmpegStatic as unknown as string;
+  const ffmpegPath = resolveFfmpegPath();
   if (!ffmpegPath) {
     return {
       ok: true,
