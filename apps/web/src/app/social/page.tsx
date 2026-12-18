@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { isRealExternalPostUrl } from "@/lib/publishUrls";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -229,7 +230,7 @@ export default function SocialConsolePage() {
                         </div>
                         <div className="flex items-center justify-between text-gray-600">
                           <span>Modo: {pj.dry_run ? "Simulación" : "Real"}</span>
-                          {pj.external_post_url ? (
+                          {isRealExternalPostUrl(pj.external_post_url, pj.dry_run) ? (
                             <a
                               href={pj.external_post_url}
                               target="_blank"
@@ -239,7 +240,9 @@ export default function SocialConsolePage() {
                               Ver <ExternalLink className="h-3 w-3" />
                             </a>
                           ) : (
-                            <span className="text-gray-400">Sin enlace</span>
+                            <span className="text-gray-400">
+                              {pj.dry_run && pj.external_post_url ? "Simulado" : "Sin enlace"}
+                            </span>
                           )}
                         </div>
                         {pj.error_message && (
@@ -286,7 +289,7 @@ export default function SocialConsolePage() {
                               {pj.dry_run ? "Simulación" : "Real"}
                             </td>
                             <td className="py-3">
-                              {pj.external_post_url ? (
+                              {isRealExternalPostUrl(pj.external_post_url, pj.dry_run) ? (
                                 <a
                                   href={pj.external_post_url}
                                   target="_blank"
@@ -296,7 +299,9 @@ export default function SocialConsolePage() {
                                   Ver <ExternalLink className="h-3 w-3" />
                                 </a>
                               ) : (
-                                <span className="text-gray-400">—</span>
+                                <span className="text-gray-400">
+                                  {pj.dry_run && pj.external_post_url ? "Simulado" : "—"}
+                                </span>
                               )}
                             </td>
                           </tr>

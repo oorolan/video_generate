@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isRealExternalPostUrl } from "@/lib/publishUrls";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -854,9 +855,9 @@ export default function StudioDashboardPage() {
                             Cancelar
                           </button>
                         )}
-                        {p.youtubePublish?.external_post_url && (
+                        {isRealExternalPostUrl(p.youtubePublish?.external_post_url, p.youtubePublish?.dry_run) && (
                           <a
-                            href={p.youtubePublish.external_post_url}
+                            href={p.youtubePublish!.external_post_url!}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isRealExternalPostUrl } from "@/lib/publishUrls";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -427,7 +428,7 @@ export default function ProjectDetailPage() {
                 </div>
 
                 {ytJob ? (
-                  ytJob.external_post_url ? (
+                  isRealExternalPostUrl(ytJob.external_post_url, ytJob.dry_run) ? (
                     <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                       <p className="flex items-center gap-2 text-sm font-semibold text-emerald-800">
                         <CheckCircle2 className="h-4 w-4 text-emerald-600" />
@@ -444,6 +445,11 @@ export default function ProjectDetailPage() {
                     </div>
                   ) : (
                     <div className="mt-4 space-y-4">
+                      {ytJob.dry_run && ytJob.external_post_url && (
+                        <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                          Simulación completada (Dry-Run): este video no se subió a YouTube. Conecta tu canal en Social y desmarca Dry-Run abajo para publicarlo de verdad.
+                        </div>
+                      )}
                       <div>
                         <div className="flex items-center justify-between">
                           <label
