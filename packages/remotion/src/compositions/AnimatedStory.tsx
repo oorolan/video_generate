@@ -213,6 +213,7 @@ const StoryScene: React.FC<{
             infographicData={anim.infographicData}
             whiteboardCaption={anim.whiteboardCaption}
             hasActors={actorsToRender.length > 0}
+            suppressMotif={Boolean(cleanSvg)}
           />
         )}
 
@@ -293,14 +294,14 @@ const StoryScene: React.FC<{
           <div
             style={{
               position: "absolute",
-              top: 290,
-              left: 52,
-              right: 132,
-              height: 520,
+              top: actorsToRender.length > 0 ? 195 : 270,
+              left: 48,
+              right: 48,
+              height: actorsToRender.length > 0 ? 540 : 720,
               display: "flex",
               alignItems: "center",
-              justifyContent: actorsToRender.length > 0 ? "flex-start" : "center",
-              transform: `translateX(${camPanX * -0.25}px)`,
+              justifyContent: "center",
+              transform: `translateX(${camPanX * -0.28}px)`,
             }}
           >
             <AnimatedSvgFigure
@@ -313,12 +314,21 @@ const StoryScene: React.FC<{
 
         {actorsToRender.map((actor, actorIdx) => {
           const leftPos =
-            actorsToRender.length === 1 && (!cleanSvg || hasExternalMedia)
+            actorsToRender.length === 1 && !cleanSvg
               ? `${actor.xPercent}%`
               : actorsToRender.length === 1 && cleanSvg
-                ? "66%"
+                ? `${Math.max(24, Math.min(76, actor.xPercent))}%`
                 : `${actor.xPercent}%`;
-          const topPos = `${actor.yPercent}%`;
+          const topPos =
+            cleanSvg && !hasExternalMedia
+              ? `${Math.max(66, Math.min(76, actor.yPercent))}%`
+              : `${actor.yPercent}%`;
+          const travelX =
+            actor.pose === "running"
+              ? interpolate(frame, [0, duration], [actor.flipX ? 85 : -85, actor.flipX ? -85 : 85])
+              : actor.pose === "walking"
+                ? interpolate(frame, [0, duration], [actor.flipX ? 50 : -50, actor.flipX ? -50 : 50])
+                : 0;
           return (
             <div
               key={actor.id || actorIdx}
@@ -326,20 +336,39 @@ const StoryScene: React.FC<{
                 position: "absolute",
                 left: leftPos,
                 top: topPos,
-                transform: `translate(-50%, -50%) scale(${(actor.scale ?? 1) * shotActorScaleMul})`,
+                transform: `translate(calc(-50% + ${travelX}px), -50%) scale(${(actor.scale ?? 1) * shotActorScaleMul})`,
                 filter: "drop-shadow(0 20px 30px rgba(0,0,0,0.65))",
                 zIndex: 22 + actorIdx,
               }}
             >
-              <AnimatedCharacter
-                archetype={actor.archetype}
-                pose={actor.pose}
-                accentColor={anim.accentColor}
-                compact={(!hasExternalMedia && Boolean(cleanSvg)) || actorsToRender.length > 1}
-                isSpeaking={isSpeaking && actorIdx === 0}
-                flipX={actor.flipX}
-                sketchOutline={anim.visualStyle === "whiteboard"}
-              />
+              <div
+                style={{
+                  position: "relative",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                }}
+              >
+                <AnimatedCharacter
+                  archetype={actor.archetype}
+                  pose={actor.pose}
+                  accentColor={anim.accentColor}
+                  compact={(!hasExternalMedia && Boolean(cleanSvg)) || actorsToRender.length > 1}
+                  isSpeaking={isSpeaking && actorIdx === 0}
+                  flipX={actor.flipX}
+                  sketchOutline={anim.visualStyle === "whiteboard"}
+                />
+                <div
+                  style={{
+                    width: 110,
+                    height: 16,
+                    marginTop: -12,
+                    borderRadius: "50%",
+                    background: "rgba(2, 6, 23, 0.42)",
+                    filter: "blur(3px)",
+                  }}
+                />
+              </div>
             </div>
           );
         })}

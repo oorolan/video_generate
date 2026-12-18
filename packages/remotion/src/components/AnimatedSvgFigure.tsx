@@ -21,12 +21,12 @@ export const AnimatedSvgFigure: React.FC<{
     <div
       style={{
         position: "relative",
-        width: hasActors ? 440 : 680,
-        height: hasActors ? 440 : 680,
+        width: hasActors ? 520 : 720,
+        height: hasActors ? 520 : 720,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        filter: `drop-shadow(0 18px 42px ${accentColor}44)`,
+        filter: `drop-shadow(0 20px 44px ${accentColor}44)`,
         transform: `translateY(${(1 - enter) * -35 + driftY}px) scale(${(0.76 + enter * 0.24) * pulse})`,
         opacity: enter,
       }}

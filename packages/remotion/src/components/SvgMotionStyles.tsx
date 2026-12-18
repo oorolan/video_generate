@@ -16,6 +16,7 @@ interface SvgMotionStyleBackdropProps {
   infographicData?: InfographicDatum[];
   whiteboardCaption?: string;
   hasActors?: boolean;
+  suppressMotif?: boolean;
 }
 
 const FLAT_MOOD_THEMES: Record<
@@ -269,7 +270,8 @@ const FlatVectorCanvas: React.FC<{
   mood: SceneMood;
   accentColor: string;
   hasActors: boolean;
-}> = ({ motif, mood, accentColor, hasActors }) => {
+  suppressMotif?: boolean;
+}> = ({ motif, mood, accentColor, hasActors, suppressMotif = false }) => {
   const frame = useCurrentFrame();
   const gradId = useId();
   const theme = FLAT_MOOD_THEMES[mood] || FLAT_MOOD_THEMES.energy;
@@ -306,10 +308,12 @@ const FlatVectorCanvas: React.FC<{
           <rect x="20" y="26" width="60" height="14" rx="7" fill={theme.shapeB} opacity="0.7" />
         </g>
 
-        {/* Central animated flat-vector motif positioned cleanly above characters when present */}
-        <g transform={hasActors ? "translate(0, -180) scale(0.84)" : "translate(0, 0)"}>
-          <FlatVectorMotifArt motif={motif} accent={accentColor || theme.shapeB} secondary={theme.shapeA} />
-        </g>
+        {/* Central animated flat-vector motif ONLY when no custom scene SVG is present */}
+        {!suppressMotif && (
+          <g transform={hasActors ? "translate(0, -180) scale(0.84)" : "translate(0, 0)"}>
+            <FlatVectorMotifArt motif={motif} accent={accentColor || theme.shapeB} secondary={theme.shapeA} />
+          </g>
+        )}
 
         {/* Stage ground band for characters */}
         <path
@@ -535,10 +539,11 @@ const LINE_ART_PATHS: Record<SvgMotif, { d: string; length: number }[]> = {
   ],
 };
 
-const LineArtCanvas: React.FC<{ motif: SvgMotif; accentColor: string }> = ({
-  motif,
-  accentColor,
-}) => {
+const LineArtCanvas: React.FC<{
+  motif: SvgMotif;
+  accentColor: string;
+  suppressMotif?: boolean;
+}> = ({ motif, accentColor, suppressMotif = false }) => {
   const frame = useCurrentFrame();
   const glowId = useId();
   const paths = LINE_ART_PATHS[motif] || LINE_ART_PATHS.story_spark;
@@ -563,25 +568,27 @@ const LineArtCanvas: React.FC<{ motif: SvgMotif; accentColor: string }> = ({
         <rect width="1080" height="1920" fill="#030408" />
         <rect width="1080" height="1920" fill="url(#lineBgGlow)" />
 
-        <g transform={`translate(0, ${Math.sin(frame / 18) * 10})`} filter={`url(#${glowId})`}>
-          {paths.map((item, idx) => {
-            const p = drawProgress(frame, idx * 14, 48);
-            const dashOffset = item.length * (1 - p);
-            return (
-              <path
-                key={idx}
-                d={item.d}
-                fill="none"
-                stroke={idx === 0 ? "#ffffff" : accentColor}
-                strokeWidth={idx === 0 ? 7.5 : 5.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeDasharray={item.length}
-                strokeDashoffset={dashOffset}
-              />
-            );
-          })}
-        </g>
+        {!suppressMotif && (
+          <g transform={`translate(0, ${Math.sin(frame / 18) * 10})`} filter={`url(#${glowId})`}>
+            {paths.map((item, idx) => {
+              const p = drawProgress(frame, idx * 14, 48);
+              const dashOffset = item.length * (1 - p);
+              return (
+                <path
+                  key={idx}
+                  d={item.d}
+                  fill="none"
+                  stroke={idx === 0 ? "#ffffff" : accentColor}
+                  strokeWidth={idx === 0 ? 7.5 : 5.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeDasharray={item.length}
+                  strokeDashoffset={dashOffset}
+                />
+              );
+            })}
+          </g>
+        )}
 
         {/* Ambient fine stars */}
         {[1, 2, 3, 4, 5, 6].map((n) => (
@@ -928,12 +935,19 @@ export const SvgMotionStyleBackdrop: React.FC<SvgMotionStyleBackdropProps> = ({
   infographicData,
   whiteboardCaption,
   hasActors = false,
+  suppressMotif = false,
 }) => {
   switch (visualStyle) {
     case "isometric":
       return <IsometricCanvas accentColor={accentColor} hasActors={hasActors} />;
     case "line_art":
-      return <LineArtCanvas motif={motif} accentColor={accentColor} />;
+      return (
+        <LineArtCanvas
+          motif={motif}
+          accentColor={accentColor}
+          suppressMotif={suppressMotif}
+        />
+      );
     case "infographics":
       return (
         <InfographicsCanvas
@@ -961,6 +975,7 @@ export const SvgMotionStyleBackdrop: React.FC<SvgMotionStyleBackdropProps> = ({
           mood={mood}
           accentColor={accentColor}
           hasActors={hasActors}
+          suppressMotif={suppressMotif}
         />
       );
   }

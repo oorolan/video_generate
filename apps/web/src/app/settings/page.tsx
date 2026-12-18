@@ -404,8 +404,9 @@ export default function SettingsPage() {
                     <datalist id="gemini-text-models">
                       <option value="gemini-3.1-flash-lite" />
                       <option value="gemini-3.5-flash-lite" />
+                      <option value="gemini-flash-lite-latest" />
+                      <option value="gemini-flash-latest" />
                       <option value="gemini-3.5-flash" />
-                      <option value="gemini-2.5-flash" />
                     </datalist>
                   </div>
                   <div>

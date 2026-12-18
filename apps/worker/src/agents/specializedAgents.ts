@@ -5,6 +5,7 @@ import {
   ScenesStageOutputSchema,
   ScriptStageOutputSchema,
   TemplateIdSchema,
+  sanitizeVectorSvg,
   type AssetsStageOutput,
   type CopyQaStageOutput,
   type ProjectConfig,
@@ -312,20 +313,21 @@ ESTILOS SVG DISPONIBLES (Elige 1 "dominantStyle" maestro coherente para todo el 
 - "vector_characters": storytelling protagonizado por personajes vectoriales de cuerpo completo con movimiento real (caminar, correr, saltar, señalar).
 
 Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes":
-1. Define "dominantStyle" a nivel raíz según el tema${params.config.dominantStyle ? ` (prioriza "${params.config.dominantStyle}")` : ""}. Mantén ese "visualStyle" en las escenas para dar identidad visual uniforme, y usa cortes a "infographics" ÚNICAMENTE si la frase de esa escena menciona cifras, porcentajes o comparativas numéricas reales.
-2. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s, sincronizadas exactamente con lo que narra cada beat del guion.
-3. "imagePrompt" (EN INGLÉS, 22-40 palabras) ES EL ACTIVO VISUAL PRINCIPAL DE CADA ESCENA: describe con precisión cinematográfica qué metáfora visual, personajes, objetos históricos/científicos/espirituales y escenario deben ilustrarse (prohibido usar conceptos genéricos como bombillas o cohetes si el tema habla de historia, Biblia, filosofía o ciencia${params.config.customVisualStyle ? `; incluye siempre: ${params.config.customVisualStyle}` : ""}).
-4. "searchQuery": 2–4 palabras en inglés describiendo la escena literal para stock de respaldo.
-5. En CADA escena incluye "animation" con:
+1. Define "dominantStyle" a nivel raíz según el tema${params.config.dominantStyle ? ` (prioriza "${params.config.dominantStyle}")` : ""}. Mantén ese "visualStyle" coherente en las escenas. IMPORTANTE: usa visualStyle="infographics" ÚNICAMENTE si esa frase del guion menciona cifras, porcentajes o datos numéricos reales (PROHIBIDO inventar porcentajes o comparativas falsas).
+2. Idioma obligatorio de textos en pantalla: "calloutBadge", "infographicTitle", "infographicData[].label" y "whiteboardCaption" DEBEN escribirse en el idioma del guion ("${params.config.language}") — NUNCA en inglés si el guion está en español.
+3. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s, sincronizadas exactamente con lo que narra cada beat del guion.
+4. "imagePrompt" (EN INGLÉS, 22-40 palabras): describe con precisión visual qué escena, acción, personajes, objetos históricos/científicos/espirituales y ambiente se deben representar.
+5. "searchQuery": 2–4 palabras en inglés describiendo la escena literal.
+6. En CADA escena incluye "animation" con:
    - visualStyle: "flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard" | "vector_characters"
    - svgMotif: "city_network" | "growth_rocket" | "brain_idea" | "time_clock" | "security_shield" | "global_world" | "team_collab" | "story_spark" | "comic_panel" | "code_terminal" | "money_wealth"
-   - infographicTitle (solo si visualStyle="infographics"): título corto de la gráfica.
-   - infographicData (obligatorio si visualStyle="infographics"): 2 a 4 barras con cifras reales del guion.
-   - whiteboardCaption (opcional si visualStyle="whiteboard"): concepto breve de 2-4 palabras.
+   - infographicTitle (solo si visualStyle="infographics"): título corto en "${params.config.language}".
+   - infographicData (solo si visualStyle="infographics"): 2 a 4 barras con cifras reales del guion.
+   - whiteboardCaption (opcional si visualStyle="whiteboard"): concepto breve en "${params.config.language}" (2-4 palabras).
    - narratorVisible: false
    - character: "none"
    - shotType: ALTERNA tomas en cada escena ("establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action")
-   - actors: si dominantStyle === "vector_characters", INCLUYE 1 o 2 personajes vectoriales expresivos en la mayoría de escenas ("angel", "sage", "guardian", "knight", "astronaut", "explorer", "scientist", "robot", "villain") con poses variadas ("walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating"), xPercent: 28..72, yPercent: 63..74, scale: 0.72..1.1. En otros estilos o en "infographics"/"line_art", usa actors: [] cuando la ilustración principal protagonice el plano.
+   - actors: ¡ESTO ES CLAVE PARA QUE EL VIDEO TENGA VIDA Y MOVIMIENTO! En al menos el 65% de las escenas (y en TODAS si dominantStyle === "vector_characters"), incluye 1 o 2 personajes vectoriales expresivos ("angel", "sage", "guardian", "knight", "astronaut", "explorer", "scientist", "robot", "villain") actuando lo que narra el guion con poses de movimiento REAL ("walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating"), xPercent: 25..75, yPercent: 65..74, scale: 0.78..1.1. Solo deja actors: [] en tomas de gráfica "infographics" o "close_up" de objeto puro.
    - mood: "celestial" | "mystery" | "energy" | "tech" | "nature" | "dramatic"
    - accentColor: hex vibrante ("#FACC15", "#38BDF8", "#FB7185", "#34D399", "#C084FC")
    - calloutBadge: opcional, máx 2-3 palabras SOLO en cambios clave de capítulo (vacío "" en la mayoría).
@@ -352,10 +354,25 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     ...data,
     templateId: params.templateId,
   });
-  if (initialRisk.verdict === "revise" && !params.feedbackPrompt) {
-    console.warn(`[antiSlideshow] Plan inicial con riesgo ${initialRisk.score}/5: ${initialRisk.reasons.join("; ")}. Refinando...`);
+  const actorRatio =
+    data.scenes.length > 0
+      ? data.scenes.filter((s) => (s.animation?.actors?.length ?? 0) > 0).length / data.scenes.length
+      : 0;
+  const needsActorsInPlan =
+    isAnimated &&
+    data.dominantStyle !== "infographics" &&
+    data.dominantStyle !== "line_art" &&
+    actorRatio < 0.45;
+
+  if ((initialRisk.verdict === "revise" || needsActorsInPlan) && !params.feedbackPrompt) {
+    const extraReason = needsActorsInPlan
+      ? `Debes incluir personajes animados (actors) en al menos el 65% de las escenas y usar idioma "${params.config.language}" en cualquier calloutBadge.`
+      : "";
+    console.warn(
+      `[antiSlideshow] Plan inicial con riesgo ${initialRisk.score}/5 (actors=${Math.round(actorRatio * 100)}%): ${initialRisk.reasons.join("; ")} ${extraReason}. Refinando...`,
+    );
     data = await runPlannerCall(
-      `CORRIGE ESTO (hazlo cinematográfico como película): ${initialRisk.reasons.join(" ")}`,
+      `CORRIGE ESTO: ${[...initialRisk.reasons, extraReason].filter(Boolean).join(" ")}`,
     );
   }
 
@@ -363,6 +380,10 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     const actors = (s.animation?.actors ?? [])
       .filter((a) => a.archetype !== "narrator")
       .map((a) => ({ ...a, roleLabel: undefined }));
+    const existingSvg = s.animation?.svgMarkup ? sanitizeVectorSvg(s.animation.svgMarkup) : null;
+    const existingBgSvg = s.animation?.sceneBackgroundSvg
+      ? sanitizeVectorSvg(s.animation.sceneBackgroundSvg)
+      : null;
 
     return {
       ...s,
@@ -390,10 +411,16 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
               cameraMove: s.animation?.cameraMove ?? "parallax_float",
               sfxCue: s.animation?.sfxCue ?? "whoosh",
               visualFx: s.animation?.visualFx ?? "none",
+              svgMarkup: existingSvg ?? undefined,
+              sceneBackgroundSvg: existingBgSvg ?? undefined,
             }
           : s.animation,
     };
   });
+
+  const withCustomSvgArt = isAnimated
+    ? await enrichScenesWithCustomSvgArt(enrichedScenes, params.script.title)
+    : enrichedScenes;
 
   return {
     ...data,
@@ -401,8 +428,81 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     dominantStyle: data.dominantStyle ?? "flat_vector",
     pixelIntensity: isPixel ? params.config.pixelIntensity : 0,
     crtEffect: isPixel ? params.config.crtEffect : false,
-    scenes: enrichedScenes,
+    scenes: withCustomSvgArt,
   };
+}
+
+const SceneSvgBatchSchema = z.object({
+  illustrations: z.array(
+    z.object({
+      sceneId: z.string(),
+      svgMarkup: z.string(),
+    }),
+  ),
+});
+
+async function enrichScenesWithCustomSvgArt(
+  scenes: ScenesStageOutput["scenes"],
+  title: string,
+): Promise<ScenesStageOutput["scenes"]> {
+  const targets = scenes.filter(
+    (s) =>
+      s.animation &&
+      s.animation.visualStyle !== "infographics" &&
+      !s.animation.svgMarkup,
+  );
+  if (targets.length === 0) return scenes;
+
+  const svgMap = new Map<string, string>();
+  const batchSize = 5;
+
+  for (let start = 0; start < targets.length; start += batchSize) {
+    const chunk = targets.slice(start, start + batchSize);
+    const chunkBrief = chunk.map((s) => ({
+      sceneId: s.id,
+      visualStyle: s.animation?.visualStyle || "flat_vector",
+      accentColor: s.animation?.accentColor || "#FACC15",
+      description: s.imagePrompt,
+    }));
+
+    try {
+      const { data } = await generateStructuredJson({
+        systemPrompt: `Eres un Ilustrador Vectorial SVG Senior estilo Kurzgesagt y Vox.
+Para cada escena del video "${title}", crea un <svg viewBox="0 0 400 400"> limpio, colorido y expresivo que ilustre CONCRETAMENTE lo que describe esa escena (personas, pergaminos, corderos luminosos, monedas de oro, cadenas rompiéndose, mapas, estrellas, edificios, laboratorios, etc.).
+REGLAS ESTRICTAS:
+- Usa únicamente primitivas vectoriales limpias (<defs>, <linearGradient>, <radialGradient>, <stop>, <g>, <path>, <circle>, <ellipse>, <rect>, <polygon>, <line>, <polyline>).
+- Cero <script>, cero eventos onclick, cero <text> largo ilegible, cero enlaces externos.
+- Dibuja al menos 6-14 formas compuestas con profundidad (sombras suaves, brillos, gradientes y color acento de la escena) centradas en viewBox="0 0 400 400" con fondo transparente (no tapes todo el lienzo con un rectángulo opaco gigante).
+- Devuelve JSON con "illustrations": [{ "sceneId": "...", "svgMarkup": "<svg viewBox=\\"0 0 400 400\\">...</svg>" }].`,
+        userPrompt: JSON.stringify(chunkBrief),
+        schema: SceneSvgBatchSchema,
+      });
+
+      for (const item of data.illustrations) {
+        const clean = sanitizeVectorSvg(item.svgMarkup);
+        if (clean) {
+          svgMap.set(item.sceneId, clean);
+        }
+      }
+    } catch (err) {
+      console.warn(
+        "[sceneSvgArt] Fallback parcial en lote SVG:",
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
+  return scenes.map((s) => {
+    const customSvg = svgMap.get(s.id);
+    if (!customSvg || !s.animation) return s;
+    return {
+      ...s,
+      animation: {
+        ...s.animation,
+        svgMarkup: customSvg,
+      },
+    };
+  });
 }
 
 const PALETTES: Array<[string, string]> = [
@@ -573,7 +673,12 @@ export async function assetDirectorAgent(params: {
       }
     }
 
-    const stock = await searchStockMediaFallback(scene.searchQuery, preferVideo, aspectRatio);
+    const stock = await searchStockMediaFallback(
+      scene.searchQuery,
+      preferVideo,
+      aspectRatio,
+      false,
+    );
     if (stock) {
       return {
         sceneId: scene.id,

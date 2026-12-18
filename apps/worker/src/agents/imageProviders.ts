@@ -61,9 +61,12 @@ function resolveAspectConfig(aspectRatio: ImageAspectRatio): {
   };
 }
 
+const POLLINATIONS_COOLDOWN_MS = 46_000;
+let lastPollinationsCallAt = 0;
+
 /**
  * Generate scene artwork using Pollinations.ai (zero API key)
- * when Gemini Imagen quota is unavailable.
+ * respecting the 1 req / 45s anonymous rate limit cleanly.
  */
 export async function generatePollinationsImage(
   prompt: string,
@@ -71,6 +74,12 @@ export async function generatePollinationsImage(
   aspectRatio: ImageAspectRatio = "9:16",
   styleHint?: string,
 ): Promise<Buffer | null> {
+  const now = Date.now();
+  if (now - lastPollinationsCallAt < POLLINATIONS_COOLDOWN_MS) {
+    return null;
+  }
+  lastPollinationsCallAt = now;
+
   const cfg = resolveAspectConfig(aspectRatio);
   const fullPrompt = `${prompt}, ${styleHint || DEFAULT_CINEMA_STYLE}, ${cfg.framing}`;
   const encoded = encodeURIComponent(fullPrompt.slice(0, 480));
@@ -81,6 +90,10 @@ export async function generatePollinationsImage(
       headers: { "User-Agent": "VideoForgeAI/1.0" },
       signal: AbortSignal.timeout(22_000),
     });
+    if (res.status === 402 || res.status === 429) {
+      lastPollinationsCallAt = Date.now();
+      return null;
+    }
     if (!res.ok) return null;
     const ct = res.headers.get("content-type") || "";
     if (!ct.startsWith("image/")) return null;
@@ -144,6 +157,7 @@ export async function searchStockMediaFallback(
   query: string,
   preferVideo: boolean,
   aspectRatio: ImageAspectRatio = "9:16",
+  allowOpenverse = false,
 ): Promise<{
   url: string;
   assetType: "video" | "image";
@@ -207,9 +221,11 @@ export async function searchStockMediaFallback(
     }
   }
 
-  const openverseUrl = await searchOpenverseImage(query, aspectRatio);
-  if (openverseUrl) {
-    return { url: openverseUrl, assetType: "image", source: "openverse" };
+  if (allowOpenverse) {
+    const openverseUrl = await searchOpenverseImage(query, aspectRatio);
+    if (openverseUrl) {
+      return { url: openverseUrl, assetType: "image", source: "openverse" };
+    }
   }
 
   return null;

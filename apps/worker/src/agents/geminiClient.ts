@@ -20,9 +20,14 @@ export function getGeminiClient(): GoogleGenAI {
   return client;
 }
 
+// Cooldown map for models that hit rate-limit (429) or don't exist (404) so retries skip straight to healthy models.
+const modelCooldownUntil = new Map<string, number>();
+
 function isTransientGeminiError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
+  const name = err instanceof Error ? err.name : "";
   return (
+    name === "AbortError" ||
     msg.includes("429") ||
     msg.includes("502") ||
     msg.includes("503") ||
@@ -40,6 +45,18 @@ function isTransientGeminiError(err: unknown): boolean {
   );
 }
 
+function isQuotaOrUnavailableError(err: unknown): { skipMs: number } | null {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (msg.includes("404") || msg.includes("no longer available")) {
+    return { skipMs: 6 * 60 * 60_000 };
+  }
+  if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") || msg.includes("quota")) {
+    const isDaily = msg.includes("PerDay") || msg.includes("FreeTier");
+    return { skipMs: isDaily ? 30 * 60_000 : 90_000 };
+  }
+  return null;
+}
+
 export async function generateStructuredJson<T>(params: {
   systemPrompt: string;
   userPrompt: string;
@@ -49,22 +66,33 @@ export async function generateStructuredJson<T>(params: {
 }): Promise<{ data: T; groundingSources: Array<{ title: string; url?: string }> }> {
   const ai = getGeminiClient();
   const primaryModel = params.model || getActiveUserKeys().geminiModel;
-  const candidateModels = Array.from(
+  const allCandidates = Array.from(
     new Set([
       primaryModel,
       "gemini-3.1-flash-lite",
       "gemini-3.5-flash-lite",
       "gemini-flash-lite-latest",
+      "gemini-flash-latest",
     ]),
   );
 
   let allowGrounding = Boolean(params.useSearchGrounding);
   let jsonParseError: unknown = null;
   let lastError: unknown = null;
-  let modelIdx = 0;
+  const attemptedDeadInThisCall = new Set<string>();
 
-  for (let attempt = 1; attempt <= 6; attempt++) {
-    const activeModel = candidateModels[modelIdx % candidateModels.length];
+  const pickModel = () => {
+    const now = Date.now();
+    const healthy = allCandidates.filter(
+      (m) => !attemptedDeadInThisCall.has(m) && (modelCooldownUntil.get(m) ?? 0) <= now,
+    );
+    if (healthy.length > 0) return healthy[0];
+    const fallback = allCandidates.filter((m) => !attemptedDeadInThisCall.has(m));
+    return fallback[0] ?? allCandidates[0];
+  };
+
+  for (let attempt = 1; attempt <= 7; attempt++) {
+    const activeModel = pickModel();
     const promptWithHint = jsonParseError
       ? `${params.userPrompt}\n\nIMPORTANT: Return ONLY valid JSON matching the requested schema. Previous error: ${String(jsonParseError)}`
       : params.userPrompt;
@@ -75,7 +103,7 @@ export async function generateStructuredJson<T>(params: {
         model: activeModel,
         contents: promptWithHint,
         config: {
-          abortSignal: AbortSignal.timeout(45_000),
+          abortSignal: AbortSignal.timeout(110_000),
           systemInstruction: params.systemPrompt,
           responseMimeType: allowGrounding ? undefined : "application/json",
           tools: allowGrounding ? [{ googleSearch: {} }] : undefined,
@@ -84,15 +112,23 @@ export async function generateStructuredJson<T>(params: {
       });
     } catch (apiErr) {
       lastError = apiErr;
+      const quotaSkip = isQuotaOrUnavailableError(apiErr);
+      if (quotaSkip) {
+        modelCooldownUntil.set(activeModel, Date.now() + quotaSkip.skipMs);
+        attemptedDeadInThisCall.add(activeModel);
+        console.warn(`[gemini] ${activeModel} sin cuota/no disponible; cambiando al siguiente modelo.`);
+        if (allowGrounding) allowGrounding = false;
+        continue;
+      }
       if (allowGrounding && isTransientGeminiError(apiErr)) {
-        console.warn("[gemini] Google Search grounding sin cuota o no disponible; continuando sin búsqueda web.");
+        console.warn("[gemini] Google Search grounding lento o sin cuota; continuando sin búsqueda web.");
         allowGrounding = false;
         continue;
       }
       if (isTransientGeminiError(apiErr)) {
-        modelIdx++;
-        const waitMs = Math.min(6000, 1500 * attempt);
-        console.warn(`[gemini] Error transitorio en ${activeModel}, reintentando en ${waitMs}ms...`);
+        attemptedDeadInThisCall.add(activeModel);
+        const waitMs = Math.min(4000, 1000 * attempt);
+        console.warn(`[gemini] Error transitorio en ${activeModel} (${apiErr instanceof Error ? apiErr.name : "err"}), probando siguiente en ${waitMs}ms...`);
         await new Promise((r) => setTimeout(r, waitMs));
         continue;
       }
@@ -119,7 +155,7 @@ export async function generateStructuredJson<T>(params: {
       lastError = err;
       // Disable search grounding on parse failure so the retry enforces strict JSON mode, and rotate model
       allowGrounding = false;
-      modelIdx++;
+      attemptedDeadInThisCall.add(activeModel);
     }
   }
 
