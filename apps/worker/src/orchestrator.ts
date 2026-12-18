@@ -25,6 +25,7 @@ import {
   assetDirectorAgent,
   copywriterQaAgent,
   generateBatchIdeasAgent,
+  regenerateSingleSceneAgent,
   researcherAgent,
   scenePlannerAgent,
   scriptwriterAgent,
@@ -137,6 +138,7 @@ export function buildRemotionProps(params: {
 
   return {
     templateId: params.templateId,
+    animationLevel: params.config.animationLevel ?? "animated_v2",
     title: params.title,
     width,
     height,
@@ -252,6 +254,13 @@ async function runRenderStage(params: {
 
     const expectedSec = Math.max(1, params.props.durationInFrames / (params.props.fps || 30));
     const mediaQa = await inspectRenderedMedia(rendered.finalVideoPath, expectedSec);
+    if (mediaQa.motion && params.jobId) {
+      await logJob(
+        params.jobId,
+        86,
+        `QA movimiento: diff=${mediaQa.motion.meanFrameDiff}, estáticos=${mediaQa.motion.nearFrozenPct}%`,
+      );
+    }
     if (mediaQa.warnings.length > 0 && params.jobId) {
       await logJob(params.jobId, 87, `QA FFmpeg: ${mediaQa.warnings.join(" | ")}`, "warn");
     }
@@ -577,6 +586,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     resolution: studio.resolution,
     targetDurationSec: studio.targetDurationSec,
     editingPace: studio.editingPace,
+    animationLevel: studio.animationLevel,
     dominantStyle: presetMap.dominantStyle,
     customVisualStyle: studio.customVisualStyle,
     musicEnabled: studio.musicEnabled,
@@ -590,6 +600,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     const stageName: StageName =
       job.job_type === "render_video" ? "render" : (job.payload.stageName as StageName);
     const feedbackPrompt = (job.payload.feedbackPrompt as string) || undefined;
+    const sceneId = (job.payload.sceneId as string) || undefined;
     await logJob(job.id, 20, `Regenerando etapa "${stageName}"...`);
 
     try {
@@ -646,12 +657,23 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     } else if (stageName === "scenes") {
       const script = await getStageOutput<ScriptStageOutput>(project.id, "script");
       if (!script) throw new Error("Necesitas generar el guion primero");
-      const out = await scenePlannerAgent({
-        templateId: project.template_id,
-        script,
-        config,
-        feedbackPrompt,
-      });
+      const existingPlan = sceneId ? await getStageOutput<ScenesStageOutput>(project.id, "scenes") : null;
+      const out =
+        sceneId && existingPlan
+          ? await regenerateSingleSceneAgent({
+              templateId: project.template_id,
+              script,
+              config,
+              existingPlan,
+              sceneId,
+              feedbackPrompt,
+            })
+          : await scenePlannerAgent({
+              templateId: project.template_id,
+              script,
+              config,
+              feedbackPrompt,
+            });
       await upsertStage({
         projectId: project.id,
         userId: project.user_id,
@@ -661,6 +683,11 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         output: out as unknown as Record<string, unknown>,
         incrementVersion: true,
       });
+      await supabase
+        .from("project_stages")
+        .update({ user_edits: null })
+        .eq("project_id", project.id)
+        .eq("stage_name", "scenes");
     } else if (stageName === "assets") {
       const scenesPlan = await getStageOutput<ScenesStageOutput>(project.id, "scenes");
       if (!scenesPlan) throw new Error("Necesitas planificar escenas primero");

@@ -7,6 +7,7 @@ export const COMPOSITION_ID = "ShortVideo";
 
 const defaultProps: RemotionVideoProps = {
   templateId: "animated_story",
+  animationLevel: "animated_v2",
   title: "VideoForge AI Preview",
   width: 1080,
   height: 1920,

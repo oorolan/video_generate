@@ -647,7 +647,7 @@ const InfographicsCanvas: React.FC<{
           ))}
         </g>
 
-        <g transform={`translate(0, ${(1 - cardEnter) * 45})`} opacity={cardEnter}>
+        <g transform={`translate(0, ${110 + (1 - cardEnter) * 45})`} opacity={cardEnter}>
           {/* Header metric banner */}
           <rect x="85" y="290" width="870" height="84" rx="18" fill="rgba(15, 23, 42, 0.9)" stroke={accentColor} strokeWidth="3" />
           <text

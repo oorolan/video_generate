@@ -45,7 +45,7 @@ export async function GET(req: Request) {
   response.cookies.set("vf_yt_oauth_state", statePayload, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: baseUrl.startsWith("https://"),
     maxAge: 600,
     path: "/",
   });

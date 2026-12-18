@@ -1,0 +1,430 @@
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, shell } = require("electron");
+const { execFileSync, spawn } = require("node:child_process");
+const fs = require("node:fs");
+const http = require("node:http");
+const net = require("node:net");
+const path = require("node:path");
+
+let mainWindow = null;
+let tray = null;
+let webProc = null;
+let workerProc = null;
+let isQuitting = false;
+const activeJobs = new Set();
+let logStream = null;
+let activePort = 3000;
+
+function log(line) {
+  const msg = `[${new Date().toISOString()}] ${line}\n`;
+  if (logStream) logStream.write(msg);
+  process.stdout.write(msg);
+}
+
+function getRuntimeRoot() {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, "app-runtime");
+  }
+  return path.join(__dirname, "stage");
+}
+
+function parseEnvFile(filePath) {
+  const vars = {};
+  if (!fs.existsSync(filePath)) return vars;
+  const content = fs.readFileSync(filePath, "utf8");
+  for (const rawLine of content.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eqIdx = line.indexOf("=");
+    if (eqIdx === -1) continue;
+    const key = line.slice(0, eqIdx).trim();
+    let val = line.slice(eqIdx + 1).trim();
+    if (
+      (val.startsWith('"') && val.endsWith('"')) ||
+      (val.startsWith("'") && val.endsWith("'"))
+    ) {
+      val = val.slice(1, -1);
+    }
+    if (key) vars[key] = val;
+  }
+  return vars;
+}
+
+function findFileRecursive(rootDir, targetFileName) {
+  if (!fs.existsSync(rootDir)) return null;
+  const stack = [rootDir];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) stack.push(full);
+      else if (entry.name.toLowerCase() === targetFileName.toLowerCase()) return full;
+    }
+  }
+  return null;
+}
+
+function isPortAvailable(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once("error", () => resolve(false));
+    srv.once("listening", () => {
+      srv.close(() => resolve(true));
+    });
+    srv.listen(port, "127.0.0.1");
+  });
+}
+
+async function choosePort() {
+  for (let p = 3000; p <= 3015; p++) {
+    if (await isPortAvailable(p)) return p;
+  }
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      srv.close(() => resolve(typeof addr === "object" && addr ? addr.port : 3000));
+    });
+  });
+}
+
+function waitForHealth(url, timeoutMs = 45000) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const attempt = () => {
+      const req = http.get(url, (res) => {
+        res.resume();
+        if (res.statusCode && res.statusCode < 500) {
+          resolve();
+        } else {
+          retry();
+        }
+      });
+      req.on("error", retry);
+      req.setTimeout(1500, () => {
+        req.destroy();
+        retry();
+      });
+    };
+    const retry = () => {
+      if (Date.now() - start > timeoutMs) {
+        reject(new Error("El servidor web local tardó demasiado en responder."));
+        return;
+      }
+      setTimeout(attempt, 350);
+    };
+    attempt();
+  });
+}
+
+function updateTrayMenu() {
+  if (!tray) return;
+  const rendering = activeJobs.size > 0;
+  const statusLabel = rendering
+    ? `Estado: Procesando ${activeJobs.size} video(s)...`
+    : "Estado: Worker activo en espera";
+
+  tray.setToolTip(
+    rendering ? `VideoForge AI — Renderizando (${activeJobs.size})` : "VideoForge AI — Listo",
+  );
+
+  const menu = Menu.buildFromTemplate([
+    { label: statusLabel, enabled: false },
+    { type: "separator" },
+    {
+      label: "Abrir VideoForge AI",
+      click: () => {
+        if (mainWindow) {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+      },
+    },
+    {
+      label: "Ver carpeta de logs",
+      click: () => {
+        void shell.openPath(path.join(app.getPath("userData"), "logs"));
+      },
+    },
+    { type: "separator" },
+    {
+      label: "Salir por completo",
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function handleWorkerLine(line) {
+  log(`[worker] ${line}`);
+  const startMatch = line.match(/Ejecutando job ([0-9a-f-]+)/i);
+  if (startMatch) {
+    activeJobs.add(startMatch[1]);
+    updateTrayMenu();
+  }
+  const doneMatch = line.match(/Job ([0-9a-f-]+) (?:completado|cancelado)/i);
+  if (doneMatch) {
+    activeJobs.delete(doneMatch[1]);
+    updateTrayMenu();
+  }
+  const errMatch = line.match(/Error en job ([0-9a-f-]+)/i);
+  if (errMatch) {
+    activeJobs.delete(errMatch[1]);
+    updateTrayMenu();
+  }
+}
+
+function attachLineReader(stream, onLine) {
+  if (!stream) return;
+  let buffer = "";
+  stream.on("data", (chunk) => {
+    buffer += chunk.toString("utf8");
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() ?? "";
+    for (const l of lines) {
+      if (l.trim()) onLine(l);
+    }
+  });
+}
+
+function killProcessTree(proc) {
+  if (!proc || !proc.pid) return;
+  try {
+    if (process.platform === "win32") {
+      execFileSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
+    } else {
+      proc.kill("SIGTERM");
+    }
+  } catch {
+    // Process already exited
+  }
+}
+
+function startServices() {
+  const runtimeRoot = getRuntimeRoot();
+  const baseEnv = parseEnvFile(path.join(runtimeRoot, "runtime.env"));
+  const userOverrideEnv = parseEnvFile(path.join(app.getPath("userData"), "runtime.env"));
+
+  const webServerPath = path.join(runtimeRoot, "web/apps/web/server.js");
+  const workerEntryPath = path.join(runtimeRoot, "worker/dist/index.js");
+  const remotionBundleDir = path.join(runtimeRoot, "remotion-bundle");
+  const ffmpegPath = path.join(runtimeRoot, "bin/ffmpeg.exe");
+  const chromeExe = findFileRecursive(
+    path.join(runtimeRoot, "remotion-browser"),
+    "chrome-headless-shell.exe",
+  );
+
+  if (!fs.existsSync(webServerPath) || !fs.existsSync(workerEntryPath)) {
+    throw new Error(
+      `No se encontró el paquete runtime en ${runtimeRoot}. Ejecuta "npm run stage --workspace=@video-gen/desktop" primero.`,
+    );
+  }
+
+  const sharedEnv = {
+    ...process.env,
+    ...baseEnv,
+    ...userOverrideEnv,
+    ELECTRON_RUN_AS_NODE: "1",
+    NODE_ENV: "production",
+    PORT: String(activePort),
+    HOSTNAME: "127.0.0.1",
+    NEXT_PUBLIC_APP_URL: `http://localhost:${activePort}`,
+  };
+
+  log(`Iniciando servidor web en http://localhost:${activePort}`);
+  webProc = spawn(process.execPath, [webServerPath], {
+    cwd: path.join(runtimeRoot, "web/apps/web"),
+    env: sharedEnv,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  attachLineReader(webProc.stdout, (l) => log(`[web] ${l}`));
+  attachLineReader(webProc.stderr, (l) => log(`[web:err] ${l}`));
+  webProc.on("exit", (code) => {
+    log(`Servidor web finalizó con código ${code}`);
+    if (!isQuitting) {
+      dialog.showErrorBox(
+        "VideoForge AI",
+        `El servidor local se detuvo inesperadamente (código ${code}). Revisa los logs en ${path.join(app.getPath("userData"), "logs")}.`,
+      );
+      isQuitting = true;
+      app.quit();
+    }
+  });
+
+  const workerEnvVars = {
+    ...sharedEnv,
+    WORKER_ID: `desktop-${process.pid}`,
+    REMOTION_SERVE_URL: remotionBundleDir,
+    ...(chromeExe ? { REMOTION_BROWSER_EXECUTABLE: chromeExe } : {}),
+    ...(fs.existsSync(ffmpegPath) ? { FFMPEG_PATH: ffmpegPath } : {}),
+  };
+
+  log(`Iniciando worker integrado (browser=${chromeExe ? "bundled" : "auto"}, ffmpeg=${fs.existsSync(ffmpegPath) ? "bundled" : "path"})`);
+  workerProc = spawn(process.execPath, [workerEntryPath], {
+    cwd: path.join(runtimeRoot, "worker"),
+    env: workerEnvVars,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  attachLineReader(workerProc.stdout, handleWorkerLine);
+  attachLineReader(workerProc.stderr, (l) => log(`[worker:err] ${l}`));
+  workerProc.on("exit", (code) => {
+    log(`Worker finalizó con código ${code}`);
+    activeJobs.clear();
+    updateTrayMenu();
+    if (!isQuitting) {
+      setTimeout(() => {
+        if (!isQuitting) {
+          log("Reiniciando worker automáticamente...");
+          startWorkerOnly(runtimeRoot, workerEnvVars, workerEntryPath);
+        }
+      }, 3000);
+    }
+  });
+}
+
+function startWorkerOnly(runtimeRoot, workerEnvVars, workerEntryPath) {
+  workerProc = spawn(process.execPath, [workerEntryPath], {
+    cwd: path.join(runtimeRoot, "worker"),
+    env: workerEnvVars,
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  attachLineReader(workerProc.stdout, handleWorkerLine);
+  attachLineReader(workerProc.stderr, (l) => log(`[worker:err] ${l}`));
+}
+
+function isInternalOrOAuthUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.hostname === "localhost" || u.hostname === "127.0.0.1") return true;
+    if (u.hostname === "accounts.google.com" || u.hostname.endsWith(".google.com")) return true;
+    if (u.hostname.endsWith(".supabase.co")) return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function createWindow() {
+  const iconPath = path.join(__dirname, "assets", "icon.png");
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 960,
+    minHeight: 640,
+    title: "VideoForge AI",
+    icon: fs.existsSync(iconPath) ? iconPath : undefined,
+    autoHideMenuBar: true,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  // Clean Chrome UA so Google OAuth doesn't reject Electron User-Agent
+  const cleanUa = mainWindow.webContents.userAgent
+    .replace(/\s*Electron\/\S+/gi, "")
+    .replace(/\s*videoforge[^\s]*\/\S+/gi, "");
+  mainWindow.webContents.userAgent = cleanUa;
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isInternalOrOAuthUrl(url)) {
+      return { action: "allow" };
+    }
+    void shell.openExternal(url);
+    return { action: "deny" };
+  });
+
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isInternalOrOAuthUrl(url)) {
+      event.preventDefault();
+      void shell.openExternal(url);
+    }
+  });
+
+  mainWindow.on("close", (event) => {
+    if (!isQuitting && activeJobs.size > 0) {
+      event.preventDefault();
+      mainWindow.hide();
+      if (Notification.isSupported()) {
+        new Notification({
+          title: "VideoForge AI",
+          body: "Hay un video renderizándose. La app seguirá en la bandeja del sistema hasta terminar.",
+        }).show();
+      }
+    }
+  });
+
+  void mainWindow.loadFile(path.join(__dirname, "splash.html"));
+}
+
+function setupTray() {
+  const trayIconPath = path.join(__dirname, "assets", "tray.png");
+  if (!fs.existsSync(trayIconPath)) return;
+  tray = new Tray(trayIconPath);
+  tray.on("double-click", () => {
+    if (mainWindow) {
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+  updateTrayMenu();
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(async () => {
+    const logDir = path.join(app.getPath("userData"), "logs");
+    fs.mkdirSync(logDir, { recursive: true });
+    logStream = fs.createWriteStream(path.join(logDir, "desktop.log"), { flags: "a" });
+
+    createWindow();
+    setupTray();
+
+    try {
+      activePort = await choosePort();
+      startServices();
+      await waitForHealth(`http://127.0.0.1:${activePort}/api/health`);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        await mainWindow.loadURL(`http://localhost:${activePort}/studio`);
+      }
+    } catch (err) {
+      log(`Error en arranque: ${err instanceof Error ? err.stack || err.message : String(err)}`);
+      dialog.showErrorBox(
+        "Error iniciando VideoForge AI",
+        err instanceof Error ? err.message : String(err),
+      );
+      isQuitting = true;
+      app.quit();
+    }
+  });
+
+  app.on("window-all-closed", () => {
+    if (activeJobs.size === 0 || isQuitting) {
+      isQuitting = true;
+      app.quit();
+    }
+  });
+
+  app.on("before-quit", () => {
+    isQuitting = true;
+    killProcessTree(workerProc);
+    killProcessTree(webProc);
+    if (tray) tray.destroy();
+    if (logStream) logStream.end();
+  });
+}

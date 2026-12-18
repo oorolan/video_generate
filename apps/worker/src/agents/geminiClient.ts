@@ -82,6 +82,8 @@ export async function generateStructuredJson<T>(params: {
   schema: z.ZodType<T, z.ZodTypeDef, unknown>;
   model?: string;
   useSearchGrounding?: boolean;
+  timeoutMs?: number;
+  preprocess?: (raw: unknown) => unknown;
 }): Promise<{ data: T; groundingSources: Array<{ title: string; url?: string }> }> {
   const ai = getGeminiClient();
   const primaryModel = params.model || getActiveUserKeys().geminiModel;
@@ -89,10 +91,11 @@ export async function generateStructuredJson<T>(params: {
     new Set([
       primaryModel,
       "gemini-3.1-flash-lite",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
       "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite-preview",
       "gemini-flash-lite-latest",
-      "gemini-3-flash-preview",
+      "gemini-flash-latest",
     ]),
   );
 
@@ -133,11 +136,12 @@ export async function generateStructuredJson<T>(params: {
 
     let response;
     try {
+      const requestTimeoutMs = params.timeoutMs ?? (allowGrounding ? 75_000 : 60_000);
       response = await ai.models.generateContent({
         model: activeModel,
         contents: promptWithHint,
         config: {
-          abortSignal: AbortSignal.timeout(45_000),
+          abortSignal: AbortSignal.timeout(requestTimeoutMs),
           systemInstruction: params.systemPrompt,
           responseMimeType: allowGrounding ? undefined : "application/json",
           tools: allowGrounding ? [{ googleSearch: {} }] : undefined,
@@ -188,7 +192,10 @@ export async function generateStructuredJson<T>(params: {
     const text = response.text || "";
 
     try {
-      const validated = parseStructuredJsonResponse(text, (obj) => params.schema.parse(obj));
+      const validated = parseStructuredJsonResponse(text, (obj) => {
+        const prepared = params.preprocess ? params.preprocess(obj) : obj;
+        return params.schema.parse(prepared);
+      });
 
       const groundingChunks =
         response.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];

@@ -138,6 +138,7 @@ export default function StudioDashboardPage() {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [hasActiveYoutube, setHasActiveYoutube] = useState(true);
   const [youtubeAccountName, setYoutubeAccountName] = useState<string | null>(null);
+  const [dryRunPublish, setDryRunPublish] = useState(false);
   const [filter, setFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
@@ -163,12 +164,16 @@ export default function StudioDashboardPage() {
         projects: ProjectRow[];
         hasActiveYoutube?: boolean;
         youtubeAccountName?: string | null;
+        dryRunPublish?: boolean;
       };
       setProjects(json.projects);
       if (typeof json.hasActiveYoutube === "boolean") {
         setHasActiveYoutube(json.hasActiveYoutube);
       }
       setYoutubeAccountName(json.youtubeAccountName ?? null);
+      if (typeof json.dryRunPublish === "boolean") {
+        setDryRunPublish(json.dryRunPublish);
+      }
     }
     setLoading(false);
   }, []);
@@ -663,11 +668,15 @@ export default function StudioDashboardPage() {
               >
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${
-                    hasActiveYoutube ? "bg-emerald-500" : "bg-amber-500"
+                    hasActiveYoutube && !dryRunPublish ? "bg-emerald-500" : "bg-amber-500"
                   }`}
                 />
-                <span className="truncate max-w-[180px]">
-                  {hasActiveYoutube ? youtubeAccountName || "YouTube conectado" : "Modo simulación"}
+                <span className="truncate max-w-[220px]">
+                  {hasActiveYoutube
+                    ? dryRunPublish
+                      ? `${youtubeAccountName || "YouTube"} (Simulación)`
+                      : youtubeAccountName || "YouTube conectado"
+                    : "YouTube sin conectar (Simulación)"}
                 </span>
               </Link>
 
@@ -816,7 +825,12 @@ export default function StudioDashboardPage() {
                       <div className="mt-3 pt-1">
                         <div className="flex items-center justify-between text-[11px] text-gray-600">
                           <span className="truncate">
-                            {p.latestJob?.progress_message || p.current_stage}
+                            {p.latestJob?.progress_message ||
+                              (p.latestJob?.status === "queued" &&
+                              pct === 0 &&
+                              Date.now() - new Date(p.created_at).getTime() > 45_000
+                                ? "En cola (esperando worker encendido)"
+                                : p.current_stage)}
                           </span>
                           <span className="font-mono font-semibold text-gray-900">{pct}%</span>
                         </div>

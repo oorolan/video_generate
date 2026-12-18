@@ -24,9 +24,12 @@ import {
   STAGE_DEFINITIONS,
   STAGE_ORDER,
   formatDurationLabel,
+  type RemotionVideoProps,
+  type ScenesStageOutput,
   type StageName,
 } from "@video-gen/shared";
 import { Navbar } from "@/components/Navbar";
+import { StoryboardPanel } from "@/components/StoryboardPanel";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 interface ProjectDetail {
@@ -40,6 +43,7 @@ interface ProjectDetail {
   publish_mode: string;
   final_video_url: string | null;
   duration_seconds: number | null;
+  remotion_props: RemotionVideoProps | null;
   error_message: string | null;
 }
 
@@ -49,6 +53,7 @@ interface StageRow {
   version: number;
   status: string;
   output: Record<string, unknown>;
+  user_edits?: Record<string, unknown> | null;
 }
 
 interface JobRow {
@@ -268,6 +273,22 @@ export default function ProjectDetailPage() {
     typeof scriptStage?.output?.fullNarration === "string"
       ? scriptStage.output.fullNarration
       : null;
+
+  const scenesStage = stageMap.get("scenes");
+  const scenesPlan = useMemo(() => {
+    if (!scenesStage) return null;
+    const base = (scenesStage.output || {}) as Record<string, unknown>;
+    const edits = (scenesStage.user_edits || null) as Record<string, unknown> | null;
+    const merged = edits ? { ...base, ...edits } : base;
+    return Array.isArray(merged.scenes) ? (merged as ScenesStageOutput) : null;
+  }, [scenesStage]);
+
+  const renderStage = stageMap.get("render");
+  const renderQa = (renderStage?.output?.mediaQa as {
+    resolution?: string | null;
+    motion?: { meanFrameDiff: number; nearFrozenPct: number };
+    warnings?: string[];
+  }) || null;
 
   return (
     <div className="min-h-screen pb-16">
@@ -675,6 +696,19 @@ export default function ProjectDetailPage() {
                 </button>
               </div>
             </section>
+
+            {/* Tarjeta 3: Storyboard interactivo y edición por escena */}
+            <StoryboardPanel
+              projectId={project.id}
+              projectTitle={project.title}
+              templateId={project.template_id}
+              baseProps={project.remotion_props}
+              scenesPlan={scenesPlan}
+              renderQa={renderQa}
+              busy={busy || isWorking}
+              onRefresh={loadProject}
+              onNotify={setToast}
+            />
 
             {/* Enlace discreto para regenerar otras etapas técnicas */}
             <details className="px-1 text-xs text-gray-600">

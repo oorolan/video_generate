@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -9,6 +10,7 @@ import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/rend
 import { COMPOSITION_ID } from "@video-gen/remotion";
 import type { RemotionVideoProps } from "@video-gen/shared";
 import { resolveFfmpegPath } from "./ffmpegPath.js";
+import { synthesizeSceneSfxWav } from "./sfxSynthesizer.js";
 
 const execFileAsync = promisify(execFile);
 const require = createRequire(import.meta.url);
@@ -32,13 +34,35 @@ export function resolveChromiumGl(
 }
 let cachedNvencSupport: boolean | null = null;
 
+function resolveRemotionPublicDir(entryPath: string): string | undefined {
+  const fromEnv = process.env.REMOTION_PUBLIC_DIR?.trim();
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  const candidate = path.resolve(path.dirname(entryPath), "../public");
+  if (existsSync(candidate)) return candidate;
+  return undefined;
+}
+
 async function getRemotionBundle(): Promise<string> {
   if (cachedBundleUrl) return cachedBundleUrl;
+  const prebuiltDir = process.env.REMOTION_SERVE_URL?.trim();
+  if (prebuiltDir && existsSync(prebuiltDir)) {
+    cachedBundleUrl = prebuiltDir;
+    return cachedBundleUrl;
+  }
   const entryPath = require.resolve("@video-gen/remotion/entry");
   cachedBundleUrl = await bundle({
     entryPoint: entryPath,
+    publicDir: resolveRemotionPublicDir(entryPath),
   });
   return cachedBundleUrl;
+}
+
+function resolveBrowserExecutable(): string | undefined {
+  const configured = process.env.REMOTION_BROWSER_EXECUTABLE?.trim();
+  if (configured && existsSync(configured)) {
+    return configured;
+  }
+  return undefined;
 }
 
 /**
@@ -130,10 +154,12 @@ export async function renderAndPostProcessVideo(params: {
     ? { ...params.props, musicUrl: undefined }
     : params.props;
 
+  const browserExecutable = resolveBrowserExecutable();
   const composition = await selectComposition({
     serveUrl,
     id: COMPOSITION_ID,
     inputProps: renderProps as unknown as Record<string, unknown>,
+    browserExecutable,
   });
 
   const { cancelSignal, cancel } = makeCancelSignal();
@@ -160,6 +186,7 @@ export async function renderAndPostProcessVideo(params: {
       codec: "h264",
       outputLocation: rawVideoPath,
       inputProps: renderProps as unknown as Record<string, unknown>,
+      browserExecutable,
       concurrency: Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2) || 2)),
       chromiumOptions: {
         gl: resolveChromiumGl(),
@@ -203,8 +230,44 @@ export async function renderAndPostProcessVideo(params: {
 
   const durationSec = Math.max(1, params.props.durationInFrames / (params.props.fps || 30));
 
+  let localSfxPath: string | null = null;
+  if (
+    params.props.animationLevel === "animated_v2" &&
+    (params.props.sfxVolume ?? 0.28) > 0 &&
+    params.props.audioUrl &&
+    params.props.scenes.length > 0
+  ) {
+    localSfxPath = path.join(params.workDir, "sfx-bed.wav");
+    await writeFile(localSfxPath, synthesizeSceneSfxWav(params.props));
+  }
+
   const ffArgs = ["-y", "-i", rawVideoPath];
-  if (localMusicPath) {
+  if (localMusicPath && localSfxPath) {
+    ffArgs.push("-stream_loop", "-1", "-i", localMusicPath, "-i", localSfxPath);
+    const musicDb = typeof params.musicDb === "number" ? Math.max(-34, Math.min(-6, params.musicDb)) : -16;
+    const sfxGain = Math.max(0.08, Math.min(0.6, params.props.sfxVolume ?? 0.28));
+    const safeTotal = Math.max(1, Number(durationSec.toFixed(3)));
+    const fadeOutAt = Math.max(0, Number((safeTotal - 2.0).toFixed(3)));
+    const audioGraph = [
+      "[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[vkey][vmix]",
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${safeTotal},volume=${musicDb}dB,afade=t=in:d=1.2,afade=t=out:st=${fadeOutAt}:d=2.0[m]`,
+      "[m][vkey]sidechaincompress=threshold=0.03:ratio=8:attack=30:release=500[duck]",
+      `[2:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${safeTotal},volume=${sfxGain.toFixed(2)}[sfx]`,
+      "[vmix][duck][sfx]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
+    ].join(";");
+    if (videoFilters.length > 0) {
+      ffArgs.push(
+        "-filter_complex",
+        `[0:v]${videoFilters.join(",")}[vout];${audioGraph}`,
+        "-map",
+        "[vout]",
+        "-map",
+        "[aout]",
+      );
+    } else {
+      ffArgs.push("-filter_complex", audioGraph, "-map", "0:v", "-map", "[aout]");
+    }
+  } else if (localMusicPath) {
     ffArgs.push("-stream_loop", "-1", "-i", localMusicPath);
     const musicDb = typeof params.musicDb === "number" ? Math.max(-34, Math.min(-6, params.musicDb)) : -16;
     const audioGraph = buildAudioMixFilterGraph(durationSec, musicDb);
@@ -220,6 +283,16 @@ export async function renderAndPostProcessVideo(params: {
     } else {
       ffArgs.push("-filter_complex", audioGraph, "-map", "0:v", "-map", "[aout]");
     }
+  } else if (localSfxPath) {
+    ffArgs.push("-i", localSfxPath);
+    const sfxGain = Math.max(0.08, Math.min(0.6, params.props.sfxVolume ?? 0.28));
+    const safeTotal = Math.max(1, Number(durationSec.toFixed(3)));
+    const audioGraph = [
+      "[0:a]aresample=48000,aformat=channel_layouts=stereo[vmix]",
+      `[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${safeTotal},volume=${sfxGain.toFixed(2)}[sfx]`,
+      "[vmix][sfx]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aout]",
+    ].join(";");
+    ffArgs.push("-filter_complex", audioGraph, "-map", "0:v", "-map", "[aout]");
   } else {
     if (videoFilters.length > 0) {
       ffArgs.push("-vf", videoFilters.join(","));

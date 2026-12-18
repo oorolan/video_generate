@@ -6,6 +6,7 @@ import {
   CreateBatchInputSchema,
   CreateFromPromptInputSchema,
   EnhancePromptOutputSchema,
+  ProjectConfigSchema,
   RemotionVideoPropsSchema,
   ResearchStageOutputSchema,
   ScenesStageOutputSchema,
@@ -305,4 +306,59 @@ test("ResearchStageOutputSchema coerces string sources into { title, url? }", ()
     { title: "Archivo histórico" },
     { title: "https://example.com/art", url: "https://example.com/art" },
   ]);
+});
+
+test("ScenesStageOutputSchema and ProjectConfigSchema support animated_v2 emotions, weather, beats, and motionGraphics", () => {
+  const cfg = ProjectConfigSchema.parse({});
+  assert.equal(cfg.animationLevel, "animated_v2");
+
+  const plan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "vector_characters",
+    musicMood: "energy",
+    scenes: [
+      {
+        id: "v2-s1",
+        beatId: "hook",
+        startSec: 0,
+        endSec: 4,
+        visualType: "ai_image",
+        searchQuery: "earth rotation stops",
+        imagePrompt: "Alex looks up in fear as the planet rotation slows down.",
+        transition: "fade",
+        animation: {
+          visualStyle: "vector_characters",
+          atmosphere: "space_cosmos",
+          emotion: "fear",
+          weather: "sparks",
+          windIntensity: 0.9,
+          quakeIntensity: 0.8,
+          timeMood: 0.75,
+          actors: [
+            {
+              id: "alex-1",
+              archetype: "alex",
+              pose: "looking_up",
+              emotion: "surprised",
+              xPercent: 45,
+              yPercent: 70,
+              scale: 1,
+            },
+          ],
+          actionBeats: [
+            { atRatio: 0.5, pose: "running", emotion: "determined", quake: 0.9 },
+          ],
+          motionGraphic: {
+            kind: "planet_rotation",
+            title: "1,670 km/h",
+            items: [{ label: "Ecuador", value: 1670, unit: "km/h" }],
+          },
+        },
+      },
+    ],
+  });
+
+  assert.equal(plan.scenes[0]!.animation?.emotion, "fear");
+  assert.equal(plan.scenes[0]!.animation?.actionBeats?.[0]?.pose, "running");
+  assert.equal(plan.scenes[0]!.animation?.motionGraphic?.kind, "planet_rotation");
 });

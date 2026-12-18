@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CopyQaStageOutputSchema,
   ResearchStageOutputSchema,
+  ScenePlanItemSchema,
   ScenesStageOutputSchema,
   ScriptStageOutputSchema,
   TemplateIdSchema,
@@ -252,7 +253,7 @@ ${params.config.narratorInstructions ? `- Instrucciones de estilo de voz/narrado
   3. "body": Desarrollo profundo y bien conectado de los puntos clave (explica citas o datos con lenguaje claro, mostrando progresión lógica).
   4. "twist": Clímax, contraste revelador o implicación práctica/histórica del tema.
   5. "cta": Conclusión completa que cierre la idea de forma memorable y haga un llamado limpio a seguir/comentar.
-- En cada beat incluye un "visualCue" concreto y descriptivo de qué escena visual concreta debe verse en pantalla durante ese fragmento.
+- En cada beat incluye un "visualCue" concreto y descriptivo estilo caricatura/ilustración animada (ej. "personaje mirando un televisor retro con estática", "cerebro cartoon con autopistas brillantes") de qué objetos exactos y acciones de personajes deben verse en pantalla. PROHIBIDO inventar porcentajes, estadísticas o cifras si no provienen de la investigación.
 - "fullNarration" debe unir exactamente los 5 beats en texto continuo natural listo para TTS sin emojis ni etiquetas de sección.
 Devuelve JSON con: title, hook, beats (id, label, text, durationSec, visualCue), fullNarration, estimatedDurationSec, cta.`,
     userPrompt: `Tema principal: ${params.topic}
@@ -274,6 +275,7 @@ export async function scenePlannerAgent(params: {
   feedbackPrompt?: string;
 }): Promise<ScenesStageOutput> {
   const isAnimated = params.templateId === "animated_story";
+  const isAnimatedV2 = isAnimated && params.config.animationLevel !== "classic";
   const isPixel = params.templateId === "gameplay_pixelated";
 
   const paceGuide =
@@ -313,13 +315,13 @@ ESTILOS SVG DISPONIBLES (Elige 1 "dominantStyle" maestro coherente para todo el 
 - "vector_characters": storytelling protagonizado por personajes vectoriales de cuerpo completo con movimiento real (caminar, correr, saltar, señalar).
 
 Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes":
-1. Define "dominantStyle" a nivel raíz según el tema${params.config.dominantStyle ? ` (prioriza "${params.config.dominantStyle}")` : ""}. Mantén ese "visualStyle" coherente en las escenas. IMPORTANTE: usa visualStyle="infographics" ÚNICAMENTE si esa frase del guion menciona cifras, porcentajes o datos numéricos reales (PROHIBIDO inventar porcentajes o comparativas falsas).
+1. Usa "dominantStyle": "${params.config.dominantStyle || "vector_characters"}" (animación 2D estilo cartoon). PROHIBIDO usar visualStyle="infographics" salvo que esa frase exacta del guion cite cifras, años o porcentajes reales (PROHIBIDO inventar porcentajes o comparativas falsas).
 2. Idioma obligatorio de textos en pantalla: "calloutBadge", "infographicTitle", "infographicData[].label" y "whiteboardCaption" DEBEN escribirse en el idioma del guion ("${params.config.language}") — NUNCA en inglés si el guion está en español.
-3. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s, sincronizadas exactamente con lo que narra cada beat del guion.
-4. "imagePrompt" (EN INGLÉS, 22-40 palabras): describe con precisión visual qué escena, acción, personajes, objetos históricos/científicos/espirituales y ambiente se deben representar.
-5. "searchQuery": 2–4 palabras en inglés describiendo la escena literal.
-6. En CADA escena incluye "animation" con el sistema modular cinematográfico v2:
-   - visualStyle: "flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard" | "vector_characters"
+3. Divide en ${paceGuide}, distribuidas a lo largo de ${params.script.estimatedDurationSec}s (mínimo 8 escenas si dura >= 35s, de ~2.5s a 4.5s c/u), sincronizadas exactamente con lo que narra cada beat del guion.
+4. "imagePrompt" (EN INGLÉS, 22-40 palabras): describe CON PRECISIÓN qué objetos cartoon concretos (ej. "retro CRT television showing altered Pikachu tail", "cartoon brain with glowing golden neural highway", "vintage monopoly board with magnifying glass") y qué acción del personaje deben dibujarse en esa escena.
+5. "searchQuery": 2–4 palabras en inglés describiendo los objetos exactos de la escena.
+6. En CADA escena incluye "animation" con el sistema modular cartoon v3:
+   - visualStyle: "vector_characters" | "flat_vector" | "isometric" | "line_art" | "whiteboard" | "infographics" (prioriza "vector_characters")
    - atmosphere: elige el escenario real de la escena según lo que narra el guion:
      * "dawn_battle" (atardecer épico, historia antigua, batalla, desierto)
      * "night_camp" (noche con estrellas, fogata, misterio, espera)
@@ -348,13 +350,13 @@ Reglas ESTRICTAS de dirección de arte para "animated_story" y "narrative_scenes
    - narratorVisible: false
    - character: "none"
    - shotType: ALTERNA tomas en cada escena ("establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action")
-   - actors: ¡ESTO DA VIDA REAL AL VIDEO! Mantén un protagonista coherente en la historia (por ej. "knight"/"guardian" para guerreros/líderes, "sage" para sabios/profetas, "scientist" para ciencia, "explorer" para época moderna) e incluye 1 a 5 actores en al menos 75% de las escenas (en 2+ escenas coloca varios actores juntos cuando hablen de reyes/alianzas/debates!). Cada actor lleva:
-     * id: string corto único (ej. "actor-1")
-     * archetype: "angel" | "sage" | "guardian" | "knight" | "astronaut" | "explorer" | "scientist" | "robot" | "villain"
-     * pose: "walking" | "running" | "jumping" | "pointing" | "explaining" | "celebrating" | "thinking" | "working" | "floating"
-     * handProp: "sword" | "torch" | "scroll" | "staff" | "book" | "shield" | "none" (¡usa antorchas en escenas nocturnas, espadas/escudos en acción, pergaminos/libros en citas o ciencia!)
-     * accentTint (opcional): hex de túnica para diferenciar personajes (ej. "#7c3aed", "#b91c1c", "#15803d", "#b45309")
-     * xPercent: 20..80, yPercent: 64..74, scale: 0.72..1.05, flipX: boolean
+   - actors: ¡ESTO DA VIDA REAL AL VIDEO! El guía protagonista predeterminado es "alex" (personaje anime cel-shaded con esqueleto completo, lip-sync y expresiones). Usa archetype="alex" en al menos 75% de las escenas variando poses dinámicas ("walking", "running", "jumping", "explaining", "pointing", "thinking", "looking_up", "sitting", "working", "celebrating", "floating") y "emotion" ("calm", "happy", "curious", "surprised", "fear", "sad", "angry", "confused", "laugh", "worried", "determined"). Añade co-protagonistas con accentTint distinto cuando haya contraste o diálogo. Cada actor lleva:
+     * id, archetype, pose, emotion, handProp ("none"|"torch"|"sword"|"scroll"|"book"|"staff"|"shield"), accentTint?, xPercent (22..78), yPercent (64..74), scale (0.75..1.08), flipX
+   - emotion: emoción predominante ("calm" | "curious" | "surprised" | "fear" | "worried" | "determined" | "happy" | "sad" | "angry" | "confused" | "laugh")
+   - weather: clima/partículas ("clear" | "windy" | "leaves" | "rain" | "snow" | "embers" | "sparks")
+   - windIntensity: 0..1.2, quakeIntensity: 0..1, timeMood: 0..1 (0 luz clara, 1 clímax dramático/crepúsculo)
+   - actionBeats (opcional, 0..3 beats internos): [{ atRatio: 0.45, pose: "looking_up", emotion: "surprised", quake: 0.8 }]
+   - motionGraphic (opcional): gráfico 2.5D integrado cuando expliques un concepto o cifra real { kind: "none" | "planet_rotation" | "bar_chart" | "comparison" | "formula_card" | "timeline_arc" | "map_route", title?, subtitle?, formula?, items?: [{ label, value, unit? }] }
    - mood: "celestial" | "mystery" | "energy" | "tech" | "nature" | "dramatic"
    - accentColor: hex vibrante ("#FACC15", "#38BDF8", "#FB7185", "#34D399", "#C084FC")
    - calloutBadge: opcional, máx 2-3 palabras en "${params.config.language}" SOLO en cambios clave de capítulo (vacío "" en la mayoría).
@@ -389,14 +391,26 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     isAnimated &&
     data.dominantStyle !== "infographics" &&
     data.dominantStyle !== "line_art" &&
-    actorRatio < 0.45;
+    actorRatio < 0.7;
+  const minRecommendedScenes =
+    isAnimated && params.script.estimatedDurationSec >= 35 && params.config.editingPace !== "slow"
+      ? 8
+      : 0;
+  const needsMoreScenes = minRecommendedScenes > 0 && data.scenes.length < minRecommendedScenes;
 
-  if ((initialRisk.verdict === "revise" || needsActorsInPlan) && !params.feedbackPrompt) {
-    const extraReason = needsActorsInPlan
-      ? `Debes incluir personajes animados (actors) en al menos el 65% de las escenas y usar idioma "${params.config.language}" en cualquier calloutBadge.`
-      : "";
+  if ((initialRisk.verdict === "revise" || needsActorsInPlan || needsMoreScenes) && !params.feedbackPrompt) {
+    const extraReason = [
+      needsActorsInPlan
+        ? `Debes incluir personajes animados (actors) en al menos el 65% de las escenas y usar idioma "${params.config.language}" en cualquier calloutBadge.`
+        : "",
+      needsMoreScenes
+        ? `Divide el video de ${Math.round(params.script.estimatedDurationSec)}s en al menos ${minRecommendedScenes} escenas (ideal 8 a 12) para mantener ritmo visual de Short.`
+        : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
     console.warn(
-      `[antiSlideshow] Plan inicial con riesgo ${initialRisk.score}/5 (actors=${Math.round(actorRatio * 100)}%): ${initialRisk.reasons.join("; ")} ${extraReason}. Refinando...`,
+      `[antiSlideshow] Plan inicial con riesgo ${initialRisk.score}/5 (scenes=${data.scenes.length}, actors=${Math.round(actorRatio * 100)}%): ${initialRisk.reasons.join("; ")} ${extraReason}. Refinando...`,
     );
     data = await runPlannerCall(
       `CORRIGE ESTO: ${[...initialRisk.reasons, extraReason].filter(Boolean).join(" ")}`,
@@ -412,6 +426,11 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
       ? sanitizeVectorSvg(s.animation.sceneBackgroundSvg)
       : null;
 
+    const rawStyle = s.animation?.visualStyle ?? data.dominantStyle ?? "vector_characters";
+    const hasRealInfographicData = (s.animation?.infographicData?.length ?? 0) > 0;
+    const safeVisualStyle =
+      rawStyle === "infographics" && !hasRealInfographicData ? "vector_characters" : rawStyle;
+
     return {
       ...s,
       pixelEffect: isPixel ? s.pixelEffect : false,
@@ -425,8 +444,9 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
                   ? ("none" as const)
                   : (s.animation?.character ?? ("none" as const)),
               characterPose: s.animation?.characterPose ?? "explaining",
+              emotion: s.animation?.emotion ?? "calm",
               actors,
-              visualStyle: s.animation?.visualStyle ?? data.dominantStyle ?? "flat_vector",
+              visualStyle: safeVisualStyle,
               atmosphere: s.animation?.atmosphere,
               celestialBody: s.animation?.celestialBody ?? "none",
               sceneProp: s.animation?.sceneProp ?? "none",
@@ -435,6 +455,7 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
               svgMotif: s.animation?.svgMotif ?? "story_spark",
               infographicTitle: s.animation?.infographicTitle,
               infographicData: s.animation?.infographicData ?? [],
+              motionGraphic: s.animation?.motionGraphic,
               whiteboardCaption: s.animation?.whiteboardCaption,
               shotType: s.animation?.shotType ?? "medium_shot",
               mood: s.animation?.mood ?? "dramatic",
@@ -443,6 +464,11 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
               cameraMove: s.animation?.cameraMove ?? "parallax_float",
               sfxCue: s.animation?.sfxCue ?? "whoosh",
               visualFx: s.animation?.visualFx ?? "none",
+              weather: s.animation?.weather,
+              windIntensity: s.animation?.windIntensity,
+              quakeIntensity: s.animation?.quakeIntensity,
+              timeMood: s.animation?.timeMood,
+              actionBeats: s.animation?.actionBeats ?? [],
               svgMarkup: existingSvg ?? undefined,
               sceneBackgroundSvg: existingBgSvg ?? undefined,
             }
@@ -450,18 +476,18 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     };
   });
 
-  // Only generate custom raw SVGs for scenes that do not use our v2 modular scenarios/props
-  const needsFallbackSvg = isAnimated
-    ? enrichedScenes.some(
-        (s) =>
-          s.animation &&
-          (s.animation.visualStyle === "whiteboard" || s.animation.visualStyle === "line_art") &&
-          !s.animation.atmosphere &&
-          s.animation.sceneProp === "none" &&
-          !s.animation.svgMarkup,
-      )
-    : false;
-  const withCustomSvgArt = needsFallbackSvg
+  // Only classic animated_story uses extra Gemini batches for bespoke per-scene SVG stickers;
+  // animated_v2 uses the deterministic 2.5D BiomeStage + AlexRigV2 + MotionGraphicsOverlay engine.
+  const needsCustomCartoonSvg =
+    isAnimated && !isAnimatedV2
+      ? enrichedScenes.some(
+          (s) =>
+            s.animation &&
+            s.animation.visualStyle !== "infographics" &&
+            !s.animation.svgMarkup,
+        )
+      : false;
+  const withCustomSvgArt = needsCustomCartoonSvg
     ? await enrichScenesWithCustomSvgArt(enrichedScenes, params.script.title)
     : enrichedScenes;
 
@@ -472,6 +498,50 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     pixelIntensity: isPixel ? params.config.pixelIntensity : 0,
     crtEffect: isPixel ? params.config.crtEffect : false,
     scenes: withCustomSvgArt,
+  };
+}
+
+/**
+ * Regenerates a single scene within an existing storyboard while preserving timing and adjacent scenes.
+ */
+export async function regenerateSingleSceneAgent(params: {
+  templateId: TemplateId;
+  script: ScriptStageOutput;
+  config: ProjectConfig;
+  existingPlan: ScenesStageOutput;
+  sceneId: string;
+  feedbackPrompt?: string;
+}): Promise<ScenesStageOutput> {
+  const target = params.existingPlan.scenes.find((s) => s.id === params.sceneId);
+  if (!target) {
+    throw new Error(`No se encontró la escena "${params.sceneId}" para regenerar.`);
+  }
+  const beat = params.script.beats.find((b) => String(b.id) === String(target.beatId));
+  const { data } = await generateStructuredJson({
+    systemPrompt: `Eres el Director Cinematográfico 2.5D de VideoForge AI.
+Tu tarea es REDISEÑAR ÚNICAMENTE LA ESCENA "${target.id}" manteniendo exactamente id="${target.id}", beatId="${target.beatId}", startSec=${target.startSec} y endSec=${target.endSec}.
+Usa al protagonista "alex" con pose dinámica ("walking"|"running"|"jumping"|"explaining"|"pointing"|"thinking"|"looking_up"|"sitting"|"working"|"celebrating"|"floating"), "emotion" acorde al guion, "atmosphere" coherente, "cameraMove" y "weather" apropiados, y "motionGraphic" si aporta valor visual educativo.
+Devuelve el objeto JSON completo de esa única escena (ScenePlanItem).`,
+    userPrompt: `Título del video: ${params.script.title}
+Beat narrado (${target.startSec}s–${target.endSec}s): ${beat?.text ?? target.imagePrompt}
+Escena actual: ${JSON.stringify(target)}
+Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "Hazla más dinámica, expresiva y fiel a lo narrado."}`,
+    schema: ScenePlanItemSchema,
+  });
+
+  const updatedScene = {
+    ...data,
+    id: target.id,
+    beatId: target.beatId,
+    startSec: target.startSec,
+    endSec: target.endSec,
+    pixelEffect: params.templateId === "gameplay_pixelated" ? data.pixelEffect : false,
+    overlayText: undefined,
+  };
+
+  return {
+    ...params.existingPlan,
+    scenes: params.existingPlan.scenes.map((s) => (s.id === target.id ? updatedScene : s)),
   };
 }
 
@@ -497,7 +567,7 @@ async function enrichScenesWithCustomSvgArt(
   if (targets.length === 0) return scenes;
 
   const svgMap = new Map<string, string>();
-  const batchSize = 10;
+  const batchSize = 6;
 
   for (let start = 0; start < targets.length; start += batchSize) {
     if (start > 0) {
@@ -506,22 +576,23 @@ async function enrichScenesWithCustomSvgArt(
     const chunk = targets.slice(start, start + batchSize);
     const chunkBrief = chunk.map((s) => ({
       sceneId: s.id,
-      visualStyle: s.animation?.visualStyle || "flat_vector",
+      visualStyle: s.animation?.visualStyle || "vector_characters",
       accentColor: s.animation?.accentColor || "#FACC15",
       description: s.imagePrompt,
     }));
 
     try {
       const { data } = await generateStructuredJson({
-        systemPrompt: `Eres un Ilustrador Vectorial SVG Senior estilo Kurzgesagt y Vox.
-Para cada escena del video "${title}", crea un <svg viewBox="0 0 400 400"> limpio, colorido y expresivo que ilustre CONCRETAMENTE lo que describe esa escena (personas, pergaminos, corderos luminosos, monedas de oro, cadenas rompiéndose, mapas, estrellas, edificios, laboratorios, etc.).
+        systemPrompt: `Eres un Ilustrador Cartoon 2D Senior (estilo Kurzgesagt, Storytime y caricatura moderna limpia).
+Para cada escena del video "${title}", crea un <svg viewBox="0 0 420 420"> expresivo, encantador y muy claro que ilustre LITERALMENTE los objetos/elementos descritos en "description" (ej. televisor retro, cerebro con caminos luminosos, reloj derretido, lupa, cohete, moneda, mapa, globo terráqueo, laboratorio, pergamino, etc.).
 REGLAS ESTRICTAS:
 - Usa únicamente primitivas vectoriales limpias (<defs>, <linearGradient>, <radialGradient>, <stop>, <g>, <path>, <circle>, <ellipse>, <rect>, <polygon>, <line>, <polyline>).
-- Cero <script>, cero eventos onclick, cero <text> largo ilegible, cero enlaces externos.
-- Dibuja al menos 6-14 formas compuestas con profundidad (sombras suaves, brillos, gradientes y color acento de la escena) centradas en viewBox="0 0 400 400" con fondo transparente (no tapes todo el lienzo con un rectángulo opaco gigante).
-- Devuelve JSON con "illustrations": [{ "sceneId": "...", "svgMarkup": "<svg viewBox=\\"0 0 400 400\\">...</svg>" }].`,
+- Cero <script>, cero eventos onclick, cero texto largo (<text>), cero enlaces externos.
+- Estilo Cartoon profesional: contornos oscuros limpios (stroke="#0f172a" stroke-width="4" stroke-linejoin="round"), rellenos coloridos vibrantes, reflejos/brillos cel-shading, y 8 a 18 formas compuestas centradas en viewBox="0 0 420 420" sobre FONDO 100% TRANSPARENTE (PROHIBIDO poner un rectángulo gigante de fondo).
+- Devuelve JSON con "illustrations": [{ "sceneId": "...", "svgMarkup": "<svg viewBox=\\"0 0 420 420\\">...</svg>" }].`,
         userPrompt: JSON.stringify(chunkBrief),
         schema: SceneSvgBatchSchema,
+        timeoutMs: 75_000,
       });
 
       for (const item of data.illustrations) {

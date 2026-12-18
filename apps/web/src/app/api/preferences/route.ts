@@ -32,7 +32,7 @@ async function loadCapabilities(supabase: Awaited<ReturnType<typeof createSupaba
   const [ytRes, keys] = await Promise.all([
     supabase
       .from("social_accounts")
-      .select("id, channel_title, channel_handle")
+      .select("id, account_name")
       .eq("user_id", userId)
       .eq("platform", "youtube")
       .eq("is_active", true)
@@ -43,7 +43,7 @@ async function loadCapabilities(supabase: Awaited<ReturnType<typeof createSupaba
 
   return {
     hasActiveYoutube: Boolean(ytRes.data?.id),
-    youtubeChannel: ytRes.data?.channel_handle || ytRes.data?.channel_title || null,
+    youtubeChannel: ytRes.data?.account_name || null,
     hasOpenAiKey: Boolean(keys.openaiApiKey),
     hasElevenLabsKey: Boolean(keys.elevenlabsApiKey),
     hasGeminiKey: Boolean(keys.geminiApiKey),

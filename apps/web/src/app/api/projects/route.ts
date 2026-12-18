@@ -9,7 +9,7 @@ export async function GET() {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
-  const [{ data: projects, error }, { data: jobs }, { data: publishJobs }, { data: ytAcc }] =
+  const [{ data: projects, error }, { data: jobs }, { data: publishJobs }, { data: ytAcc }, { data: prefsRow }] =
     await Promise.all([
       supabase
         .from("projects")
@@ -37,6 +37,11 @@ export async function GET() {
         .eq("platform", "youtube")
         .eq("is_active", true)
         .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("user_preferences")
+        .select("dry_run_publish")
+        .eq("user_id", user.id)
         .maybeSingle(),
     ]);
 
@@ -94,6 +99,7 @@ export async function GET() {
     projects: enriched,
     hasActiveYoutube: Boolean(ytAcc),
     youtubeAccountName: ytAcc?.account_name ?? null,
+    dryRunPublish: prefsRow?.dry_run_publish ?? true,
   });
 }
 

@@ -21,13 +21,17 @@ export const AnimatedSvgFigure: React.FC<{
     <div
       style={{
         position: "relative",
-        width: hasActors ? 520 : 720,
-        height: hasActors ? 520 : 720,
+        width: hasActors ? 440 : 620,
+        height: hasActors ? 440 : 620,
+        padding: 20,
+        borderRadius: 30,
+        backgroundColor: "rgba(8, 14, 32, 0.78)",
+        border: `2.5px solid ${accentColor}99`,
+        boxShadow: `0 22px 48px rgba(2, 6, 23, 0.68), 0 0 28px ${accentColor}26`,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        filter: `drop-shadow(0 20px 44px ${accentColor}44)`,
-        transform: `translateY(${(1 - enter) * -35 + driftY}px) scale(${(0.76 + enter * 0.24) * pulse})`,
+        transform: `translateY(${(1 - enter) * -35 + driftY}px) scale(${(0.78 + enter * 0.22) * pulse})`,
         opacity: enter,
       }}
     >

@@ -292,11 +292,10 @@ export default function SettingsPage() {
             role="tab"
             aria-selected={activeTab === "keys"}
             onClick={() => setActiveTab("keys")}
-            className={`border-b-2 pb-2.5 text-sm font-semibold transition ${
-              activeTab === "keys"
+            className={`border-b-2 pb-2.5 text-sm font-semibold transition ${activeTab === "keys"
                 ? "border-zinc-900 text-gray-900"
                 : "border-transparent text-gray-500 hover:text-gray-900"
-            }`}
+              }`}
           >
             Claves API e IDs
           </button>
@@ -305,11 +304,10 @@ export default function SettingsPage() {
             role="tab"
             aria-selected={activeTab === "preferences"}
             onClick={() => setActiveTab("preferences")}
-            className={`border-b-2 pb-2.5 text-sm font-semibold transition ${
-              activeTab === "preferences"
+            className={`border-b-2 pb-2.5 text-sm font-semibold transition ${activeTab === "preferences"
                 ? "border-zinc-900 text-gray-900"
                 : "border-transparent text-gray-500 hover:text-gray-900"
-            }`}
+              }`}
           >
             Preferencias de video
           </button>
@@ -331,11 +329,10 @@ export default function SettingsPage() {
         {feedback && (
           <div
             role="status"
-            className={`mt-5 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-              feedback.type === "ok"
+            className={`mt-5 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${feedback.type === "ok"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                 : "border-rose-200 bg-rose-50 text-rose-800"
-            }`}
+              }`}
           >
             {feedback.type === "ok" ? (
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -408,10 +405,11 @@ export default function SettingsPage() {
                     />
                     <datalist id="gemini-text-models">
                       <option value="gemini-3.1-flash-lite" />
+                      <option value="gemini-2.5-flash" />
+                      <option value="gemini-2.5-flash-lite" />
                       <option value="gemini-3.5-flash-lite" />
                       <option value="gemini-flash-lite-latest" />
                       <option value="gemini-flash-latest" />
-                      <option value="gemini-3.5-flash" />
                     </datalist>
                   </div>
                   <div>

@@ -59,7 +59,8 @@ const StoryScene: React.FC<{
   sceneIndex: number;
   fallbackTitle: string;
   words: WordTiming[];
-}> = ({ scene, sceneIndex, fallbackTitle, words }) => {
+  captionsAtTop: boolean;
+}> = ({ scene, sceneIndex, fallbackTitle, words, captionsAtTop }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const duration = Math.max(1, scene.endFrame - scene.startFrame);
@@ -263,14 +264,14 @@ const StoryScene: React.FC<{
         />
       )}
 
-      {/* Sleek transient cinema chapter title (fades out after ~2.5s) */}
+      {/* Sleek transient cinema chapter title positioned safely clear of subtitles */}
       {anim.calloutBadge && anim.calloutBadge.trim() !== "" && badgeOpacity > 0.02 && (
         <div
           style={{
             position: "absolute",
-            top: 165,
-            left: 52,
-            right: 132,
+            top: captionsAtTop ? 336 : 155,
+            left: 48,
+            right: 48,
             display: "flex",
             justifyContent: "center",
             opacity: badgeOpacity,
@@ -318,35 +319,34 @@ const StoryScene: React.FC<{
           zIndex: 20,
         }}
       >
-        {sceneProp !== "none" ? (
-          <StoryScenePropsLayer
-            sceneProp={sceneProp}
-            propText={anim.propText}
-            accentColor={anim.accentColor}
-            crowdCount={anim.crowdCount ?? 0}
-          />
+        {!hasExternalMedia && cleanSvg ? (
+          <div
+            style={{
+              position: "absolute",
+              top: actorsToRender.length > 0 ? 415 : 370,
+              left: 40,
+              right: 40,
+              height: actorsToRender.length > 0 ? 545 : 780,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              transform: `translateX(${camPanX * -0.28}px)`,
+            }}
+          >
+            <AnimatedSvgFigure
+              svgMarkup={cleanSvg}
+              accentColor={anim.accentColor}
+              hasActors={actorsToRender.length > 0}
+            />
+          </div>
         ) : (
-          !hasExternalMedia &&
-          cleanSvg && (
-            <div
-              style={{
-                position: "absolute",
-                top: actorsToRender.length > 0 ? 195 : 270,
-                left: 48,
-                right: 48,
-                height: actorsToRender.length > 0 ? 540 : 720,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                transform: `translateX(${camPanX * -0.28}px)`,
-              }}
-            >
-              <AnimatedSvgFigure
-                svgMarkup={cleanSvg}
-                accentColor={anim.accentColor}
-                hasActors={actorsToRender.length > 0}
-              />
-            </div>
+          sceneProp !== "none" && (
+            <StoryScenePropsLayer
+              sceneProp={sceneProp}
+              propText={anim.propText}
+              accentColor={anim.accentColor}
+              crowdCount={anim.crowdCount ?? 0}
+            />
           )
         )}
 
@@ -440,12 +440,12 @@ export const AnimatedStory: React.FC<RemotionVideoProps> = (props) => {
             pixelEffect: false,
             animation: {
               narratorVisible: false,
-              character: "explorer",
+              character: "alex",
               characterPose: "explaining",
               actors: [
                 {
                   id: "hero",
-                  archetype: "explorer",
+                  archetype: "alex",
                   pose: "pointing",
                   handProp: "torch",
                   xPercent: 50,
@@ -501,6 +501,7 @@ export const AnimatedStory: React.FC<RemotionVideoProps> = (props) => {
                   sceneIndex={idx}
                   fallbackTitle={props.title}
                   words={props.words}
+                  captionsAtTop={captionStyle.position === "top"}
                 />
               </TransitionSeries.Sequence>
               {!isLast && (

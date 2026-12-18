@@ -5,19 +5,29 @@ import { ShortVideoComposition } from "@video-gen/remotion";
 import type { RemotionVideoProps } from "@video-gen/shared";
 
 export function RemotionPreview({ props }: { props: RemotionVideoProps }) {
+  const width = props.width || 1080;
+  const height = props.height || 1920;
+  const isWide = width > height;
+  const isSquare = width === height;
+  const aspectRatio = isWide ? "16 / 9" : isSquare ? "1 / 1" : "9 / 16";
+
   return (
-    <div className="mx-auto w-full max-w-[300px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-xl">
+    <div
+      className={`mx-auto w-full overflow-hidden rounded-2xl border border-gray-200 bg-zinc-950 shadow-lg ${
+        isWide ? "max-w-[540px]" : isSquare ? "max-w-[360px]" : "max-w-[290px]"
+      }`}
+    >
       <Player
         component={ShortVideoComposition}
         inputProps={props}
         durationInFrames={Math.max(30, props.durationInFrames || 300)}
-        compositionWidth={props.width || 1080}
-        compositionHeight={props.height || 1920}
+        compositionWidth={width}
+        compositionHeight={height}
         fps={props.fps || 30}
         controls
         style={{
           width: "100%",
-          aspectRatio: "9 / 16",
+          aspectRatio,
         }}
       />
     </div>

@@ -86,7 +86,10 @@ export async function POST(
     return NextResponse.json({ error: "Proyecto no encontrado" }, { status: 404 });
   }
 
-  const body = (await req.json().catch(() => ({}))) as { feedbackPrompt?: string };
+  const body = (await req.json().catch(() => ({}))) as {
+    feedbackPrompt?: string;
+    sceneId?: string;
+  };
 
   if (body.feedbackPrompt) {
     await supabase
@@ -105,6 +108,7 @@ export async function POST(
       job_type: "regenerate_stage",
       payload: {
         stageName: parsedStage.data,
+        sceneId: body.sceneId || null,
         feedbackPrompt: body.feedbackPrompt || null,
       },
       status: "queued",

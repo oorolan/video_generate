@@ -23,6 +23,7 @@ import {
   StudioPreferencesSchema,
   getVoicesForProvider,
   resolveDimensionsFromFormat,
+  type AnimationLevel,
   type EditingPace,
   type PrimaryToneId,
   type PublishMode,
@@ -729,6 +730,40 @@ export function VideoPreferencesPanel({
               <option value="slow">Pausado (tomas largas 4.5–7s)</option>
             </select>
           </div>
+        </div>
+
+        <div className="mt-4 grid gap-2.5 border-t border-gray-100 pt-4 sm:grid-cols-2">
+          {(
+            [
+              {
+                id: "animated_v2" as AnimationLevel,
+                title: "Motor Animado 2.5D (Recomendado)",
+                desc: "Esqueleto completo de Alex, lip-sync con voz, biomas por capas, clima, cámara dinámica y motion graphics.",
+              },
+              {
+                id: "classic" as AnimationLevel,
+                title: "Clásico (Respaldo)",
+                desc: "Mantiene el sistema anterior basado en sprites y stickers SVG por escena.",
+              },
+            ] as const
+          ).map((opt) => {
+            const active = studio.animationLevel === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateStudio({ animationLevel: opt.id })}
+                className={`rounded-xl border p-3 text-left transition ${
+                  active
+                    ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-600"
+                    : "border-gray-200 hover:border-gray-300"
+                }`}
+              >
+                <div className="text-xs font-bold text-gray-900">{opt.title}</div>
+                <p className="mt-1 text-[11px] text-gray-600">{opt.desc}</p>
+              </button>
+            );
+          })}
         </div>
       </SectionCard>
 

@@ -16,3 +16,7 @@ renders
 *.wav
 *.log
 .DS_Store
+apps/desktop/stage
+apps/desktop/dist
+*.exe
+runtime.env

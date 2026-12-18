@@ -100,12 +100,12 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
 
   if (!activeChunk) return null;
 
-  // Safe zone positioning adapted to 9:16 Shorts vs 16:9 / 1:1
+  // Safe zone positioning adapted to 9:16 Shorts vs 16:9 / 1:1 (clear of top progress bar and center art)
   const topOffset =
     style.position === "top"
       ? isLandscape
-        ? "10%"
-        : "18%"
+        ? "9%"
+        : "12.5%"
       : style.position === "bottom"
         ? isLandscape
           ? "76%"
@@ -118,7 +118,7 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
     ? { left: 96, right: 96 }
     : isSquare
       ? { left: 64, right: 64 }
-      : { left: 52, right: 132 };
+      : { left: 48, right: 112 };
 
   const chunkStartFrame = Math.floor((activeChunk.startMs / 1000) * fps);
   const popProgress = spring({
@@ -127,10 +127,14 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
     config: { damping: 14, stiffness: 220, mass: 0.6 },
   });
 
-  const hasCustomDarkBox =
-    style.backgroundColor &&
-    style.backgroundColor !== "rgba(0,0,0,0.45)" &&
-    style.backgroundColor !== "rgba(4, 6, 12, 0.76)";
+  const normalizedBg = (style.backgroundColor || "").replace(/\s+/g, "").toLowerCase();
+  const hasExplicitPillBox =
+    Boolean(normalizedBg) &&
+    normalizedBg !== "transparent" &&
+    normalizedBg !== "none" &&
+    normalizedBg !== "rgba(0,0,0,0.45)" &&
+    normalizedBg !== "rgba(4,6,12,0.76)" &&
+    normalizedBg !== "rgba(4,6,12,0.24)";
 
   return (
     <div
@@ -140,22 +144,22 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
         left: horizontalInsets.left,
         right: horizontalInsets.right,
         top: topOffset,
-        transform: `translateY(-50%) scale(${0.92 + popProgress * 0.08})`,
+        transform: `translateY(-50%) scale(${0.94 + popProgress * 0.06})`,
         display: "flex",
         flexWrap: "wrap",
         justifyContent: "center",
         alignItems: "center",
-        gap: "10px 18px",
-        padding: lightBackground || hasCustomDarkBox ? "14px 24px" : "8px 16px",
+        gap: "8px 16px",
+        padding: lightBackground || hasExplicitPillBox ? "12px 22px" : "4px 8px",
         borderRadius: 18,
         backgroundColor: lightBackground
           ? "rgba(15, 23, 42, 0.88)"
-          : hasCustomDarkBox
+          : hasExplicitPillBox
             ? style.backgroundColor
-            : "rgba(4, 6, 12, 0.24)",
+            : "transparent",
         boxShadow: lightBackground
           ? "0 12px 28px rgba(15, 23, 42, 0.25)"
-          : hasCustomDarkBox
+          : hasExplicitPillBox
             ? "0 12px 32px rgba(0, 0, 0, 0.45)"
             : "none",
         zIndex: 35,
@@ -185,10 +189,11 @@ export const AnimatedCaptions: React.FC<AnimatedCaptionsProps> = ({
               transformOrigin: "center bottom",
               color: isActive ? style.highlightColor || "#FACC15" : style.textColor || "#FFFFFF",
               transform: `translateY(${-wordSpring * 4}px) scale(${1 + wordSpring * 0.08})`,
-              WebkitTextStroke: `2.5px ${style.strokeColor || "#000000"}`,
+              WebkitTextStroke: `5px ${style.strokeColor || "#020617"}`,
+              paintOrder: "stroke fill",
               textShadow: isActive
-                ? `0 0 18px ${style.highlightColor || "#FACC15"}88, 0 5px 14px rgba(0,0,0,0.9)`
-                : `0 5px 14px rgba(0,0,0,0.85)`,
+                ? `0 0 18px ${style.highlightColor || "#FACC15"}80, 0 5px 12px rgba(2,6,23,0.95)`
+                : `0 5px 12px rgba(2,6,23,0.92)`,
               display: "inline-block",
             }}
           >

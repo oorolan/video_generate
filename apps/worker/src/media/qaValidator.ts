@@ -11,6 +11,14 @@ export interface PreRenderValidationResult {
   warnings: string[];
 }
 
+export interface MotionHealthReport {
+  sampledFrames: number;
+  meanFrameDiff: number;
+  duplicateFrames: number;
+  nearFrozenFrames: number;
+  nearFrozenPct: number;
+}
+
 export interface MediaQaInspection {
   ok: boolean;
   hasVideo: boolean;
@@ -18,6 +26,7 @@ export interface MediaQaInspection {
   measuredDurationSec: number | null;
   resolution: string | null;
   blackSegments: number;
+  motion?: MotionHealthReport;
   warnings: string[];
 }
 
@@ -142,6 +151,82 @@ export function parseFfmpegMediaInspection(
   };
 }
 
+/**
+ * Compute mean pixel difference and near-frozen frame ratio from a raw gray8 buffer.
+ */
+export function analyzeRawGrayMotionFrames(
+  raw: Buffer,
+  width: number,
+  height: number,
+): MotionHealthReport {
+  const frameSize = width * height;
+  const totalFrames = frameSize > 0 ? Math.floor(raw.length / frameSize) : 0;
+  if (totalFrames < 2) {
+    return {
+      sampledFrames: totalFrames,
+      meanFrameDiff: 0,
+      duplicateFrames: 0,
+      nearFrozenFrames: 0,
+      nearFrozenPct: 0,
+    };
+  }
+
+  let sumMad = 0;
+  let dup = 0;
+  let frozen = 0;
+  const pairs = totalFrames - 1;
+
+  for (let i = 1; i < totalFrames; i++) {
+    const offA = (i - 1) * frameSize;
+    const offB = i * frameSize;
+    let diff = 0;
+    for (let p = 0; p < frameSize; p++) {
+      diff += Math.abs(raw[offA + p]! - raw[offB + p]!);
+    }
+    const mad = diff / frameSize;
+    sumMad += mad;
+    if (mad === 0) dup++;
+    if (mad < 0.35) frozen++;
+  }
+
+  return {
+    sampledFrames: totalFrames,
+    meanFrameDiff: Number((sumMad / pairs).toFixed(3)),
+    duplicateFrames: dup,
+    nearFrozenFrames: frozen,
+    nearFrozenPct: Number(((frozen / pairs) * 100).toFixed(1)),
+  };
+}
+
+async function inspectMotionWithFfmpeg(
+  ffmpegPath: string,
+  videoPath: string,
+): Promise<MotionHealthReport | undefined> {
+  const W = 160;
+  const H = 284;
+  try {
+    const { stdout } = await execFileAsync(
+      ffmpegPath,
+      [
+        "-v",
+        "error",
+        "-i",
+        videoPath,
+        "-vf",
+        `fps=6,scale=${W}:${H}:flags=area,format=gray`,
+        "-f",
+        "rawvideo",
+        "-",
+      ],
+      { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 },
+    );
+    if (!Buffer.isBuffer(stdout) || stdout.length < W * H * 2) return undefined;
+    return analyzeRawGrayMotionFrames(stdout, W, H);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function inspectRenderedMedia(
   videoPath: string,
   expectedDurationSec: number,
@@ -159,6 +244,7 @@ export async function inspectRenderedMedia(
     };
   }
 
+  let inspection: MediaQaInspection;
   try {
     const { stderr } = await execFileAsync(ffmpegPath, [
       "-i",
@@ -170,20 +256,32 @@ export async function inspectRenderedMedia(
       "null",
       "-",
     ]);
-    return parseFfmpegMediaInspection(stderr, expectedDurationSec);
+    inspection = parseFfmpegMediaInspection(stderr, expectedDurationSec);
   } catch (err) {
     const stderr = String((err as { stderr?: string }).stderr || "");
     if (stderr.includes("Duration:") || stderr.includes("Stream #")) {
-      return parseFfmpegMediaInspection(stderr, expectedDurationSec);
+      inspection = parseFfmpegMediaInspection(stderr, expectedDurationSec);
+    } else {
+      return {
+        ok: false,
+        hasVideo: false,
+        hasAudio: false,
+        measuredDurationSec: null,
+        resolution: null,
+        blackSegments: 0,
+        warnings: ["No se pudo inspeccionar el video renderizado con FFmpeg."],
+      };
     }
-    return {
-      ok: false,
-      hasVideo: false,
-      hasAudio: false,
-      measuredDurationSec: null,
-      resolution: null,
-      blackSegments: 0,
-      warnings: ["No se pudo inspeccionar el video renderizado con FFmpeg."],
-    };
   }
+
+  const motion = await inspectMotionWithFfmpeg(ffmpegPath, videoPath);
+  if (motion) {
+    inspection.motion = motion;
+    if (motion.nearFrozenPct > 35) {
+      inspection.warnings.push(
+        `Movimiento bajo o congelado detectado (${motion.nearFrozenPct}% de frames estáticos, diff=${motion.meanFrameDiff}).`,
+      );
+    }
+  }
+  return inspection;
 }

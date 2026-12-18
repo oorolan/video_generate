@@ -70,6 +70,34 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
         score += 1.3;
         reasons.push(`svgMotif repetitivo (${topMotif.value} en ${Math.round(topMotif.ratio * 100)}%). Varía entre city_network, growth_rocket, brain_idea, time_clock, global_world, team_collab, etc.`);
       }
+
+      const emotions = scenes.map((s) => s.animation?.emotion || "calm");
+      const topEmo = dominantRatio(emotions);
+      if (scenes.length >= 5 && topEmo.ratio > 0.72) {
+        score += 0.9;
+        reasons.push(`Expresión repetitiva (${topEmo.value} en ${Math.round(topEmo.ratio * 100)}%). Alterna emociones según el guion.`);
+      }
+
+      let repeatedAdjacent = 0;
+      for (let i = 1; i < scenes.length; i++) {
+        const prev = scenes[i - 1]?.animation;
+        const curr = scenes[i]?.animation;
+        const prevPose = prev?.actors?.[0]?.pose ?? prev?.characterPose;
+        const currPose = curr?.actors?.[0]?.pose ?? curr?.characterPose;
+        if (
+          prev &&
+          curr &&
+          prev.atmosphere === curr.atmosphere &&
+          prevPose === currPose &&
+          prev.cameraMove === curr.cameraMove
+        ) {
+          repeatedAdjacent++;
+        }
+      }
+      if (repeatedAdjacent >= 2) {
+        score += 1.1;
+        reasons.push(`${repeatedAdjacent} cortes consecutivos repiten exactamente bioma, pose y cámara.`);
+      }
     }
   }
 
@@ -84,9 +112,9 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
   if (plan.templateId === "animated_story") {
     const totalDur = Math.max(1, scenes[scenes.length - 1].endSec - scenes[0].startSec);
     const avgSceneDur = totalDur / scenes.length;
-    if (scenes.length < 5 || avgSceneDur > 6.5) {
-      score += 1.2;
-      reasons.push(`Ritmo lento para Shorts (${scenes.length} escenas, promedio ${avgSceneDur.toFixed(1)}s).`);
+    if (scenes.length < 5 || (totalDur >= 35 && scenes.length < 7) || avgSceneDur > 6.5) {
+      score += 1.4;
+      reasons.push(`Ritmo lento para Shorts (${scenes.length} escenas en ${totalDur.toFixed(0)}s, promedio ${avgSceneDur.toFixed(1)}s).`);
     }
   }
 

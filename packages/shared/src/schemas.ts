@@ -8,6 +8,7 @@ export const TemplateIdSchema = z.enum([
 export type TemplateId = z.infer<typeof TemplateIdSchema>;
 
 export const CharacterArchetypeSchema = z.enum([
+  "alex",
   "angel",
   "sage",
   "explorer",
@@ -22,7 +23,37 @@ export const CharacterArchetypeSchema = z.enum([
 ]);
 export type CharacterArchetype = z.infer<typeof CharacterArchetypeSchema>;
 
+export const AnimationLevelSchema = z.enum(["classic", "animated_v2"]);
+export type AnimationLevel = z.infer<typeof AnimationLevelSchema>;
+
+export const CharacterEmotionSchema = z.enum([
+  "calm",
+  "happy",
+  "curious",
+  "surprised",
+  "fear",
+  "sad",
+  "angry",
+  "confused",
+  "laugh",
+  "worried",
+  "determined",
+]);
+export type CharacterEmotion = z.infer<typeof CharacterEmotionSchema>;
+
+export const WeatherEffectSchema = z.enum([
+  "clear",
+  "windy",
+  "leaves",
+  "rain",
+  "snow",
+  "embers",
+  "sparks",
+]);
+export type WeatherEffect = z.infer<typeof WeatherEffectSchema>;
+
 export const CharacterPoseSchema = z.enum([
+  "idle",
   "pointing",
   "explaining",
   "celebrating",
@@ -32,6 +63,8 @@ export const CharacterPoseSchema = z.enum([
   "running",
   "jumping",
   "working",
+  "sitting",
+  "looking_up",
 ]);
 export type CharacterPose = z.infer<typeof CharacterPoseSchema>;
 
@@ -188,10 +221,41 @@ function normalizeTransition(raw: unknown): (typeof VALID_TRANSITIONS)[number] {
   return "zoom_in";
 }
 
+export const SceneBeatKeyframeSchema = z.object({
+  atRatio: z.number().min(0).max(1),
+  pose: CharacterPoseSchema.optional(),
+  emotion: CharacterEmotionSchema.optional(),
+  cameraMove: CameraMoveSchema.optional(),
+  wind: z.number().min(0).max(1.5).optional(),
+  quake: z.number().min(0).max(1.5).optional(),
+  callout: z.string().max(48).optional(),
+});
+export type SceneBeatKeyframe = z.infer<typeof SceneBeatKeyframeSchema>;
+
+export const MotionGraphicSpecSchema = z.object({
+  kind: z
+    .enum([
+      "none",
+      "planet_rotation",
+      "bar_chart",
+      "comparison",
+      "formula_card",
+      "timeline_arc",
+      "map_route",
+    ])
+    .default("none"),
+  title: z.string().max(64).optional(),
+  subtitle: z.string().max(90).optional(),
+  formula: z.string().max(64).optional(),
+  items: z.array(InfographicDatumSchema).max(4).default([]),
+});
+export type MotionGraphicSpec = z.infer<typeof MotionGraphicSpecSchema>;
+
 export const SceneActorSchema = z.object({
   id: coerceStringId.default("actor"),
   archetype: CharacterArchetypeSchema,
   pose: CharacterPoseSchema.default("explaining"),
+  emotion: CharacterEmotionSchema.optional(),
   handProp: CharacterHandPropSchema.default("none"),
   accentTint: z.string().optional(),
   roleLabel: z.string().optional(),
@@ -206,6 +270,7 @@ export const SceneAnimationSpecSchema = z.object({
   narratorVisible: z.boolean().default(false),
   character: CharacterArchetypeSchema.default("none"),
   characterPose: CharacterPoseSchema.default("explaining"),
+  emotion: CharacterEmotionSchema.optional(),
   actors: z.array(SceneActorSchema).max(5).default([]),
   visualStyle: MotionVisualStyleSchema.default("flat_vector"),
   atmosphere: StoryAtmosphereSchema.optional(),
@@ -216,6 +281,7 @@ export const SceneAnimationSpecSchema = z.object({
   svgMotif: SvgMotifSchema.default("story_spark"),
   infographicTitle: z.string().optional(),
   infographicData: z.array(InfographicDatumSchema).max(4).default([]),
+  motionGraphic: MotionGraphicSpecSchema.optional(),
   whiteboardCaption: z.string().optional(),
   shotType: ShotTypeSchema.optional(),
   mood: SceneMoodSchema.default("dramatic"),
@@ -224,6 +290,11 @@ export const SceneAnimationSpecSchema = z.object({
   cameraMove: CameraMoveSchema.default("parallax_float"),
   sfxCue: SfxCueSchema.default("whoosh"),
   visualFx: VisualFxSchema.default("none"),
+  weather: WeatherEffectSchema.optional(),
+  windIntensity: z.number().min(0).max(1.5).optional(),
+  quakeIntensity: z.number().min(0).max(1.5).optional(),
+  timeMood: z.number().min(0).max(1).optional(),
+  actionBeats: z.array(SceneBeatKeyframeSchema).max(4).optional(),
   svgMarkup: z.string().optional(),
   sceneBackgroundSvg: z.string().optional(),
 });
@@ -452,6 +523,7 @@ export type RemotionSceneProp = z.infer<typeof RemotionScenePropSchema>;
 
 export const RemotionVideoPropsSchema = z.object({
   templateId: TemplateIdSchema,
+  animationLevel: AnimationLevelSchema.optional(),
   title: z.string(),
   width: z.number().int().default(1080),
   height: z.number().int().default(1920),
@@ -483,6 +555,7 @@ export const ProjectConfigSchema = z.object({
   aspectRatio: VideoAspectRatioSchema.default("9:16"),
   resolution: VideoResolutionSchema.default("1080p"),
   editingPace: EditingPaceSchema.default("dynamic"),
+  animationLevel: AnimationLevelSchema.default("animated_v2"),
   dominantStyle: MotionVisualStyleSchema.optional(),
   customVisualStyle: z.string().max(400).optional(),
   pixelIntensity: z.number().int().min(0).max(16).default(0),
@@ -514,6 +587,7 @@ export const StudioPreferencesSchema = z.object({
   resolution: VideoResolutionSchema.default("1080p"),
   targetDurationSec: z.number().int().min(15).max(120).default(45),
   editingPace: EditingPaceSchema.default("dynamic"),
+  animationLevel: AnimationLevelSchema.default("animated_v2"),
   musicEnabled: z.boolean().default(true),
   musicDb: z.number().min(-36).max(-4).default(-16),
   sfxVolume: z.number().min(0).max(1).default(0.28),

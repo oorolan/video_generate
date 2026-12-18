@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { encryptSecret } from "@video-gen/shared/crypto";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { resolveRequestBaseUrl, resolveYouTubeRedirectUri } from "@/lib/oauthRedirect";
-import { getUserResolvedKeys } from "@/lib/userApiKeys";
+import { getTokenEncryptionKey, getUserResolvedKeys } from "@/lib/userApiKeys";
 
 const FALLBACK_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -100,7 +100,7 @@ export async function GET(req: Request) {
     );
   }
 
-  const key = process.env.TOKEN_ENCRYPTION_KEY || FALLBACK_KEY;
+  const key = getTokenEncryptionKey();
 
   // Preserve existing refresh_token if Google omitted it on re-consent
   const { data: existingAcc } = await supabase

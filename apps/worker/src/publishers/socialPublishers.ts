@@ -23,22 +23,55 @@ export interface PublishOutput {
   payload: Record<string, unknown>;
 }
 
+async function markAccountNeedsReauth(accountId: string, reason: string): Promise<void> {
+  const supabase = getSupabaseAdmin();
+  await supabase
+    .from("social_accounts")
+    .update({
+      is_active: false,
+      metadata: { needsReauth: true, lastRefreshError: reason.slice(0, 300) },
+    })
+    .eq("id", accountId);
+}
+
 async function refreshGoogleTokenIfNeeded(account: {
   id: string;
   encrypted_access_token: string;
   encrypted_refresh_token: string | null;
   token_expires_at: string | null;
 }): Promise<string> {
-  const accessToken = decryptSecret(account.encrypted_access_token, workerEnv.tokenEncryptionKey);
+  let accessToken = "";
+  try {
+    accessToken = decryptSecret(account.encrypted_access_token, workerEnv.tokenEncryptionKey);
+  } catch {
+    await markAccountNeedsReauth(
+      account.id,
+      "La credencial de YouTube fue cifrada con una clave anterior. Pulsa Reconectar en Cuentas Sociales.",
+    );
+    throw new Error(
+      "Tu credencial de YouTube ya no se puede descifrar con la clave actual. Reconecta tu canal en /social.",
+    );
+  }
   if (!account.token_expires_at || !account.encrypted_refresh_token) return accessToken;
 
   const expiresMs = new Date(account.token_expires_at).getTime();
   if (expiresMs - Date.now() > 60_000) return accessToken;
 
-  const refreshToken = decryptSecret(
-    account.encrypted_refresh_token,
-    workerEnv.tokenEncryptionKey,
-  );
+  let refreshToken = "";
+  try {
+    refreshToken = decryptSecret(
+      account.encrypted_refresh_token,
+      workerEnv.tokenEncryptionKey,
+    );
+  } catch {
+    await markAccountNeedsReauth(
+      account.id,
+      "El refresh token de YouTube fue cifrado con una clave anterior. Pulsa Reconectar en Cuentas Sociales.",
+    );
+    throw new Error(
+      "Tu autorización de YouTube requiere reconexión (clave de cifrado distinta). Reconecta tu canal en /social.",
+    );
+  }
   const { googleClientId, googleClientSecret } = getActiveUserKeys();
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
@@ -53,13 +86,7 @@ async function refreshGoogleTokenIfNeeded(account: {
   const supabase = getSupabaseAdmin();
   if (!res.ok) {
     const errText = await res.text();
-    await supabase
-      .from("social_accounts")
-      .update({
-        is_active: false,
-        metadata: { needsReauth: true, lastRefreshError: errText.slice(0, 300) },
-      })
-      .eq("id", account.id);
+    await markAccountNeedsReauth(account.id, errText);
     throw new Error(
       "Tu autorización de YouTube expiró o fue revocada. Reconecta tu canal en /social.",
     );

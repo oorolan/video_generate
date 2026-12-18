@@ -4,7 +4,8 @@ import { ProjectConfigSchema, ScenesStageOutputSchema } from "@video-gen/shared"
 import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
 import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
-import { parseFfmpegMediaInspection } from "../media/qaValidator.js";
+import { synthesizeSceneSfxWav } from "../media/sfxSynthesizer.js";
+import { analyzeRawGrayMotionFrames, parseFfmpegMediaInspection } from "../media/qaValidator.js";
 import { buildAudioMixFilterGraph, resolveChromiumGl } from "../media/renderer.js";
 import { resolveFfmpegPath } from "../media/ffmpegPath.js";
 import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
@@ -503,4 +504,76 @@ test("classifyQuotaError separates daily PerDay exhaustion from FreeTier RPM thr
   assert.equal(rpm?.kind, "rpm");
   const retired = classifyQuotaError(new Error("404 models/gemini-2.5-flash is no longer available"));
   assert.equal(retired?.kind, "dead");
+});
+
+test("buildRemotionProps defaults animationLevel to animated_v2 and synthesizeSceneSfxWav produces valid WAV", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "vector_characters",
+    musicMood: "dramatic",
+    scenes: [
+      {
+        id: "sc-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4,
+        visualType: "ai_image",
+        searchQuery: "alex running nature",
+        imagePrompt: "Alex sprints through the forest while wind blows.",
+        animation: {
+          visualStyle: "vector_characters",
+          atmosphere: "nature_horizon",
+          emotion: "determined",
+          windIntensity: 0.9,
+          quakeIntensity: 0.6,
+          actors: [{ id: "a1", archetype: "alex", pose: "running", emotion: "determined" }],
+          motionGraphic: { kind: "formula_card", formula: "v = 465 m/s" },
+        },
+      },
+    ],
+  });
+
+  const props = buildRemotionProps({
+    title: "Test V2",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: { sceneAssets: [buildPureSvgSceneAsset("sc-1", 0)] },
+    voice: {
+      audioUrl: "https://example.com/voice.mp3",
+      audioDurationSec: 4,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-DaliaNeural",
+      alignmentMethod: "estimated",
+      words: [{ word: "Corre", startMs: 0, endMs: 500 }],
+    },
+  });
+
+  assert.equal(props.animationLevel, "animated_v2");
+  assert.equal(props.scenes[0]?.animation?.motionGraphic?.kind, "formula_card");
+
+  const wav = synthesizeSceneSfxWav(props);
+  assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(wav.subarray(8, 12).toString("ascii"), "WAVE");
+  assert.ok(wav.length > 44);
+});
+
+test("analyzeRawGrayMotionFrames distinguishes frozen vs moving video buffers", () => {
+  const w = 16;
+  const h = 16;
+  const frameBytes = w * h;
+  const frozenBuf = Buffer.alloc(frameBytes * 4, 100);
+  const frozenReport = analyzeRawGrayMotionFrames(frozenBuf, w, h);
+  assert.equal(frozenReport.sampledFrames, 4);
+  assert.equal(frozenReport.meanFrameDiff, 0);
+  assert.equal(frozenReport.nearFrozenPct, 100);
+
+  const activeBuf = Buffer.alloc(frameBytes * 4, 0);
+  for (let f = 0; f < 4; f++) {
+    activeBuf.fill(f * 35, f * frameBytes, (f + 1) * frameBytes);
+  }
+  const activeReport = analyzeRawGrayMotionFrames(activeBuf, w, h);
+  assert.equal(activeReport.nearFrozenPct, 0);
+  assert.equal(activeReport.meanFrameDiff, 35);
 });

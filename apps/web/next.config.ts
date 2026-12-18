@@ -32,6 +32,8 @@ const resolvedSupabaseAnon =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
 const nextConfig: NextConfig = {
+  output: "standalone",
+  outputFileTracingRoot: path.resolve(__dirname, "../../"),
   transpilePackages: ["@video-gen/shared", "@video-gen/remotion"],
   serverExternalPackages: ["msedge-tts"],
   images: {
