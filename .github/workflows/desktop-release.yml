@@ -1,0 +1,80 @@
+name: Desktop Windows Release
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "apps/**"
+      - "packages/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/desktop-release.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versión semver opcional (ej. 1.0.15). Por defecto usa 1.0.<run_number>."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Ensure public Supabase variables are configured for Next.js build
+        shell: pwsh
+        env:
+          CFG_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+          CFG_ANON: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CFG_URL) -or [string]::IsNullOrWhiteSpace($env:CFG_ANON)) {
+            Write-Error "Faltan NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY en GitHub -> Settings -> Secrets and variables -> Actions."
+            exit 1
+          }
+
+      - name: Run unit tests & typecheck
+        run: |
+          npm run build --workspace=@video-gen/shared
+          npm run build --workspace=@video-gen/remotion
+          npm run test --workspace=@video-gen/shared
+          npm run test --workspace=@video-gen/worker
+          npm run typecheck --workspace=@video-gen/web
+
+      - name: Set incremental desktop version for auto-updater
+        shell: pwsh
+        env:
+          INPUT_VER: ${{ github.event.inputs.version }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          $ver = if ($env:INPUT_VER) { $env:INPUT_VER.Trim() -replace '^v','' } else { "1.0.$($env:RUN_NUM)" }
+          node -e "const fs=require('fs'); const p='apps/desktop/package.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.version=process.argv[1]; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n');" $ver
+          echo "RELEASE_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build Next.js, Remotion bundle, Worker & publish Windows installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          npm run publish:win --workspace=@video-gen/desktop
+

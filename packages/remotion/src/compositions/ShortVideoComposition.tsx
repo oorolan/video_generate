@@ -1,6 +1,5 @@
 import React from "react";
 import type { RemotionVideoProps } from "@video-gen/shared";
-import { AnimatedStory } from "./AnimatedStory.js";
 import { AnimatedStoryV2 } from "../engine/AnimatedStoryV2.js";
 import { GameplayPixelated } from "./GameplayPixelated.js";
 import { NarrativeScenes } from "./NarrativeScenes.js";
@@ -10,10 +9,16 @@ export const ShortVideoComposition: React.FC<RemotionVideoProps> = (props) => {
     return <GameplayPixelated {...props} />;
   }
   if (props.templateId === "narrative_scenes") {
-    return <NarrativeScenes {...props} />;
+    const hasSvgLayers = props.scenes.some(
+      (s) =>
+        s.animation?.sceneBackgroundSvg ||
+        s.animation?.midgroundSvg ||
+        s.animation?.svgMarkup ||
+        s.animation?.foregroundSvg,
+    );
+    if (!hasSvgLayers) {
+      return <NarrativeScenes {...props} />;
+    }
   }
-  if (props.animationLevel === "animated_v2") {
-    return <AnimatedStoryV2 {...props} />;
-  }
-  return <AnimatedStory {...props} />;
+  return <AnimatedStoryV2 {...props} />;
 };

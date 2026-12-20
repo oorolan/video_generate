@@ -38,7 +38,7 @@ export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
     const quake = anim?.quakeIntensity ?? (anim?.cameraMove === "shake_impact" ? 0.85 : 0);
     const leadPose = anim?.actors?.[0]?.pose ?? anim?.characterPose ?? "explaining";
     const isRunning = leadPose === "running";
-    const isWalking = leadPose === "walking";
+    const isWalking = leadPose === "walking" || anim?.svgMotion === "walk_bob";
 
     const i0 = Math.max(0, Math.floor(tStart * sr));
     const i1 = Math.min(N, Math.ceil(tEnd * sr));

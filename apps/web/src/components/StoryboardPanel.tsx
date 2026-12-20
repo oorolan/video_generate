@@ -13,53 +13,31 @@ import {
 } from "lucide-react";
 import type {
   CameraMove,
-  CharacterEmotion,
-  CharacterPose,
   RemotionVideoProps,
   ScenePlanItem,
   ScenesStageOutput,
-  StoryAtmosphere,
+  SvgSubjectMotion,
+  VisualFx,
   WeatherEffect,
 } from "@video-gen/shared";
 import { RemotionPreview } from "./RemotionPreview";
 
-const BIOMES: { value: StoryAtmosphere; label: string }[] = [
-  { value: "nature_horizon", label: "Naturaleza / Pradera" },
-  { value: "space_cosmos", label: "Espacio / Cosmos" },
-  { value: "city_modern", label: "Ciudad moderna" },
-  { value: "night_camp", label: "Noche / Campamento" },
-  { value: "ancient_gate", label: "Muralla / Antigua" },
-  { value: "dawn_battle", label: "Atardecer épico" },
-  { value: "sacred_light", label: "Luz celestial" },
+const SVG_MOTIONS: { value: SvgSubjectMotion; label: string }[] = [
+  { value: "hero_entrance", label: "Entrada y respiro" },
+  { value: "float", label: "Flotación suave" },
+  { value: "walk_bob", label: "Caminata / avance" },
+  { value: "pulse", label: "Pulso de energía" },
+  { value: "shake", label: "Temblor / impacto" },
+  { value: "none", label: "Fijo (solo cámara)" },
 ];
 
-const POSES: { value: CharacterPose; label: string }[] = [
-  { value: "explaining", label: "Explicando" },
-  { value: "pointing", label: "Señalando" },
-  { value: "walking", label: "Caminando" },
-  { value: "running", label: "Corriendo" },
-  { value: "jumping", label: "Saltando" },
-  { value: "looking_up", label: "Mirando arriba" },
-  { value: "thinking", label: "Pensando" },
-  { value: "sitting", label: "Sentado" },
-  { value: "working", label: "Trabajando" },
-  { value: "celebrating", label: "Celebrando" },
-  { value: "floating", label: "Flotando" },
-  { value: "idle", label: "Quieto" },
-];
-
-const EMOTIONS: { value: CharacterEmotion; label: string }[] = [
-  { value: "calm", label: "Calma" },
-  { value: "happy", label: "Feliz" },
-  { value: "curious", label: "Curioso" },
-  { value: "surprised", label: "Sorprendido" },
-  { value: "fear", label: "Miedo" },
-  { value: "worried", label: "Preocupado" },
-  { value: "determined", label: "Determinado" },
-  { value: "sad", label: "Triste" },
-  { value: "angry", label: "Enojado" },
-  { value: "confused", label: "Confundido" },
-  { value: "laugh", label: "Riendo" },
+const VISUAL_FX_OPTIONS: { value: VisualFx; label: string }[] = [
+  { value: "none", label: "Sin efecto extra" },
+  { value: "light_burst", label: "Destello de luz" },
+  { value: "speed_lines", label: "Líneas de velocidad" },
+  { value: "floating_embers", label: "Brasas flotantes" },
+  { value: "shockwave_ring", label: "Onda expansiva" },
+  { value: "lightning", label: "Relámpago" },
 ];
 
 const CAMERAS: { value: CameraMove; label: string }[] = [
@@ -122,9 +100,9 @@ export function StoryboardPanel({
   const updateScene = (
     sceneId: string,
     patch: Partial<{
-      atmosphere: StoryAtmosphere;
-      pose: CharacterPose;
-      emotion: CharacterEmotion;
+      imagePrompt: string;
+      svgMotion: SvgSubjectMotion;
+      visualFx: VisualFx;
       cameraMove: CameraMove;
       weather: WeatherEffect;
     }>,
@@ -135,11 +113,11 @@ export function StoryboardPanel({
         if (sc.id !== sceneId) return sc;
         const anim = sc.animation ?? {
           narratorVisible: false,
-          character: "alex" as const,
+          character: "none" as const,
           characterPose: "explaining" as const,
           actors: [],
-          visualStyle: "vector_characters" as const,
-          celestialBody: "sun_rays" as const,
+          visualStyle: "flat_vector" as const,
+          celestialBody: "none" as const,
           sceneProp: "none" as const,
           crowdCount: 0,
           svgMotif: "story_spark" as const,
@@ -150,41 +128,18 @@ export function StoryboardPanel({
           sfxCue: "whoosh" as const,
           visualFx: "none" as const,
         };
-        const actors =
-          anim.actors.length > 0
-            ? anim.actors.map((a, idx) =>
-                idx === 0
-                  ? {
-                      ...a,
-                      pose: patch.pose ?? a.pose,
-                      emotion: patch.emotion ?? a.emotion,
-                    }
-                  : a,
-              )
-            : [
-                {
-                  id: "alex-1",
-                  archetype: "alex" as const,
-                  pose: patch.pose ?? anim.characterPose,
-                  emotion: patch.emotion ?? anim.emotion ?? "calm",
-                  handProp: "none" as const,
-                  xPercent: 48,
-                  yPercent: 70,
-                  scale: 1,
-                  flipX: false,
-                },
-              ];
 
         return {
           ...sc,
+          imagePrompt: patch.imagePrompt ?? sc.imagePrompt,
           animation: {
             ...anim,
-            atmosphere: patch.atmosphere ?? anim.atmosphere,
-            characterPose: patch.pose ?? anim.characterPose,
-            emotion: patch.emotion ?? anim.emotion,
+            character: "none" as const,
+            actors: [],
+            svgMotion: patch.svgMotion ?? anim.svgMotion,
+            visualFx: patch.visualFx ?? anim.visualFx,
             cameraMove: patch.cameraMove ?? anim.cameraMove,
             weather: patch.weather ?? anim.weather,
-            actors,
           },
         };
       }),
@@ -206,13 +161,14 @@ export function StoryboardPanel({
       const startFrame = cursor;
       const endFrame = cursor + durFrames;
       cursor = endFrame;
+      const baseScene = baseProps?.scenes?.find((b) => b.id === sc.id);
       return {
         id: sc.id,
         startFrame,
         endFrame,
-        assetType: "gradient" as const,
-        assetUrl: `gradient://${idx}`,
-        fallbackColors: ["#0f172a", "#312e81"] as [string, string],
+        assetType: baseScene?.assetType ?? ("gradient" as const),
+        assetUrl: baseScene?.assetUrl ?? `gradient://${idx}`,
+        fallbackColors: baseScene?.fallbackColors ?? (["#0f172a", "#312e81"] as [string, string]),
         transition: sc.transition,
         pixelEffect: false,
         animation: sc.animation,
@@ -395,14 +351,38 @@ export function StoryboardPanel({
         </div>
       )}
 
+      {scenesPlan.visualBible && (
+        <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 text-xs text-indigo-950">
+          <div className="font-semibold">Biblia visual del guion: {scenesPlan.visualBible.artStyle}</div>
+          {scenesPlan.visualBible.characters.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {scenesPlan.visualBible.characters.map((ch) => (
+                <span
+                  key={ch.name}
+                  className="rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] font-medium text-indigo-900"
+                  title={ch.appearance}
+                >
+                  {ch.name}: {ch.appearance}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="mt-4 space-y-3">
         {draftScenes.map((sc, idx) => {
           const anim = sc.animation;
-          const pose = anim?.actors?.[0]?.pose ?? anim?.characterPose ?? "explaining";
-          const emotion = anim?.actors?.[0]?.emotion ?? anim?.emotion ?? "calm";
-          const biome = anim?.atmosphere ?? "nature_horizon";
+          const svgMotion = anim?.svgMotion ?? "hero_entrance";
+          const visualFx = anim?.visualFx ?? "none";
           const cameraMove = anim?.cameraMove ?? "parallax_float";
           const weather = anim?.weather ?? "clear";
+          const layerCount = [
+            anim?.sceneBackgroundSvg,
+            anim?.midgroundSvg,
+            anim?.svgMarkup,
+            anim?.foregroundSvg,
+          ].filter(Boolean).length;
 
           return (
             <div
@@ -418,6 +398,11 @@ export function StoryboardPanel({
                     <span className="font-mono text-gray-500">
                       {sc.startSec.toFixed(1)}s–{sc.endSec.toFixed(1)}s
                     </span>
+                    {layerCount > 0 && (
+                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-900">
+                        {layerCount} capas SVG
+                      </span>
+                    )}
                     {anim?.motionGraphic?.kind && anim.motionGraphic.kind !== "none" && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
                         <Sparkles className="h-3 w-3" />
@@ -425,7 +410,12 @@ export function StoryboardPanel({
                       </span>
                     )}
                   </div>
-                  <p className="mt-1 text-xs leading-relaxed text-gray-700">{sc.imagePrompt}</p>
+                  <textarea
+                    rows={2}
+                    value={sc.imagePrompt}
+                    onChange={(e) => updateScene(sc.id, { imagePrompt: e.target.value })}
+                    className="mt-1.5 w-full rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs leading-relaxed text-gray-800 focus:border-blue-600"
+                  />
                 </div>
 
                 <button
@@ -438,47 +428,17 @@ export function StoryboardPanel({
                 </button>
               </div>
 
-              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+              <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="text-[11px] font-medium text-gray-600">
-                  Escenario
+                  Animación SVG
                   <select
-                    value={biome}
-                    onChange={(e) => updateScene(sc.id, { atmosphere: e.target.value as StoryAtmosphere })}
+                    value={svgMotion}
+                    onChange={(e) => updateScene(sc.id, { svgMotion: e.target.value as SvgSubjectMotion })}
                     className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900"
                   >
-                    {BIOMES.map((b) => (
-                      <option key={b.value} value={b.value}>
-                        {b.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="text-[11px] font-medium text-gray-600">
-                  Movimiento / Pose
-                  <select
-                    value={pose}
-                    onChange={(e) => updateScene(sc.id, { pose: e.target.value as CharacterPose })}
-                    className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900"
-                  >
-                    {POSES.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="text-[11px] font-medium text-gray-600">
-                  Expresión
-                  <select
-                    value={emotion}
-                    onChange={(e) => updateScene(sc.id, { emotion: e.target.value as CharacterEmotion })}
-                    className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900"
-                  >
-                    {EMOTIONS.map((em) => (
-                      <option key={em.value} value={em.value}>
-                        {em.label}
+                    {SVG_MOTIONS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
                       </option>
                     ))}
                   </select>
@@ -500,7 +460,7 @@ export function StoryboardPanel({
                 </label>
 
                 <label className="text-[11px] font-medium text-gray-600">
-                  Clima
+                  Clima / Partículas
                   <select
                     value={weather}
                     onChange={(e) => updateScene(sc.id, { weather: e.target.value as WeatherEffect })}
@@ -509,6 +469,21 @@ export function StoryboardPanel({
                     {WEATHERS.map((w) => (
                       <option key={w.value} value={w.value}>
                         {w.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="text-[11px] font-medium text-gray-600">
+                  Efecto visual
+                  <select
+                    value={visualFx}
+                    onChange={(e) => updateScene(sc.id, { visualFx: e.target.value as VisualFx })}
+                    className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs text-gray-900"
+                  >
+                    {VISUAL_FX_OPTIONS.map((fx) => (
+                      <option key={fx.value} value={fx.value}>
+                        {fx.label}
                       </option>
                     ))}
                   </select>
@@ -522,7 +497,7 @@ export function StoryboardPanel({
                   onChange={(e) =>
                     setSceneFeedback((prev) => ({ ...prev, [sc.id]: e.target.value }))
                   }
-                  placeholder="Indicación opcional para esta escena (ej. haz que Alex corra con tormenta)"
+                  placeholder="Indicación opcional para regenerar esta escena (ej. muestra dos marineros en una barca con tormenta)"
                   className="min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs text-gray-900 placeholder-gray-400"
                 />
                 <button

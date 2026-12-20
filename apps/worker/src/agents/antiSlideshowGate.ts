@@ -54,49 +54,58 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
     }
 
     const emptyFx = scenes.filter((s) => {
-      const hasActors = (s.animation?.actors?.length ?? 0) > 0;
+      const hasMotion =
+        (s.animation?.svgMotion && s.animation.svgMotion !== "none") ||
+        (s.animation?.weather && s.animation.weather !== "clear") ||
+        (s.animation?.actors?.length ?? 0) > 0;
       const hasFx = s.animation?.visualFx && s.animation.visualFx !== "none";
-      return !hasActors && !hasFx;
+      return !hasMotion && !hasFx;
     });
     if (emptyFx.length / scenes.length > 0.6) {
       score += 1.0;
-      reasons.push("Agrega movimiento visualFx o actores en escena para mayor dinamismo.");
+      reasons.push("Agrega visualFx, clima o svgMotion en las escenas para mayor dinamismo.");
     }
 
     if (plan.templateId === "animated_story") {
-      const motifs = scenes.map((s) => s.animation?.svgMotif || "story_spark");
-      const topMotif = dominantRatio(motifs);
-      if (scenes.length >= 5 && topMotif.ratio > 0.65) {
-        score += 1.3;
-        reasons.push(`svgMotif repetitivo (${topMotif.value} en ${Math.round(topMotif.ratio * 100)}%). Varía entre city_network, growth_rocket, brain_idea, time_clock, global_world, team_collab, etc.`);
+      const hasCustomSvgLayers = scenes.some(
+        (s) =>
+          Boolean(s.animation?.svgMarkup) ||
+          Boolean(s.animation?.sceneBackgroundSvg) ||
+          Boolean(s.animation?.midgroundSvg),
+      );
+      if (!hasCustomSvgLayers && !plan.visualBible) {
+        const motifs = scenes.map((s) => s.animation?.svgMotif || "story_spark");
+        const topMotif = dominantRatio(motifs);
+        if (scenes.length >= 5 && topMotif.ratio > 0.65) {
+          score += 1.3;
+          reasons.push(`svgMotif repetitivo (${topMotif.value} en ${Math.round(topMotif.ratio * 100)}%). Varía entre city_network, growth_rocket, brain_idea, time_clock, global_world, team_collab, etc.`);
+        }
       }
 
-      const emotions = scenes.map((s) => s.animation?.emotion || "calm");
-      const topEmo = dominantRatio(emotions);
-      if (scenes.length >= 5 && topEmo.ratio > 0.72) {
-        score += 0.9;
-        reasons.push(`Expresión repetitiva (${topEmo.value} en ${Math.round(topEmo.ratio * 100)}%). Alterna emociones según el guion.`);
+      const motions = scenes.map((s) => s.animation?.svgMotion || s.animation?.emotion || "hero_entrance");
+      const topMotion = dominantRatio(motions);
+      if (scenes.length >= 6 && topMotion.ratio > 0.8) {
+        score += 0.8;
+        reasons.push(`Animación repetitiva (${topMotion.value} en ${Math.round(topMotion.ratio * 100)}%). Alterna hero_entrance, float, walk_bob, pulse y shake según el guion.`);
       }
 
       let repeatedAdjacent = 0;
       for (let i = 1; i < scenes.length; i++) {
         const prev = scenes[i - 1]?.animation;
         const curr = scenes[i]?.animation;
-        const prevPose = prev?.actors?.[0]?.pose ?? prev?.characterPose;
-        const currPose = curr?.actors?.[0]?.pose ?? curr?.characterPose;
         if (
           prev &&
           curr &&
-          prev.atmosphere === curr.atmosphere &&
-          prevPose === currPose &&
-          prev.cameraMove === curr.cameraMove
+          prev.shotType === curr.shotType &&
+          prev.cameraMove === curr.cameraMove &&
+          prev.weather === curr.weather
         ) {
           repeatedAdjacent++;
         }
       }
       if (repeatedAdjacent >= 2) {
         score += 1.1;
-        reasons.push(`${repeatedAdjacent} cortes consecutivos repiten exactamente bioma, pose y cámara.`);
+        reasons.push(`${repeatedAdjacent} cortes consecutivos repiten exactamente encuadre, cámara y clima.`);
       }
     }
   }

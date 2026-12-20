@@ -265,11 +265,10 @@ export function VideoPreferencesPanel({
       <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3.5 text-xs text-blue-950">
         <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
         <div className="min-w-0">
-          <div className="font-semibold">Motor visual activo: Storytelling 2D v2</div>
+          <div className="font-semibold">Motor visual activo: SVG Multi-Capa guiado por guion</div>
           <p className="mt-0.5 text-blue-900/80">
-            Todos los videos usan automáticamente escenarios dinámicos (día, noche, ciudad, cosmos),
-            personajes animados con accesorios y subtítulos limpios en la parte superior para dejar
-            despejada la escena.
+            Cada video genera automáticamente sus propios personajes, escenarios en 4 capas SVG,
+            efectos climáticos, cámara y audio según el guion planeado o dictado.
           </p>
         </div>
       </div>
@@ -737,13 +736,13 @@ export function VideoPreferencesPanel({
             [
               {
                 id: "animated_v2" as AnimationLevel,
-                title: "Motor Animado 2.5D (Recomendado)",
-                desc: "Esqueleto completo de Alex, lip-sync con voz, biomas por capas, clima, cámara dinámica y motion graphics.",
+                title: "Motor SVG Multi-Capa 2.5D (Recomendado)",
+                desc: "Personajes y escenarios en 4 capas SVG generados según el guion, con parallax, clima, cámara dinámica y SFX.",
               },
               {
                 id: "classic" as AnimationLevel,
-                title: "Clásico (Respaldo)",
-                desc: "Mantiene el sistema anterior basado en sprites y stickers SVG por escena.",
+                title: "Estándar (Compatible)",
+                desc: "Usa el mismo motor SVG multi-capa optimizado para proyectos previos.",
               },
             ] as const
           ).map((opt) => {

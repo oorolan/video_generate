@@ -5,6 +5,13 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require("electron-updater"));
+} catch {
+  // Optional in unpacked dev environments
+}
+
 let mainWindow = null;
 let tray = null;
 let webProc = null;
@@ -140,6 +147,18 @@ function updateTrayMenu() {
       },
     },
     {
+      label: "Buscar actualizaciones",
+      click: () => {
+        void checkForDesktopUpdates(true);
+      },
+    },
+    {
+      label: "Abrir carpeta de configuración",
+      click: () => {
+        void shell.openPath(app.getPath("userData"));
+      },
+    },
+    {
       label: "Ver carpeta de logs",
       click: () => {
         void shell.openPath(path.join(app.getPath("userData"), "logs"));
@@ -202,10 +221,180 @@ function killProcessTree(proc) {
   }
 }
 
-function startServices() {
+function getUserEnvPath() {
+  return path.join(app.getPath("userData"), "runtime.env");
+}
+
+function loadCombinedRuntimeEnv() {
   const runtimeRoot = getRuntimeRoot();
   const baseEnv = parseEnvFile(path.join(runtimeRoot, "runtime.env"));
-  const userOverrideEnv = parseEnvFile(path.join(app.getPath("userData"), "runtime.env"));
+  const userOverrideEnv = parseEnvFile(getUserEnvPath());
+  return { ...baseEnv, ...userOverrideEnv };
+}
+
+function ensureRuntimeSecretsConfigured(combinedEnv) {
+  const hasUrl = Boolean(
+    (combinedEnv.NEXT_PUBLIC_SUPABASE_URL || combinedEnv.SUPABASE_URL || "").trim(),
+  );
+  const hasSecret = Boolean(
+    (combinedEnv.SUPABASE_SERVICE_ROLE_KEY || combinedEnv.SUPABASE_SECRET_KEY || "").trim(),
+  );
+  if (hasUrl && hasSecret) return true;
+
+  const envFile = getUserEnvPath();
+  if (!fs.existsSync(envFile)) {
+    fs.mkdirSync(path.dirname(envFile), { recursive: true });
+    fs.writeFileSync(
+      envFile,
+      [
+        "# Configuración local de VideoForge AI Desktop (persiste entre actualizaciones)",
+        `NEXT_PUBLIC_SUPABASE_URL=${combinedEnv.NEXT_PUBLIC_SUPABASE_URL || "https://TU_PROYECTO.supabase.co"}`,
+        `NEXT_PUBLIC_SUPABASE_ANON_KEY=${combinedEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""}`,
+        "SUPABASE_SECRET_KEY=",
+        "TOKEN_ENCRYPTION_KEY=",
+        "GEMINI_API_KEY=",
+        "# Solo si el repositorio en GitHub es privado (PAT con permiso Contents: Read):",
+        "GH_TOKEN=",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+  }
+  void shell.openPath(envFile);
+  dialog.showErrorBox(
+    "Configuración inicial requerida",
+    `Completa SUPABASE_SECRET_KEY, TOKEN_ENCRYPTION_KEY y GEMINI_API_KEY en:\n${envFile}\n\n(Se mantendrán guardadas en todas las actualizaciones automáticas). Luego vuelve a abrir VideoForge AI.`,
+  );
+  return false;
+}
+
+let updaterInitialized = false;
+let manualUpdateCheck = false;
+
+function initAutoUpdater(combinedEnv) {
+  if (updaterInitialized || !autoUpdater || !app.isPackaged) return;
+  updaterInitialized = true;
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.logger = {
+    info: (m) => log(`[updater] ${m}`),
+    warn: (m) => log(`[updater:warn] ${m}`),
+    error: (m) => log(`[updater:err] ${m}`),
+    debug: () => {},
+  };
+
+  const customFeedUrl = (combinedEnv.DESKTOP_UPDATE_URL || process.env.DESKTOP_UPDATE_URL || "").trim();
+  const ghToken = (combinedEnv.GH_TOKEN || process.env.GH_TOKEN || "").trim();
+  const owner = (combinedEnv.DESKTOP_UPDATE_OWNER || "oorolan").trim();
+  const repo = (combinedEnv.DESKTOP_UPDATE_REPO || "video_generate").trim();
+
+  if (customFeedUrl) {
+    autoUpdater.setFeedURL({ provider: "generic", url: customFeedUrl });
+  } else if (ghToken) {
+    autoUpdater.setFeedURL({
+      provider: "github",
+      owner,
+      repo,
+      private: true,
+      token: ghToken,
+    });
+  } else {
+    autoUpdater.setFeedURL({
+      provider: "github",
+      owner,
+      repo,
+    });
+  }
+
+  autoUpdater.on("update-available", (info) => {
+    log(`Actualización disponible: v${info.version}`);
+    if (Notification.isSupported()) {
+      new Notification({
+        title: "Actualización de VideoForge AI",
+        body: `Descargando versión ${info.version} en segundo plano...`,
+      }).show();
+    }
+  });
+
+  autoUpdater.on("update-not-available", () => {
+    if (manualUpdateCheck) {
+      manualUpdateCheck = false;
+      dialog.showMessageBox(mainWindow || undefined, {
+        type: "info",
+        title: "VideoForge AI",
+        message: `Ya tienes la versión más reciente (v${app.getVersion()}).`,
+      });
+    }
+  });
+
+  autoUpdater.on("update-downloaded", async (info) => {
+    manualUpdateCheck = false;
+    log(`Actualización descargada: v${info.version}`);
+    const res = await dialog.showMessageBox(mainWindow || undefined, {
+      type: "question",
+      buttons: ["Actualizar y reiniciar ahora", "Al cerrar la app"],
+      defaultId: 0,
+      cancelId: 1,
+      title: "Actualización lista",
+      message: `La versión ${info.version} de VideoForge AI ya se descargó.`,
+      detail:
+        activeJobs.size > 0
+          ? "Hay un video renderizándose ahora. Si eliges 'Al cerrar la app', se instalará automáticamente al terminar."
+          : "Puedes reiniciar ahora para aplicar los cambios o dejar que se instale al cerrar.",
+    });
+    if (res.response === 0) {
+      if (activeJobs.size > 0) {
+        dialog.showMessageBox(mainWindow || undefined, {
+          type: "info",
+          title: "Render en curso",
+          message: "Esperando a que termine el video actual; la actualización se instalará al cerrar.",
+        });
+        return;
+      }
+      isQuitting = true;
+      killProcessTree(workerProc);
+      killProcessTree(webProc);
+      autoUpdater.quitAndInstall();
+    }
+  });
+
+  autoUpdater.on("error", (err) => {
+    log(`Error en auto-actualización: ${err instanceof Error ? err.message : String(err)}`);
+    if (manualUpdateCheck) {
+      manualUpdateCheck = false;
+      dialog.showMessageBox(mainWindow || undefined, {
+        type: "warning",
+        title: "No se pudo verificar actualización",
+        message:
+          "No se pudo consultar GitHub Releases. Si el repositorio es privado, agrega GH_TOKEN en runtime.env.",
+      });
+    }
+  });
+}
+
+async function checkForDesktopUpdates(interactive = false) {
+  if (!autoUpdater || !app.isPackaged) {
+    if (interactive) {
+      dialog.showMessageBox(mainWindow || undefined, {
+        type: "info",
+        title: "Modo desarrollo",
+        message: "Las actualizaciones automáticas solo aplican en la versión instalada (.exe).",
+      });
+    }
+    return;
+  }
+  manualUpdateCheck = interactive;
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch (err) {
+    log(`checkForUpdates error: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function startServices() {
+  const runtimeRoot = getRuntimeRoot();
+  const combinedEnv = loadCombinedRuntimeEnv();
 
   const webServerPath = path.join(runtimeRoot, "web/apps/web/server.js");
   const workerEntryPath = path.join(runtimeRoot, "worker/dist/index.js");
@@ -224,8 +413,7 @@ function startServices() {
 
   const sharedEnv = {
     ...process.env,
-    ...baseEnv,
-    ...userOverrideEnv,
+    ...combinedEnv,
     ELECTRON_RUN_AS_NODE: "1",
     NODE_ENV: "production",
     PORT: String(activePort),
@@ -396,12 +584,21 @@ if (!gotLock) {
     setupTray();
 
     try {
+      const combinedEnv = loadCombinedRuntimeEnv();
+      if (!ensureRuntimeSecretsConfigured(combinedEnv)) {
+        isQuitting = true;
+        app.quit();
+        return;
+      }
+      initAutoUpdater(combinedEnv);
       activePort = await choosePort();
       startServices();
       await waitForHealth(`http://127.0.0.1:${activePort}/api/health`);
       if (mainWindow && !mainWindow.isDestroyed()) {
         await mainWindow.loadURL(`http://localhost:${activePort}/studio`);
       }
+      setTimeout(() => void checkForDesktopUpdates(false), 8000);
+      setInterval(() => void checkForDesktopUpdates(false), 4 * 60 * 60 * 1000);
     } catch (err) {
       log(`Error en arranque: ${err instanceof Error ? err.stack || err.message : String(err)}`);
       dialog.showErrorBox(

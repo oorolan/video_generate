@@ -186,19 +186,21 @@ export const StageColorGrade: React.FC<{
   flash: number;
   width: number;
   height: number;
-}> = ({ timeMood, flash, width, height }) => {
+  idPrefix?: string;
+}> = ({ timeMood, flash, width, height, idPrefix = "sc" }) => {
+  const gradId = `${idPrefix.replace(/[^a-zA-Z0-9_-]/g, "_")}-vg-grade`;
   const warm = mixColor(timeMood, "#ffe9c0", "#ff5a28");
   const edge = mixColor(timeMood, "#0a1230", "#14061c");
   return (
     <g pointerEvents="none">
       <defs>
-        <radialGradient id="vg-grade" cx="0.5" cy="0.5" r="0.75">
+        <radialGradient id={gradId} cx="0.5" cy="0.5" r="0.75">
           <stop offset="0.55" stopColor="#000" stopOpacity={0} />
           <stop offset="1" stopColor={edge} stopOpacity={0.32 + 0.32 * timeMood} />
         </radialGradient>
       </defs>
       <rect x={0} y={0} width={width} height={height} fill={warm} opacity={0.04 + 0.12 * timeMood} style={{ mixBlendMode: "soft-light" }} />
-      <rect x={0} y={0} width={width} height={height} fill="url(#vg-grade)" />
+      <rect x={0} y={0} width={width} height={height} fill={`url(#${gradId})`} />
       {flash > 0.01 && <rect x={0} y={0} width={width} height={height} fill="#fff4dd" opacity={flash} />}
     </g>
   );

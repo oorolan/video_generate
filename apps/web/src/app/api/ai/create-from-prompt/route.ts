@@ -237,7 +237,7 @@ export async function POST(req: Request) {
   const defaultLanguage = prefs?.default_language || "es";
   const defaultTone =
     prefs?.default_tone || composeToneDescription(studio.primaryTone, studio.secondaryTones);
-  const presetMap = resolveVisualPresetMapping("2d_characters");
+  const presetMap = resolveVisualPresetMapping(studio.visualPreset);
 
   let effectiveProvider = TtsProviderSchema.catch("edge_tts").parse(
     prefs?.default_tts_provider || "edge_tts",
@@ -282,11 +282,10 @@ ${
     new Set([
       userKeys.geminiModel || "gemini-3.1-flash-lite",
       "gemini-3.1-flash-lite",
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
       "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite-preview",
       "gemini-flash-lite-latest",
-      "gemini-flash-latest",
+      "gemini-3-flash-preview",
     ]),
   );
 
@@ -499,7 +498,7 @@ ${preferencesContextBlock}
 ${decisionInstructionHint}
 2. Elige "recommendedVoiceId" del catálogo del proveedor activo (${effectiveProvider}):
 ${voiceCatalogStr}
-3. Elige "recommendedTemplate": parte de "${presetMap.templateId}" (preferida del usuario), usando "animated_story" (motion graphics 2D/isométrico/pizarra/infografía), "narrative_scenes" (estilo documental realista / fotos e imágenes IA) o "gameplay_pixelated" (pixel art / gameplay retro).
+3. Elige "recommendedTemplate": usa "animated_story" (escenas SVG multicapa con personajes y escenarios generados a medida del guion) salvo que pida explícitamente "gameplay_pixelated" (pixel art / gameplay retro).
 4. Para cada objeto en "items", redacta un "title" llamativo (<70 chars), "topic", "instruction" detallada acorde al tono (${defaultTone}) y 5–7 "hashtags" relevantes.`;
 
   const promptForLlm =

@@ -266,6 +266,28 @@ export const SceneActorSchema = z.object({
 });
 export type SceneActor = z.infer<typeof SceneActorSchema>;
 
+export const SvgSubjectMotionSchema = z.enum([
+  "none",
+  "float",
+  "walk_bob",
+  "hero_entrance",
+  "pulse",
+  "shake",
+]);
+export type SvgSubjectMotion = z.infer<typeof SvgSubjectMotionSchema>;
+
+export const VisualBibleCharacterSchema = z.object({
+  name: z.string(),
+  appearance: z.string(),
+});
+
+export const VisualBibleSchema = z.object({
+  artStyle: z.string(),
+  palette: z.array(z.string()).max(6).default([]),
+  characters: z.array(VisualBibleCharacterSchema).max(8).default([]),
+});
+export type VisualBible = z.infer<typeof VisualBibleSchema>;
+
 export const SceneAnimationSpecSchema = z.object({
   narratorVisible: z.boolean().default(false),
   character: CharacterArchetypeSchema.default("none"),
@@ -297,6 +319,9 @@ export const SceneAnimationSpecSchema = z.object({
   actionBeats: z.array(SceneBeatKeyframeSchema).max(4).optional(),
   svgMarkup: z.string().optional(),
   sceneBackgroundSvg: z.string().optional(),
+  midgroundSvg: z.string().optional(),
+  foregroundSvg: z.string().optional(),
+  svgMotion: SvgSubjectMotionSchema.optional(),
 });
 export type SceneAnimationSpec = z.infer<typeof SceneAnimationSpecSchema>;
 
@@ -458,6 +483,7 @@ export const ScenesStageOutputSchema = z.object({
   templateId: TemplateIdSchema,
   dominantStyle: MotionVisualStyleSchema.default("flat_vector"),
   musicMood: z.string(),
+  visualBible: VisualBibleSchema.optional(),
   pixelIntensity: z.number().int().min(0).max(16).default(6),
   crtEffect: z.boolean().default(false),
   scenes: z.array(ScenePlanItemSchema).min(1),

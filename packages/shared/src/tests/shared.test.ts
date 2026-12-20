@@ -62,12 +62,19 @@ test("getDownstreamStages returns dependent stages", () => {
 
 test("sanitizeVectorSvg strips scripts/events and preserves clean shapes", () => {
   const dirty =
-    'Here is SVG: ```xml <svg onclick="alert(1)"><script>evil()</script><circle cx="200" cy="200" r="80" fill="#FACC15" /></svg> ```';
-  const clean = sanitizeVectorSvg(dirty);
+    'Here is SVG: ```xml <svg onclick="alert(1)"><script>evil()</script><defs><linearGradient id="sky"><stop offset="0%" stop-color="#000"/></linearGradient></defs><circle cx="200" cy="200" r="80" fill="url(#sky)" /></svg> ```';
+  const clean = sanitizeVectorSvg(dirty, {
+    defaultViewBox: "0 0 1080 1920",
+    preserveAspectRatio: "xMidYMid slice",
+    idPrefix: "sc1-bg",
+  });
   assert.ok(clean);
   assert.ok(!clean.includes("<script>"));
   assert.ok(!clean.includes("onclick"));
-  assert.ok(clean.includes('viewBox="0 0 400 400"'));
+  assert.ok(clean.includes('viewBox="0 0 1080 1920"'));
+  assert.ok(clean.includes('preserveAspectRatio="xMidYMid slice"'));
+  assert.ok(clean.includes('id="sc1-bg-sky"'));
+  assert.ok(clean.includes('url(#sc1-bg-sky)'));
   assert.ok(clean.includes("<circle"));
 });
 

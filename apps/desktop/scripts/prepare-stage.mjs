@@ -107,12 +107,13 @@ function copyPackageTrimmed(srcDir, destDir, pkgName) {
   });
 }
 
+const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
 if (process.env.SKIP_BUILD !== "1") {
   console.log("=== 1. Compilando workspaces para Desktop ===");
-  run("npm.cmd run build --workspace=@video-gen/shared");
-  run("npm.cmd run build --workspace=@video-gen/remotion");
-  run("npm.cmd run build --workspace=@video-gen/worker");
-  run("npm.cmd run build --workspace=@video-gen/web");
+  run(`${npmBin} run build --workspace=@video-gen/shared`);
+  run(`${npmBin} run build --workspace=@video-gen/remotion`);
+  run(`${npmBin} run build --workspace=@video-gen/worker`);
+  run(`${npmBin} run build --workspace=@video-gen/web`);
 } else {
   console.log("=== 1. Usando compilaciones existentes (SKIP_BUILD=1) ===");
 }
@@ -180,24 +181,30 @@ const browserCandidates = [
   path.join(repoRoot, "apps/worker/node_modules/.remotion/chrome-headless-shell"),
   path.join(repoRoot, "node_modules/.remotion/chrome-headless-shell"),
 ];
-let foundBrowserSrc = null;
-for (const c of browserCandidates) {
-  if (existsSync(c)) {
-    // Verify it contains chrome-headless-shell.exe
+const findChromeFolder = () => {
+  for (const c of browserCandidates) {
+    if (!existsSync(c)) continue;
     const stack = [c];
-    while (stack.length > 0 && !foundBrowserSrc) {
+    while (stack.length > 0) {
       const dir = stack.pop();
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) stack.push(full);
         else if (entry.name.toLowerCase() === "chrome-headless-shell.exe") {
-          foundBrowserSrc = c;
-          break;
+          return c;
         }
       }
     }
   }
-  if (foundBrowserSrc) break;
+  return null;
+};
+
+let foundBrowserSrc = findChromeFolder();
+if (!foundBrowserSrc) {
+  console.log("Descargando Chrome Headless Shell con @remotion/renderer...");
+  const { ensureBrowser } = await import(pathToFileURL(require.resolve("@remotion/renderer")).href);
+  await ensureBrowser();
+  foundBrowserSrc = findChromeFolder();
 }
 if (!foundBrowserSrc) {
   throw new Error(
@@ -210,7 +217,15 @@ cpSync(foundBrowserSrc, path.join(stageDir, "remotion-browser/chrome-headless-sh
 });
 
 // 2e. FFmpeg static binary
-const ffmpegStaticPath = require("ffmpeg-static");
+let ffmpegStaticPath = require("ffmpeg-static");
+if (!ffmpegStaticPath || !existsSync(ffmpegStaticPath)) {
+  const installerPath = path.join(path.dirname(require.resolve("ffmpeg-static/package.json")), "install.js");
+  if (existsSync(installerPath)) {
+    console.log("Descargando binario ffmpeg-static...");
+    run(`node "${installerPath}"`, path.dirname(installerPath));
+    ffmpegStaticPath = require("ffmpeg-static");
+  }
+}
 if (!ffmpegStaticPath || !existsSync(ffmpegStaticPath)) {
   throw new Error("No se encontró ffmpeg.exe de ffmpeg-static");
 }
@@ -218,11 +233,22 @@ const binDir = path.join(stageDir, "bin");
 mkdirSync(binDir, { recursive: true });
 cpSync(ffmpegStaticPath, path.join(binDir, "ffmpeg.exe"));
 
-// 2f. Copy runtime env (.env.local / .env) so Supabase & Encryption Key work out of the box
+// 2f. Runtime env: in CI only bake public Supabase URL/Anon key (never private secrets)
+const isCi = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const rootEnvLocal = path.join(repoRoot, ".env.local");
 const rootEnv = path.join(repoRoot, ".env");
 const envSource = existsSync(rootEnvLocal) ? rootEnvLocal : existsSync(rootEnv) ? rootEnv : null;
-if (envSource) {
+
+if (isCi || process.env.DESKTOP_INCLUDE_SECRETS === "0") {
+  const publicPairs = [
+    ["NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL],
+    ["NEXT_PUBLIC_SUPABASE_ANON_KEY", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY],
+  ]
+    .filter(([, v]) => Boolean(v && v.trim()))
+    .map(([k, v]) => `${k}=${v.trim()}`);
+  writeFileSync(path.join(stageDir, "runtime.env"), publicPairs.length ? `${publicPairs.join("\n")}\n` : "");
+  console.log("CI staging: runtime.env generado solo con variables públicas de Supabase.");
+} else if (envSource) {
   cpSync(envSource, path.join(stageDir, "runtime.env"));
   console.log("Variables de entorno incluidas desde:", path.basename(envSource));
 } else {

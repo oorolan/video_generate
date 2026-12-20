@@ -552,9 +552,8 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
 
   const studio = StudioPreferencesSchema.parse({
     ...(prefs?.studio_settings ?? {}),
-    visualPreset: "2d_characters",
   });
-  const presetMap = resolveVisualPresetMapping("2d_characters");
+  const presetMap = resolveVisualPresetMapping(studio.visualPreset);
   const resolvedTone =
     prefs?.default_tone ||
     composeToneDescription(studio.primaryTone, studio.secondaryTones);
@@ -892,7 +891,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "running",
       agentName: "Visual & Scene Planner",
     });
-    await logJob(job.id, 34, "Agente 3 planificando escenas y efectos...");
+    await logJob(job.id, 34, "Agente 3 diseñando escenas SVG multicapa y efectos...");
     const scenesOut = await scenePlannerAgent({
       templateId: project.template_id,
       script: scriptOut,
@@ -919,7 +918,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "running",
       agentName: "Asset Director",
     });
-    await logJob(job.id, 46, "Agente 4 resolviendo fondos pixelados, clips y música...");
+    await logJob(job.id, 46, "Agente 4 resolviendo música y composición audiovisual...");
     const assetsOut = await assetDirectorAgent({
       userId: project.user_id,
       projectId: project.id,

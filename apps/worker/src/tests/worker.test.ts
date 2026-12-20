@@ -577,3 +577,62 @@ test("analyzeRawGrayMotionFrames distinguishes frozen vs moving video buffers", 
   assert.equal(activeReport.nearFrozenPct, 0);
   assert.equal(activeReport.meanFrameDiff, 35);
 });
+
+test("buildRemotionProps preserves multi-layer SVG artwork and walk_bob footsteps SFX without Alex", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "epic",
+    visualBible: {
+      artStyle: "cel-shaded editorial vector",
+      palette: ["#0f172a", "#38bdf8", "#facc15"],
+      characters: [{ name: "Navegante", appearance: "capa azul, barba corta" }],
+    },
+    scenes: [
+      {
+        id: "sc-svg-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 5,
+        visualType: "ai_image",
+        searchQuery: "sailor on wooden boat",
+        imagePrompt: "Stormy sky with ancient wooden ship and captain steering",
+        animation: {
+          visualStyle: "flat_vector",
+          actors: [],
+          svgMotion: "walk_bob",
+          weather: "rain",
+          visualFx: "lightning",
+          sceneBackgroundSvg: '<svg viewBox="0 0 1080 1920"><rect width="1080" height="1920" fill="#0f172a"/></svg>',
+          midgroundSvg: '<svg viewBox="0 0 1080 1920"><path d="M 0 1200 L 1080 1200 L 1080 1920 L 0 1920 Z" fill="#1e293b"/></svg>',
+          svgMarkup: '<svg viewBox="0 0 1080 1920"><circle cx="540" cy="900" r="120" fill="#38bdf8"/></svg>',
+          foregroundSvg: '<svg viewBox="0 0 1080 1920"><path d="M 0 1700 Q 540 1600 1080 1700 L 1080 1920 L 0 1920 Z" fill="#020617"/></svg>',
+        },
+      },
+    ],
+  });
+
+  const props = buildRemotionProps({
+    title: "Multi-Layer SVG",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: { sceneAssets: [buildPureSvgSceneAsset("sc-svg-1", 0)] },
+    voice: {
+      audioUrl: "https://example.com/v.mp3",
+      audioDurationSec: 5,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-DaliaNeural",
+      alignmentMethod: "estimated",
+      words: [{ word: "Navega", startMs: 0, endMs: 500 }],
+    },
+  });
+
+  assert.equal(props.scenes[0]?.animation?.actors.length, 0);
+  assert.ok(props.scenes[0]?.animation?.midgroundSvg?.includes("<path"));
+  assert.ok(props.scenes[0]?.animation?.foregroundSvg?.includes("<path"));
+  assert.equal(props.scenes[0]?.animation?.svgMotion, "walk_bob");
+  const wav = synthesizeSceneSfxWav(props);
+  assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
+});

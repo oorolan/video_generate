@@ -10,7 +10,11 @@
     "icons": "node scripts/make-icons.mjs",
     "dev": "electron .",
     "pack:dir": "npm run icons && npm run stage && electron-builder --win --x64 --dir",
-    "build:win": "npm run icons && npm run stage && electron-builder --win --x64"
+    "build:win": "npm run icons && npm run stage && electron-builder --win --x64",
+    "publish:win": "npm run icons && npm run stage && electron-builder --win --x64 --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
   },
   "devDependencies": {
     "electron": "35.7.5",
@@ -45,6 +49,7 @@
     ],
     "win": {
       "icon": "assets/icon.ico",
+      "artifactName": "VideoForge-AI-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
@@ -54,6 +59,13 @@
         }
       ]
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "oorolan",
+        "repo": "video_generate"
+      }
+    ],
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
