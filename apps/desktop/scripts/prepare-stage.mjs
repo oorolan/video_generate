@@ -178,20 +178,24 @@ for (const [pkgName, srcPath] of pkgMap.entries()) {
 // 2d. Remotion Chrome Headless Shell
 console.log("=== 5. Copiando Chrome Headless Shell + FFmpeg ===");
 const browserCandidates = [
-  path.join(repoRoot, "apps/worker/node_modules/.remotion/chrome-headless-shell"),
-  path.join(repoRoot, "node_modules/.remotion/chrome-headless-shell"),
+  ...new Set([
+    path.join(repoRoot, "apps/worker/node_modules/.remotion/chrome-headless-shell"),
+    path.join(desktopDir, "node_modules/.remotion/chrome-headless-shell"),
+    path.join(repoRoot, "node_modules/.remotion/chrome-headless-shell"),
+    path.join(process.cwd(), "node_modules/.remotion/chrome-headless-shell"),
+  ]),
 ];
-const findChromeFolder = () => {
-  for (const c of browserCandidates) {
-    if (!existsSync(c)) continue;
-    const stack = [c];
+const findChromeExeDir = (roots) => {
+  for (const root of roots) {
+    if (!root || !existsSync(root)) continue;
+    const stack = [root];
     while (stack.length > 0) {
       const dir = stack.pop();
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) stack.push(full);
         else if (entry.name.toLowerCase() === "chrome-headless-shell.exe") {
-          return c;
+          return path.dirname(full);
         }
       }
     }
@@ -199,16 +203,24 @@ const findChromeFolder = () => {
   return null;
 };
 
-let foundBrowserSrc = findChromeFolder();
+let foundBrowserSrc = findChromeExeDir(browserCandidates);
 if (!foundBrowserSrc) {
   console.log("Descargando Chrome Headless Shell con @remotion/renderer...");
   const { ensureBrowser } = await import(pathToFileURL(require.resolve("@remotion/renderer")).href);
-  await ensureBrowser();
-  foundBrowserSrc = findChromeFolder();
+  const status = await ensureBrowser();
+  const ensuredExePath =
+    status && typeof status === "object" && "path" in status && typeof status.path === "string"
+      ? status.path
+      : null;
+  if (ensuredExePath && existsSync(ensuredExePath)) {
+    foundBrowserSrc = path.dirname(ensuredExePath);
+  } else {
+    foundBrowserSrc = findChromeExeDir(browserCandidates);
+  }
 }
 if (!foundBrowserSrc) {
   throw new Error(
-    "No se encontró chrome-headless-shell.exe en .remotion. Ejecuta `npx remotion browser ensure` en apps/worker.",
+    `No se encontró chrome-headless-shell.exe después de ensureBrowser(). Revisados: ${browserCandidates.join(", ")}`,
   );
 }
 cpSync(foundBrowserSrc, path.join(stageDir, "remotion-browser/chrome-headless-shell"), {

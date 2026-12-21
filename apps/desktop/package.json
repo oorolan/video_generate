@@ -63,7 +63,8 @@
       {
         "provider": "github",
         "owner": "oorolan",
-        "repo": "video_generate"
+        "repo": "video_generate",
+        "releaseType": "release"
       }
     ],
     "nsis": {
