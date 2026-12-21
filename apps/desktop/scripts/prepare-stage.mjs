@@ -245,21 +245,50 @@ const binDir = path.join(stageDir, "bin");
 mkdirSync(binDir, { recursive: true });
 cpSync(ffmpegStaticPath, path.join(binDir, "ffmpeg.exe"));
 
-// 2f. Runtime env: in CI only bake public Supabase URL/Anon key (never private secrets)
+function parseSimpleEnv(filePath) {
+  const vars = {};
+  if (!filePath || !existsSync(filePath)) return vars;
+  for (const rawLine of readFileSync(filePath, "utf8").split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#")) continue;
+    const eq = line.indexOf("=");
+    if (eq === -1) continue;
+    const k = line.slice(0, eq).trim();
+    let v = line.slice(eq + 1).trim();
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+      v = v.slice(1, -1);
+    }
+    if (k && v) vars[k] = v;
+  }
+  return vars;
+}
+
+// 2f. Runtime env: multi-user builds only bake public Supabase URL/Anon key (never private secrets)
 const isCi = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const rootEnvLocal = path.join(repoRoot, ".env.local");
 const rootEnv = path.join(repoRoot, ".env");
 const envSource = existsSync(rootEnvLocal) ? rootEnvLocal : existsSync(rootEnv) ? rootEnv : null;
 
 if (isCi || process.env.DESKTOP_INCLUDE_SECRETS === "0") {
+  const fallbackVars = parseSimpleEnv(envSource);
+  const publicUrl =
+    process.env.NEXT_PUBLIC_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    fallbackVars.NEXT_PUBLIC_SUPABASE_URL ||
+    fallbackVars.SUPABASE_URL;
+  const publicAnon =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    fallbackVars.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    fallbackVars.SUPABASE_PUBLISHABLE_KEY;
   const publicPairs = [
-    ["NEXT_PUBLIC_SUPABASE_URL", process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL],
-    ["NEXT_PUBLIC_SUPABASE_ANON_KEY", process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY],
+    ["NEXT_PUBLIC_SUPABASE_URL", publicUrl],
+    ["NEXT_PUBLIC_SUPABASE_ANON_KEY", publicAnon],
   ]
     .filter(([, v]) => Boolean(v && v.trim()))
     .map(([k, v]) => `${k}=${v.trim()}`);
   writeFileSync(path.join(stageDir, "runtime.env"), publicPairs.length ? `${publicPairs.join("\n")}\n` : "");
-  console.log("CI staging: runtime.env generado solo con variables públicas de Supabase.");
+  console.log("Multiusuario staging: runtime.env generado solo con variables públicas de Supabase.");
 } else if (envSource) {
   cpSync(envSource, path.join(stageDir, "runtime.env"));
   console.log("Variables de entorno incluidas desde:", path.basename(envSource));

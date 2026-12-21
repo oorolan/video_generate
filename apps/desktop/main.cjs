@@ -55,7 +55,7 @@ function parseEnvFile(filePath) {
     ) {
       val = val.slice(1, -1);
     }
-    if (key) vars[key] = val;
+    if (key && val && !val.includes("TU_PROYECTO")) vars[key] = val;
   }
   return vars;
 }
