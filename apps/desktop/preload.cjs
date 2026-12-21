@@ -13,3 +13,7 @@ contextBridge.exposeInMainWorld("desktopUpdater", {
     };
   },
 });
+
+contextBridge.exposeInMainWorld("desktopSession", {
+  syncSession: (session) => ipcRenderer.invoke("desktop:sync-session", session),
+});

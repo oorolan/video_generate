@@ -18,6 +18,7 @@ import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
 import { classifyQuotaError } from "../agents/geminiClient.js";
 import { buildRemotionProps } from "../orchestrator.js";
+import { getActiveUserKeys } from "../userKeysContext.js";
 
 test("resolveChromiumGl uses swangle on GPU-less Linux servers and honors REMOTION_GL", () => {
   assert.equal(resolveChromiumGl(undefined, "linux"), "swangle");
@@ -635,4 +636,17 @@ test("buildRemotionProps preserves multi-layer SVG artwork and walk_bob footstep
   assert.equal(props.scenes[0]?.animation?.svgMotion, "walk_bob");
   const wav = synthesizeSceneSfxWav(props);
   assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
+});
+
+test("multi-user isolation blocks fallback to shared server keys unless ALLOW_SHARED_SERVER_API_KEYS=true", () => {
+  const prev = process.env.ALLOW_SHARED_SERVER_API_KEYS;
+  try {
+    delete process.env.ALLOW_SHARED_SERVER_API_KEYS;
+    const isolated = getActiveUserKeys();
+    assert.equal(isolated.geminiApiKey, "");
+    assert.equal(isolated.googleClientId, "");
+    assert.equal(isolated.googleClientSecret, "");
+  } finally {
+    if (prev !== undefined) process.env.ALLOW_SHARED_SERVER_API_KEYS = prev;
+  }
 });

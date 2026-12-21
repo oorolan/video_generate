@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
+  allowSharedServerApiKeys,
   fetchUserApiKeysRow,
   isMissingTableError,
   maskApiKey,
@@ -30,6 +31,7 @@ const UpdateUserApiKeysSchema = z.object({
 });
 
 function buildPublicStatus(row: Awaited<ReturnType<typeof fetchUserApiKeysRow>>["row"]) {
+  const allowShared = allowSharedServerApiKeys();
   const geminiPlain = safeDecrypt(row?.encrypted_gemini_api_key);
   const openaiPlain = safeDecrypt(row?.encrypted_openai_api_key);
   const elevenPlain = safeDecrypt(row?.encrypted_elevenlabs_api_key);
@@ -42,32 +44,32 @@ function buildPublicStatus(row: Awaited<ReturnType<typeof fetchUserApiKeysRow>>[
       geminiApiKey: {
         configured: Boolean(geminiPlain),
         hint: maskApiKey(geminiPlain),
-        serverFallback: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        serverFallback: allowShared && Boolean(process.env.GEMINI_API_KEY?.trim()),
       },
       openaiApiKey: {
         configured: Boolean(openaiPlain),
         hint: maskApiKey(openaiPlain),
-        serverFallback: Boolean(process.env.OPENAI_API_KEY?.trim()),
+        serverFallback: allowShared && Boolean(process.env.OPENAI_API_KEY?.trim()),
       },
       elevenlabsApiKey: {
         configured: Boolean(elevenPlain),
         hint: maskApiKey(elevenPlain),
-        serverFallback: Boolean(process.env.ELEVENLABS_API_KEY?.trim()),
+        serverFallback: allowShared && Boolean(process.env.ELEVENLABS_API_KEY?.trim()),
       },
       pexelsApiKey: {
         configured: Boolean(pexelsPlain),
         hint: maskApiKey(pexelsPlain),
-        serverFallback: Boolean(process.env.PEXELS_API_KEY?.trim()),
+        serverFallback: allowShared && Boolean(process.env.PEXELS_API_KEY?.trim()),
       },
       pixabayApiKey: {
         configured: Boolean(pixabayPlain),
         hint: maskApiKey(pixabayPlain),
-        serverFallback: Boolean(process.env.PIXABAY_API_KEY?.trim()),
+        serverFallback: allowShared && Boolean(process.env.PIXABAY_API_KEY?.trim()),
       },
       googleClientSecret: {
         configured: Boolean(googleSecretPlain),
         hint: maskApiKey(googleSecretPlain),
-        serverFallback: Boolean(process.env.GOOGLE_CLIENT_SECRET?.trim()),
+        serverFallback: allowShared && Boolean(process.env.GOOGLE_CLIENT_SECRET?.trim()),
       },
     },
     ids: {
@@ -76,7 +78,7 @@ function buildPublicStatus(row: Awaited<ReturnType<typeof fetchUserApiKeysRow>>[
       googleClientId: row?.google_client_id || "",
       googleRedirectUri: row?.google_redirect_uri || "",
       youtubeChannelHandle: row?.youtube_channel_handle || "",
-      serverHasGoogleClientId: Boolean(process.env.GOOGLE_CLIENT_ID?.trim()),
+      serverHasGoogleClientId: allowShared && Boolean(process.env.GOOGLE_CLIENT_ID?.trim()),
     },
     updatedAt: row?.updated_at || null,
   };

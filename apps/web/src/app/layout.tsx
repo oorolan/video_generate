@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Sans, IBM_Plex_Mono } from "next/font/google";
+import { DesktopSessionSync } from "@/components/DesktopSessionSync";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -40,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={`${bricolage.variable} ${dmSans.variable} ${ibmPlexMono.variable}`}
     >
       <body className="min-h-screen overflow-x-hidden bg-vf-canvas text-slate-900 antialiased selection:bg-blue-600/15 selection:text-blue-900">
+        <DesktopSessionSync />
         {children}
       </body>
     </html>

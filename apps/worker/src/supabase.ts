@@ -1,11 +1,113 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { StageName, StageStatus } from "@video-gen/shared";
-import { workerEnv } from "./env.js";
+import { isUserSessionWorkerMode, workerEnv } from "./env.js";
 
 let _client: SupabaseClient | null = null;
+let _userClient: SupabaseClient | null = null;
+let _activeSessionSignature = "";
+let _activeUserId: string | null = null;
+
+interface WorkerSessionPayload {
+  access_token?: string;
+  refresh_token?: string;
+  user_id?: string;
+}
+
+export function getActiveWorkerUserId(): string | null {
+  return _activeUserId;
+}
+
+export async function ensureWorkerSessionReady(): Promise<boolean> {
+  if (!isUserSessionWorkerMode()) return true;
+  const sessionPath = workerEnv.workerSessionFile;
+  if (!sessionPath || !existsSync(sessionPath)) {
+    _userClient = null;
+    _activeSessionSignature = "";
+    _activeUserId = null;
+    return false;
+  }
+
+  let raw = "";
+  try {
+    raw = readFileSync(sessionPath, "utf8").trim();
+  } catch {
+    return false;
+  }
+  if (!raw) {
+    _userClient = null;
+    _activeSessionSignature = "";
+    _activeUserId = null;
+    return false;
+  }
+
+  let parsed: WorkerSessionPayload | null = null;
+  try {
+    parsed = JSON.parse(raw) as WorkerSessionPayload;
+  } catch {
+    return false;
+  }
+  if (!parsed?.access_token || !parsed?.refresh_token) {
+    _userClient = null;
+    _activeSessionSignature = "";
+    _activeUserId = null;
+    return false;
+  }
+
+  const sig = `${parsed.user_id || ""}:${parsed.access_token.slice(-16)}`;
+  if (_userClient && sig === _activeSessionSignature) {
+    return true;
+  }
+
+  const client = createClient(workerEnv.supabaseUrl, workerEnv.supabaseAnonKey, {
+    auth: { persistSession: false, autoRefreshToken: true },
+  });
+  const { data, error } = await client.auth.setSession({
+    access_token: parsed.access_token,
+    refresh_token: parsed.refresh_token,
+  });
+
+  if (error || !data.session?.user) {
+    _userClient = null;
+    _activeSessionSignature = "";
+    _activeUserId = null;
+    return false;
+  }
+
+  _activeUserId = data.session.user.id;
+  _activeSessionSignature = `${_activeUserId}:${data.session.access_token.slice(-16)}`;
+  _userClient = client;
+
+  client.auth.onAuthStateChange((_event, nextSession) => {
+    if (!nextSession?.access_token || !nextSession?.refresh_token) return;
+    _activeUserId = nextSession.user?.id ?? _activeUserId;
+    _activeSessionSignature = `${_activeUserId || ""}:${nextSession.access_token.slice(-16)}`;
+    try {
+      writeFileSync(
+        sessionPath,
+        JSON.stringify({
+          access_token: nextSession.access_token,
+          refresh_token: nextSession.refresh_token,
+          user_id: _activeUserId,
+        }),
+        "utf8",
+      );
+    } catch {
+      // Ignore write error if closing
+    }
+  });
+
+  return true;
+}
 
 export function getSupabaseAdmin(): SupabaseClient {
+  if (isUserSessionWorkerMode()) {
+    if (!_userClient) {
+      throw new Error("Esperando inicio de sesión del usuario en Desktop.");
+    }
+    return _userClient;
+  }
   if (!_client) {
     _client = createClient(workerEnv.supabaseUrl, workerEnv.supabaseServiceKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -29,9 +131,10 @@ export interface JobRow {
 
 export async function claimNextJob(workerId: string): Promise<JobRow | null> {
   const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.rpc("claim_next_job", { p_worker_id: workerId });
+  const rpcName = isUserSessionWorkerMode() ? "claim_my_next_job" : "claim_next_job";
+  const { data, error } = await supabase.rpc(rpcName, { p_worker_id: workerId });
   if (error) {
-    throw new Error(`claim_next_job failed: ${error.message}`);
+    throw new Error(`${rpcName} failed: ${error.message}`);
   }
   if (!Array.isArray(data) || data.length === 0) return null;
   return data[0] as JobRow;
@@ -44,7 +147,8 @@ export async function logJob(
   level: "info" | "warn" | "error" = "info",
 ): Promise<void> {
   const supabase = getSupabaseAdmin();
-  await supabase.rpc("append_job_log", {
+  const rpcName = isUserSessionWorkerMode() ? "append_my_job_log" : "append_job_log";
+  await supabase.rpc(rpcName, {
     p_job_id: jobId,
     p_progress: progress,
     p_message: message,
@@ -125,6 +229,13 @@ export async function failOrRetryJob(job: JobRow, errMessage: string): Promise<"
 
 export async function requeueStaleJobs(staleMinutes = 15): Promise<number> {
   const supabase = getSupabaseAdmin();
+  if (isUserSessionWorkerMode()) {
+    const { data, error } = await supabase.rpc("requeue_my_stale_jobs", {
+      p_stale_minutes: staleMinutes,
+    });
+    if (error) return 0;
+    return typeof data === "number" ? data : 0;
+  }
   const cutoff = new Date(Date.now() - staleMinutes * 60_000).toISOString();
   const { data } = await supabase
     .from("jobs")

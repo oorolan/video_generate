@@ -9,7 +9,7 @@ export function getGeminiClient(): GoogleGenAI {
   const apiKey = getActiveUserKeys().geminiApiKey;
   if (!apiKey) {
     throw new Error(
-      "Falta tu Gemini API Key. Configúrala en Configuración (/settings) o en .env.local.",
+      "Falta tu Gemini API Key. Ve a Configuración (/settings), sigue la guía y guarda tu clave personal.",
     );
   }
   let client = clientCache.get(apiKey);

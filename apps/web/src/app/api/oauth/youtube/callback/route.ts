@@ -34,10 +34,12 @@ export async function GET(req: Request) {
 
   const cookieStore = await cookies();
   const storedState = cookieStore.get("vf_yt_oauth_state")?.value || "";
+  const returnTo = cookieStore.get("vf_yt_oauth_return")?.value === "/settings" ? "/settings" : "/social";
   cookieStore.delete("vf_yt_oauth_state");
+  cookieStore.delete("vf_yt_oauth_return");
 
   if (!storedState || !safeCompare(returnedState, storedState)) {
-    return NextResponse.redirect(new URL("/social?error=Estado+OAuth+inválido+(CSRF)", baseUrl));
+    return NextResponse.redirect(new URL(`${returnTo}?error=Estado+OAuth+inválido+(CSRF)`, baseUrl));
   }
 
   const supabase = await createSupabaseServerClient();
@@ -64,7 +66,7 @@ export async function GET(req: Request) {
   });
 
   if (!tokenRes.ok) {
-    return NextResponse.redirect(new URL("/social?error=Error+intercambiando+token+Google", baseUrl));
+    return NextResponse.redirect(new URL(`${returnTo}?error=Error+intercambiando+token+Google`, baseUrl));
   }
 
   const tokenJson = (await tokenRes.json()) as {
@@ -137,9 +139,9 @@ export async function GET(req: Request) {
 
   if (upsertErr) {
     return NextResponse.redirect(
-      new URL(`/social?error=${encodeURIComponent(upsertErr.message)}`, baseUrl),
+      new URL(`${returnTo}?error=${encodeURIComponent(upsertErr.message)}`, baseUrl),
     );
   }
 
-  return NextResponse.redirect(new URL("/social?connected=youtube", baseUrl));
+  return NextResponse.redirect(new URL(`${returnTo}?connected=youtube`, baseUrl));
 }

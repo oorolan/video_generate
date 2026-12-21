@@ -18,16 +18,17 @@ export interface ActiveUserKeys {
 const keyStorage = new AsyncLocalStorage<ActiveUserKeys>();
 
 function defaultWorkerKeys(): ActiveUserKeys {
+  const allowShared = process.env.ALLOW_SHARED_SERVER_API_KEYS?.trim().toLowerCase() === "true";
   return {
-    geminiApiKey: workerEnv.geminiApiKey,
+    geminiApiKey: allowShared ? workerEnv.geminiApiKey : "",
     geminiModel: workerEnv.geminiModel,
     geminiImageModel: workerEnv.geminiImageModel,
-    openaiApiKey: workerEnv.openaiApiKey,
-    elevenlabsApiKey: workerEnv.elevenlabsApiKey,
-    pexelsApiKey: workerEnv.pexelsApiKey,
-    pixabayApiKey: workerEnv.pixabayApiKey,
-    googleClientId: workerEnv.googleClientId,
-    googleClientSecret: workerEnv.googleClientSecret,
+    openaiApiKey: allowShared ? workerEnv.openaiApiKey : "",
+    elevenlabsApiKey: allowShared ? workerEnv.elevenlabsApiKey : "",
+    pexelsApiKey: allowShared ? workerEnv.pexelsApiKey : "",
+    pixabayApiKey: allowShared ? workerEnv.pixabayApiKey : "",
+    googleClientId: allowShared ? workerEnv.googleClientId : "",
+    googleClientSecret: allowShared ? workerEnv.googleClientSecret : "",
   };
 }
 

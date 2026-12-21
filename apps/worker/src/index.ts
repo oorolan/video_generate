@@ -1,10 +1,12 @@
-import { assertWorkerEnv, workerEnv } from "./env.js";
+import { assertWorkerEnv, isUserSessionWorkerMode, workerEnv } from "./env.js";
 import { processWorkerJob } from "./orchestrator.js";
 import {
   JobCancelledError,
   claimNextJob,
   completeJob,
+  ensureWorkerSessionReady,
   failOrRetryJob,
+  getActiveWorkerUserId,
   getSupabaseAdmin,
   requeueStaleJobs,
   touchJobLock,
@@ -14,12 +16,19 @@ let isShuttingDown = false;
 
 async function checkDueScheduledPublishes(): Promise<void> {
   const supabase = getSupabaseAdmin();
-  const { data: dueRows } = await supabase
+  let query = supabase
     .from("publish_jobs")
     .select("id, user_id, project_id")
     .eq("status", "scheduled")
     .lte("scheduled_for", new Date().toISOString())
     .limit(10);
+
+  const scopedUserId = getActiveWorkerUserId();
+  if (scopedUserId) {
+    query = query.eq("user_id", scopedUserId);
+  }
+
+  const { data: dueRows } = await query;
 
   for (const row of dueRows ?? []) {
     await supabase
@@ -44,9 +53,26 @@ async function runLoop(): Promise<void> {
 
   let lastScheduleCheck = 0;
   let lastStaleCheck = 0;
+  let loggedWaitingSession = false;
 
   while (!isShuttingDown) {
     try {
+      if (isUserSessionWorkerMode()) {
+        const ready = await ensureWorkerSessionReady();
+        if (!ready) {
+          if (!loggedWaitingSession) {
+            console.log("[worker] Esperando que un usuario inicie sesión en la app...");
+            loggedWaitingSession = true;
+          }
+          await new Promise((r) => setTimeout(r, workerEnv.pollIntervalMs));
+          continue;
+        }
+        if (loggedWaitingSession) {
+          console.log(`[worker] Sesión activa (${getActiveWorkerUserId()}); reanudando cola privada.`);
+          loggedWaitingSession = false;
+        }
+      }
+
       const now = Date.now();
       if (now - lastScheduleCheck > 30_000) {
         lastScheduleCheck = now;

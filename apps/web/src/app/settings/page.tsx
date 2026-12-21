@@ -157,12 +157,18 @@ export default function SettingsPage() {
     setOriginUrl(window.location.origin);
     const params = new URLSearchParams(window.location.search);
     const err = params.get("error");
+    const connected = params.get("connected");
     const tab = params.get("tab");
     if (tab === "preferences") {
       setActiveTab("preferences");
     }
     if (err) {
       setFeedback({ type: "err", text: err });
+    } else if (connected === "youtube") {
+      setFeedback({
+        type: "ok",
+        text: "¡Canal de YouTube conectado correctamente a tu cuenta!",
+      });
     }
     void loadAll();
   }, [loadAll]);
@@ -371,6 +377,26 @@ export default function SettingsPage() {
                 </a>
               </div>
 
+              <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-xs text-blue-950">
+                <p className="font-semibold">Guía rápida (gratis con Google AI Studio):</p>
+                <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-blue-900">
+                  <li>
+                    Abre{" "}
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold underline hover:text-blue-700"
+                    >
+                      Google AI Studio → API Keys
+                    </a>{" "}
+                    e inicia sesión con tu cuenta Google.
+                  </li>
+                  <li>Pulsa <strong>Create API key</strong> y copia la clave generada.</li>
+                  <li>Pégala en el campo de abajo y guarda tus cambios.</li>
+                </ol>
+              </div>
+
               <SecretKeyField
                 id="gemini-key"
                 label="Gemini API Key"
@@ -439,11 +465,84 @@ export default function SettingsPage() {
 
             {/* Sección 2: YouTube OAuth */}
             <section className="space-y-4 py-6">
-              <div>
-                <h2 className="font-display text-base font-bold text-gray-900">YouTube OAuth</h2>
-                <p className="text-xs text-gray-600">
-                  Credenciales de Google Cloud Console para conectar tu canal y publicar Shorts.
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-base font-bold text-gray-900">YouTube OAuth</h2>
+                  <p className="text-xs text-gray-600">
+                    Credenciales personales de Google Cloud Console para conectar tu canal y publicar Shorts.
+                  </p>
+                </div>
+                {capabilities.hasActiveYoutube ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Conectado: {capabilities.youtubeChannel || "YouTube"}
+                  </span>
+                ) : (
+                  <a
+                    href="/api/oauth/youtube?returnTo=/settings"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
+                  >
+                    Conectar mi canal de YouTube
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-800">
+                <p className="font-semibold text-slate-900">
+                  Guía paso a paso para conectar tu canal de YouTube:
                 </p>
+                <ol className="mt-1.5 list-decimal space-y-1.5 pl-4">
+                  <li>
+                    <a
+                      href="https://console.cloud.google.com/projectcreate"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-blue-600 hover:underline"
+                    >
+                      1. Crear proyecto en Google Cloud
+                    </a>{" "}
+                    (o elige uno existente).
+                  </li>
+                  <li>
+                    <a
+                      href="https://console.cloud.google.com/apis/library/youtube.googleapis.com"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-blue-600 hover:underline"
+                    >
+                      2. Habilitar YouTube Data API v3
+                    </a>{" "}
+                    en ese proyecto.
+                  </li>
+                  <li>
+                    <a
+                      href="https://console.cloud.google.com/apis/credentials/consent"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-blue-600 hover:underline"
+                    >
+                      3. Configurar pantalla de consentimiento OAuth
+                    </a>{" "}
+                    (tipo <em>Externa</em> y agrega tu Gmail en <em>Usuarios de prueba</em>).
+                  </li>
+                  <li>
+                    <a
+                      href="https://console.cloud.google.com/apis/credentials/oauthclient"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold text-blue-600 hover:underline"
+                    >
+                      4. Crear ID de cliente de OAuth → Aplicación web
+                    </a>{" "}
+                    y pega el <strong>URI de redirección</strong> que aparece abajo.
+                  </li>
+                  <li>
+                    Copia aquí tu <strong>Client ID</strong> y <strong>Client Secret</strong>, pulsa{" "}
+                    <strong>Guardar cambios</strong> abajo y luego haz clic en{" "}
+                    <strong>Conectar mi canal de YouTube</strong>.
+                  </li>
+                </ol>
               </div>
 
               <div>
@@ -545,6 +644,21 @@ export default function SettingsPage() {
                 </summary>
 
                 <div className="mt-5 space-y-4">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-blue-600">
+                    <span className="text-gray-500">Enlaces oficiales:</span>
+                    <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer" className="hover:underline">
+                      OpenAI API Keys ↗
+                    </a>
+                    <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noreferrer" className="hover:underline">
+                      ElevenLabs Keys ↗
+                    </a>
+                    <a href="https://www.pexels.com/api/" target="_blank" rel="noreferrer" className="hover:underline">
+                      Pexels API ↗
+                    </a>
+                    <a href="https://pixabay.com/api/docs/" target="_blank" rel="noreferrer" className="hover:underline">
+                      Pixabay API ↗
+                    </a>
+                  </div>
                   <SecretKeyField
                     id="openai-key"
                     label="OpenAI API Key"

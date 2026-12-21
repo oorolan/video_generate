@@ -137,6 +137,7 @@ export default function StudioDashboardPage() {
   // Video library state
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [hasActiveYoutube, setHasActiveYoutube] = useState(true);
+  const [hasGeminiKey, setHasGeminiKey] = useState(true);
   const [youtubeAccountName, setYoutubeAccountName] = useState<string | null>(null);
   const [dryRunPublish, setDryRunPublish] = useState(false);
   const [filter, setFilter] = useState<string>("all");
@@ -163,12 +164,16 @@ export default function StudioDashboardPage() {
       const json = (await res.json()) as {
         projects: ProjectRow[];
         hasActiveYoutube?: boolean;
+        hasGeminiKey?: boolean;
         youtubeAccountName?: string | null;
         dryRunPublish?: boolean;
       };
       setProjects(json.projects);
       if (typeof json.hasActiveYoutube === "boolean") {
         setHasActiveYoutube(json.hasActiveYoutube);
+      }
+      if (typeof json.hasGeminiKey === "boolean") {
+        setHasGeminiKey(json.hasGeminiKey);
       }
       setYoutubeAccountName(json.youtubeAccountName ?? null);
       if (typeof json.dryRunPublish === "boolean") {
@@ -535,6 +540,20 @@ export default function StudioDashboardPage() {
             </div>
           ) : (
             <form onSubmit={handleFormSubmit} className="space-y-3">
+              {!loading && !hasGeminiKey && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+                  <span>
+                    Para generar guiones y escenas con tu cuenta, primero agrega tu{" "}
+                    <strong>Gemini API Key</strong> en Configuración (toma 1 minuto, paso a paso).
+                  </span>
+                  <Link
+                    href="/settings"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-zinc-900 px-3 py-1.5 font-semibold text-white hover:bg-zinc-800"
+                  >
+                    Configurar mis claves <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="studio-prompt"

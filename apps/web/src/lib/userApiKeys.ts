@@ -3,6 +3,10 @@ import { decryptSecret, encryptSecret } from "@video-gen/shared/crypto";
 
 const FALLBACK_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+export function allowSharedServerApiKeys(): boolean {
+  return process.env.ALLOW_SHARED_SERVER_API_KEYS?.trim().toLowerCase() === "true";
+}
+
 export function getTokenEncryptionKey(): string {
   return process.env.TOKEN_ENCRYPTION_KEY?.trim() || FALLBACK_KEY;
 }
@@ -101,22 +105,29 @@ export async function getUserResolvedKeys(
   const userPixabay = safeDecrypt(row?.encrypted_pixabay_api_key);
   const userGoogleSecret = safeDecrypt(row?.encrypted_google_client_secret);
 
+  const allowShared = allowSharedServerApiKeys();
+
   return {
-    geminiApiKey: userGemini || process.env.GEMINI_API_KEY?.trim() || "",
+    geminiApiKey: userGemini || (allowShared ? process.env.GEMINI_API_KEY?.trim() || "" : ""),
     geminiModel:
       row?.gemini_model?.trim() || process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite",
     geminiImageModel:
       row?.gemini_image_model?.trim() ||
       process.env.GEMINI_IMAGE_MODEL?.trim() ||
       "gemini-2.5-flash-image",
-    openaiApiKey: userOpenai || process.env.OPENAI_API_KEY?.trim() || "",
-    elevenlabsApiKey: userEleven || process.env.ELEVENLABS_API_KEY?.trim() || "",
-    pexelsApiKey: userPexels || process.env.PEXELS_API_KEY?.trim() || "",
-    pixabayApiKey: userPixabay || process.env.PIXABAY_API_KEY?.trim() || "",
-    googleClientId: row?.google_client_id?.trim() || process.env.GOOGLE_CLIENT_ID?.trim() || "",
-    googleClientSecret: userGoogleSecret || process.env.GOOGLE_CLIENT_SECRET?.trim() || "",
+    openaiApiKey: userOpenai || (allowShared ? process.env.OPENAI_API_KEY?.trim() || "" : ""),
+    elevenlabsApiKey:
+      userEleven || (allowShared ? process.env.ELEVENLABS_API_KEY?.trim() || "" : ""),
+    pexelsApiKey: userPexels || (allowShared ? process.env.PEXELS_API_KEY?.trim() || "" : ""),
+    pixabayApiKey: userPixabay || (allowShared ? process.env.PIXABAY_API_KEY?.trim() || "" : ""),
+    googleClientId:
+      row?.google_client_id?.trim() ||
+      (allowShared ? process.env.GOOGLE_CLIENT_ID?.trim() || "" : ""),
+    googleClientSecret:
+      userGoogleSecret || (allowShared ? process.env.GOOGLE_CLIENT_SECRET?.trim() || "" : ""),
     googleRedirectUri:
-      row?.google_redirect_uri?.trim() || process.env.GOOGLE_REDIRECT_URI?.trim() || "",
+      row?.google_redirect_uri?.trim() ||
+      (allowShared ? process.env.GOOGLE_REDIRECT_URI?.trim() || "" : ""),
     youtubeChannelHandle: row?.youtube_channel_handle?.trim() || "",
     tableMissing,
   };

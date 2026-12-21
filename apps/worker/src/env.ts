@@ -21,7 +21,12 @@ function optionalEnv(name: string, fallback = ""): string {
 
 export const workerEnv = {
   supabaseUrl: optionalEnv("NEXT_PUBLIC_SUPABASE_URL") || optionalEnv("SUPABASE_URL"),
+  supabaseAnonKey:
+    optionalEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY") ||
+    optionalEnv("SUPABASE_ANON_KEY") ||
+    optionalEnv("SUPABASE_PUBLISHABLE_KEY"),
   supabaseServiceKey: optionalEnv("SUPABASE_SERVICE_ROLE_KEY") || optionalEnv("SUPABASE_SECRET_KEY"),
+  workerSessionFile: optionalEnv("WORKER_SESSION_FILE"),
   geminiApiKey: optionalEnv("GEMINI_API_KEY"),
   geminiModel: optionalEnv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
   geminiProModel: optionalEnv("GEMINI_PRO_MODEL", "gemini-3.5-flash"),
@@ -49,14 +54,24 @@ export const workerEnv = {
   pollIntervalMs: Number(optionalEnv("WORKER_POLL_MS", "2500")),
 };
 
+export function isUserSessionWorkerMode(): boolean {
+  return Boolean(
+    !workerEnv.supabaseServiceKey && workerEnv.supabaseAnonKey && workerEnv.workerSessionFile,
+  );
+}
+
 export function assertWorkerEnv(): void {
   const missing: string[] = [];
   if (!workerEnv.supabaseUrl) missing.push("NEXT_PUBLIC_SUPABASE_URL");
-  if (!workerEnv.supabaseServiceKey) missing.push("SUPABASE_SERVICE_ROLE_KEY");
+  if (!workerEnv.supabaseServiceKey && (!workerEnv.supabaseAnonKey || !workerEnv.workerSessionFile)) {
+    missing.push("SUPABASE_SERVICE_ROLE_KEY (o NEXT_PUBLIC_SUPABASE_ANON_KEY + WORKER_SESSION_FILE)");
+  }
   if (missing.length > 0) {
     throw new Error(`Missing required worker environment variables: ${missing.join(", ")}`);
   }
-  if (!workerEnv.geminiApiKey) {
+  if (isUserSessionWorkerMode()) {
+    console.log("[worker] Modo multiusuario RLS activo (sin SUPABASE_SECRET_KEY; usando sesión del usuario).");
+  } else if (!workerEnv.geminiApiKey) {
     console.warn(
       "[worker] Sin GEMINI_API_KEY global; se usará la clave configurada por cada usuario en /settings.",
     );

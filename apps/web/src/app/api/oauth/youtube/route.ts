@@ -6,6 +6,8 @@ import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
 export async function GET(req: Request) {
   const baseUrl = resolveRequestBaseUrl(req);
+  const reqUrl = new URL(req.url);
+  const returnTo = reqUrl.searchParams.get("returnTo") === "/settings" ? "/settings" : "/social";
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -14,12 +16,13 @@ export async function GET(req: Request) {
 
   const userKeys = await getUserResolvedKeys(supabase, user.id);
   const clientId = userKeys.googleClientId;
+  const clientSecret = userKeys.googleClientSecret;
   const redirectUri = resolveYouTubeRedirectUri(baseUrl, userKeys.googleRedirectUri);
 
-  if (!clientId) {
+  if (!clientId || !clientSecret) {
     return NextResponse.redirect(
       new URL(
-        "/settings?error=Falta+Google+Client+ID.+Configúralo+en+Configuración+o+en+.env.local",
+        "/settings?error=Configura+tu+Google+Client+ID+y+Client+Secret+y+guarda+antes+de+conectar+YouTube",
         baseUrl,
       ),
     );
@@ -42,12 +45,14 @@ export async function GET(req: Request) {
   url.searchParams.set("state", statePayload);
 
   const response = NextResponse.redirect(url);
-  response.cookies.set("vf_yt_oauth_state", statePayload, {
+  const cookieOpts = {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "lax" as const,
     secure: baseUrl.startsWith("https://"),
     maxAge: 600,
     path: "/",
-  });
+  };
+  response.cookies.set("vf_yt_oauth_state", statePayload, cookieOpts);
+  response.cookies.set("vf_yt_oauth_return", returnTo, cookieOpts);
   return response;
 }

@@ -243,14 +243,49 @@ function loadCombinedRuntimeEnv() {
   return { ...baseEnv, ...userOverrideEnv };
 }
 
+function getUserSessionPath() {
+  return path.join(app.getPath("userData"), "worker-session.json");
+}
+
+function writeWorkerSessionFile(sessionPayload) {
+  const sessionPath = getUserSessionPath();
+  fs.mkdirSync(path.dirname(sessionPath), { recursive: true });
+  if (
+    !sessionPayload ||
+    !sessionPayload.access_token ||
+    !sessionPayload.refresh_token ||
+    !sessionPayload.user_id
+  ) {
+    if (fs.existsSync(sessionPath)) {
+      fs.writeFileSync(sessionPath, "", "utf8");
+    }
+    return { synced: false };
+  }
+  fs.writeFileSync(
+    sessionPath,
+    JSON.stringify({
+      access_token: String(sessionPayload.access_token),
+      refresh_token: String(sessionPayload.refresh_token),
+      user_id: String(sessionPayload.user_id),
+    }),
+    "utf8",
+  );
+  return { synced: true, userId: String(sessionPayload.user_id) };
+}
+
 function ensureRuntimeSecretsConfigured(combinedEnv) {
   const hasUrl = Boolean(
     (combinedEnv.NEXT_PUBLIC_SUPABASE_URL || combinedEnv.SUPABASE_URL || "").trim(),
   );
-  const hasSecret = Boolean(
-    (combinedEnv.SUPABASE_SERVICE_ROLE_KEY || combinedEnv.SUPABASE_SECRET_KEY || "").trim(),
+  const hasAnon = Boolean(
+    (
+      combinedEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      combinedEnv.SUPABASE_ANON_KEY ||
+      combinedEnv.SUPABASE_PUBLISHABLE_KEY ||
+      ""
+    ).trim(),
   );
-  if (hasUrl && hasSecret) return true;
+  if (hasUrl && hasAnon) return true;
 
   const envFile = getUserEnvPath();
   if (!fs.existsSync(envFile)) {
@@ -258,14 +293,10 @@ function ensureRuntimeSecretsConfigured(combinedEnv) {
     fs.writeFileSync(
       envFile,
       [
-        "# Configuración local de VideoForge AI Desktop (persiste entre actualizaciones)",
+        "# Configuración de conexión a Supabase para VideoForge AI Desktop",
         `NEXT_PUBLIC_SUPABASE_URL=${combinedEnv.NEXT_PUBLIC_SUPABASE_URL || "https://TU_PROYECTO.supabase.co"}`,
         `NEXT_PUBLIC_SUPABASE_ANON_KEY=${combinedEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY || ""}`,
-        "SUPABASE_SECRET_KEY=",
-        "TOKEN_ENCRYPTION_KEY=",
-        "GEMINI_API_KEY=",
-        "# Solo si el repositorio en GitHub es privado (PAT con permiso Contents: Read):",
-        "GH_TOKEN=",
+        "# Las claves personales de Gemini y YouTube se guardan por usuario en Configuración (/settings).",
         "",
       ].join("\n"),
       "utf8",
@@ -274,7 +305,7 @@ function ensureRuntimeSecretsConfigured(combinedEnv) {
   void shell.openPath(envFile);
   dialog.showErrorBox(
     "Configuración inicial requerida",
-    `Completa SUPABASE_SECRET_KEY, TOKEN_ENCRYPTION_KEY y GEMINI_API_KEY en:\n${envFile}\n\n(Se mantendrán guardadas en todas las actualizaciones automáticas). Luego vuelve a abrir VideoForge AI.`,
+    `Faltan NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY en:\n${envFile}\n\nDespués inicia sesión dentro de la app para configurar tus propias claves.`,
   );
   return false;
 }
@@ -475,6 +506,7 @@ function startServices() {
   const workerEnvVars = {
     ...sharedEnv,
     WORKER_ID: `desktop-${process.pid}`,
+    WORKER_SESSION_FILE: getUserSessionPath(),
     REMOTION_SERVE_URL: remotionBundleDir,
     ...(chromeExe ? { REMOTION_BROWSER_EXECUTABLE: chromeExe } : {}),
     ...(fs.existsSync(ffmpegPath) ? { FFMPEG_PATH: ffmpegPath } : {}),
@@ -626,6 +658,9 @@ if (!gotLock) {
       installDownloadedUpdate();
       return updateStore.getSnapshot();
     });
+    ipcMain.handle("desktop:sync-session", (_event, sessionPayload) =>
+      writeWorkerSessionFile(sessionPayload),
+    );
 
     try {
       const combinedEnv = loadCombinedRuntimeEnv();

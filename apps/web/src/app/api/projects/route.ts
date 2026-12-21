@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { CreateProjectInputSchema } from "@video-gen/shared";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
 export async function GET() {
   const supabase = await createSupabaseServerClient();
@@ -9,7 +10,7 @@ export async function GET() {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
-  const [{ data: projects, error }, { data: jobs }, { data: publishJobs }, { data: ytAcc }, { data: prefsRow }] =
+  const [{ data: projects, error }, { data: jobs }, { data: publishJobs }, { data: ytAcc }, { data: prefsRow }, userKeys] =
     await Promise.all([
       supabase
         .from("projects")
@@ -43,6 +44,7 @@ export async function GET() {
         .select("dry_run_publish")
         .eq("user_id", user.id)
         .maybeSingle(),
+      getUserResolvedKeys(supabase, user.id),
     ]);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
@@ -98,6 +100,7 @@ export async function GET() {
   return NextResponse.json({
     projects: enriched,
     hasActiveYoutube: Boolean(ytAcc),
+    hasGeminiKey: Boolean(userKeys.geminiApiKey),
     youtubeAccountName: ytAcc?.account_name ?? null,
     dryRunPublish: prefsRow?.dry_run_publish ?? true,
   });
