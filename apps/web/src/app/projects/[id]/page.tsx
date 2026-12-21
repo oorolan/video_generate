@@ -163,6 +163,28 @@ export default function ProjectDetailPage() {
     return map;
   }, [stages]);
 
+  const scriptStage = stageMap.get("script");
+  const scriptNarration =
+    typeof scriptStage?.output?.fullNarration === "string"
+      ? scriptStage.output.fullNarration
+      : null;
+
+  const scenesStage = stageMap.get("scenes");
+  const scenesPlan = useMemo(() => {
+    if (!scenesStage) return null;
+    const base = (scenesStage.output || {}) as Record<string, unknown>;
+    const edits = (scenesStage.user_edits || null) as Record<string, unknown> | null;
+    const merged = edits ? { ...base, ...edits } : base;
+    return Array.isArray(merged.scenes) ? (merged as ScenesStageOutput) : null;
+  }, [scenesStage]);
+
+  const renderStage = stageMap.get("render");
+  const renderQa = (renderStage?.output?.mediaQa as {
+    resolution?: string | null;
+    motion?: { meanFrameDiff: number; nearFrozenPct: number };
+    warnings?: string[];
+  }) || null;
+
   async function handlePublishNow(pj: PublishJobRow) {
     if (scheduleEnabled && !scheduledFor) {
       setToast({ type: "err", text: "Selecciona fecha y hora para programar la subida." });
@@ -267,28 +289,6 @@ export default function ProjectDetailPage() {
   const stageIdx = Math.max(0, STAGE_ORDER.indexOf(project.current_stage as StageName));
   const stageDef = STAGE_DEFINITIONS[project.current_stage as StageName];
   const pct = Math.max(5, Math.min(100, latestJob?.progress ?? 10));
-
-  const scriptStage = stageMap.get("script");
-  const scriptNarration =
-    typeof scriptStage?.output?.fullNarration === "string"
-      ? scriptStage.output.fullNarration
-      : null;
-
-  const scenesStage = stageMap.get("scenes");
-  const scenesPlan = useMemo(() => {
-    if (!scenesStage) return null;
-    const base = (scenesStage.output || {}) as Record<string, unknown>;
-    const edits = (scenesStage.user_edits || null) as Record<string, unknown> | null;
-    const merged = edits ? { ...base, ...edits } : base;
-    return Array.isArray(merged.scenes) ? (merged as ScenesStageOutput) : null;
-  }, [scenesStage]);
-
-  const renderStage = stageMap.get("render");
-  const renderQa = (renderStage?.output?.mediaQa as {
-    resolution?: string | null;
-    motion?: { meanFrameDiff: number; nearFrozenPct: number };
-    warnings?: string[];
-  }) || null;
 
   return (
     <div className="min-h-screen pb-16">
