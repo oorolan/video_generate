@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Clapperboard, LogOut } from "lucide-react";
+import { DesktopUpdateControl } from "@/components/DesktopUpdateControl";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const NAV_ITEMS = [
@@ -66,15 +67,18 @@ export function Navbar() {
           </nav>
         </div>
 
-        <button
-          type="button"
-          onClick={handleLogout}
-          aria-label="Cerrar sesión"
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 sm:px-2.5"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Salir</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <DesktopUpdateControl />
+          <button
+            type="button"
+            onClick={handleLogout}
+            aria-label="Cerrar sesión"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-100 hover:text-gray-900 sm:px-2.5"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Salir</span>
+          </button>
+        </div>
       </div>
     </header>
   );

@@ -1,9 +1,13 @@
-const { app, BrowserWindow, Menu, Notification, Tray, dialog, shell } = require("electron");
+const { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, shell } = require("electron");
 const { execFileSync, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
+const {
+  BACKGROUND_CHECK_INTERVAL_MS,
+  createUpdaterStateStore,
+} = require("./updater-state.cjs");
 
 let autoUpdater = null;
 try {
@@ -176,22 +180,29 @@ function updateTrayMenu() {
   tray.setContextMenu(menu);
 }
 
+function syncActiveJobsCount() {
+  updateTrayMenu();
+  if (updateStore.setActiveJobsCount(activeJobs.size)) {
+    installDownloadedUpdate();
+  }
+}
+
 function handleWorkerLine(line) {
   log(`[worker] ${line}`);
   const startMatch = line.match(/Ejecutando job ([0-9a-f-]+)/i);
   if (startMatch) {
     activeJobs.add(startMatch[1]);
-    updateTrayMenu();
+    syncActiveJobsCount();
   }
   const doneMatch = line.match(/Job ([0-9a-f-]+) (?:completado|cancelado)/i);
   if (doneMatch) {
     activeJobs.delete(doneMatch[1]);
-    updateTrayMenu();
+    syncActiveJobsCount();
   }
   const errMatch = line.match(/Error en job ([0-9a-f-]+)/i);
   if (errMatch) {
     activeJobs.delete(errMatch[1]);
-    updateTrayMenu();
+    syncActiveJobsCount();
   }
 }
 
@@ -271,6 +282,28 @@ function ensureRuntimeSecretsConfigured(combinedEnv) {
 let updaterInitialized = false;
 let manualUpdateCheck = false;
 
+function broadcastUpdateState(snapshot) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("desktop:update-state", snapshot);
+  }
+}
+
+const updateStore = createUpdaterStateStore({
+  supported: Boolean(autoUpdater && app.isPackaged),
+  currentVersion: app.getVersion(),
+  onEmit: broadcastUpdateState,
+});
+
+function installDownloadedUpdate() {
+  if (!autoUpdater || !app.isPackaged) return false;
+  if (!updateStore.requestInstall()) return false;
+  isQuitting = true;
+  killProcessTree(workerProc);
+  killProcessTree(webProc);
+  autoUpdater.quitAndInstall();
+  return true;
+}
+
 function initAutoUpdater(combinedEnv) {
   if (updaterInitialized || !autoUpdater || !app.isPackaged) return;
   updaterInitialized = true;
@@ -307,8 +340,13 @@ function initAutoUpdater(combinedEnv) {
     });
   }
 
+  autoUpdater.on("checking-for-update", () => {
+    updateStore.markChecking();
+  });
+
   autoUpdater.on("update-available", (info) => {
     log(`Actualización disponible: v${info.version}`);
+    updateStore.markAvailable(info.version);
     if (Notification.isSupported()) {
       new Notification({
         title: "Actualización de VideoForge AI",
@@ -317,7 +355,12 @@ function initAutoUpdater(combinedEnv) {
     }
   });
 
+  autoUpdater.on("download-progress", (progress) => {
+    updateStore.markProgress(progress?.percent ?? 0);
+  });
+
   autoUpdater.on("update-not-available", () => {
+    updateStore.markUpToDate();
     if (manualUpdateCheck) {
       manualUpdateCheck = false;
       dialog.showMessageBox(mainWindow || undefined, {
@@ -331,36 +374,19 @@ function initAutoUpdater(combinedEnv) {
   autoUpdater.on("update-downloaded", async (info) => {
     manualUpdateCheck = false;
     log(`Actualización descargada: v${info.version}`);
-    const res = await dialog.showMessageBox(mainWindow || undefined, {
-      type: "question",
-      buttons: ["Actualizar y reiniciar ahora", "Al cerrar la app"],
-      defaultId: 0,
-      cancelId: 1,
-      title: "Actualización lista",
-      message: `La versión ${info.version} de VideoForge AI ya se descargó.`,
-      detail:
-        activeJobs.size > 0
-          ? "Hay un video renderizándose ahora. Si eliges 'Al cerrar la app', se instalará automáticamente al terminar."
-          : "Puedes reiniciar ahora para aplicar los cambios o dejar que se instale al cerrar.",
-    });
-    if (res.response === 0) {
-      if (activeJobs.size > 0) {
-        dialog.showMessageBox(mainWindow || undefined, {
-          type: "info",
-          title: "Render en curso",
-          message: "Esperando a que termine el video actual; la actualización se instalará al cerrar.",
-        });
-        return;
-      }
-      isQuitting = true;
-      killProcessTree(workerProc);
-      killProcessTree(webProc);
-      autoUpdater.quitAndInstall();
+    updateStore.markDownloaded(info.version);
+    if (Notification.isSupported()) {
+      new Notification({
+        title: `Actualización v${info.version} lista`,
+        body: "Haz clic en 'Actualizar y reiniciar' en la barra superior de VideoForge AI cuando quieras aplicarla.",
+      }).show();
     }
   });
 
   autoUpdater.on("error", (err) => {
-    log(`Error en auto-actualización: ${err instanceof Error ? err.message : String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    log(`Error en auto-actualización: ${message}`);
+    updateStore.markError(message);
     if (manualUpdateCheck) {
       manualUpdateCheck = false;
       dialog.showMessageBox(mainWindow || undefined, {
@@ -382,14 +408,18 @@ async function checkForDesktopUpdates(interactive = false) {
         message: "Las actualizaciones automáticas solo aplican en la versión instalada (.exe).",
       });
     }
-    return;
+    return updateStore.getSnapshot();
   }
   manualUpdateCheck = interactive;
+  updateStore.recordCheckAttempt();
   try {
     await autoUpdater.checkForUpdates();
   } catch (err) {
-    log(`checkForUpdates error: ${err instanceof Error ? err.message : String(err)}`);
+    const message = err instanceof Error ? err.message : String(err);
+    log(`checkForUpdates error: ${message}`);
+    updateStore.markError(message);
   }
+  return updateStore.getSnapshot();
 }
 
 function startServices() {
@@ -462,7 +492,7 @@ function startServices() {
   workerProc.on("exit", (code) => {
     log(`Worker finalizó con código ${code}`);
     activeJobs.clear();
-    updateTrayMenu();
+    syncActiveJobsCount();
     if (!isQuitting) {
       setTimeout(() => {
         if (!isQuitting) {
@@ -508,9 +538,16 @@ function createWindow() {
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
+      preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
     },
+  });
+
+  mainWindow.on("focus", () => {
+    if (updateStore.shouldRunAutoCheck()) {
+      void checkForDesktopUpdates(false);
+    }
   });
 
   // Clean Chrome UA so Google OAuth doesn't reject Electron User-Agent
@@ -583,6 +620,13 @@ if (!gotLock) {
     createWindow();
     setupTray();
 
+    ipcMain.handle("desktop:get-update-state", () => updateStore.getSnapshot());
+    ipcMain.handle("desktop:check-updates", () => checkForDesktopUpdates(false));
+    ipcMain.handle("desktop:install-update", () => {
+      installDownloadedUpdate();
+      return updateStore.getSnapshot();
+    });
+
     try {
       const combinedEnv = loadCombinedRuntimeEnv();
       if (!ensureRuntimeSecretsConfigured(combinedEnv)) {
@@ -597,8 +641,12 @@ if (!gotLock) {
       if (mainWindow && !mainWindow.isDestroyed()) {
         await mainWindow.loadURL(`http://localhost:${activePort}/studio`);
       }
-      setTimeout(() => void checkForDesktopUpdates(false), 8000);
-      setInterval(() => void checkForDesktopUpdates(false), 4 * 60 * 60 * 1000);
+      setTimeout(() => void checkForDesktopUpdates(false), 5000);
+      setInterval(() => {
+        if (updateStore.shouldRunAutoCheck()) {
+          void checkForDesktopUpdates(false);
+        }
+      }, BACKGROUND_CHECK_INTERVAL_MS);
     } catch (err) {
       log(`Error en arranque: ${err instanceof Error ? err.stack || err.message : String(err)}`);
       dialog.showErrorBox(

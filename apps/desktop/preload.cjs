@@ -1,0 +1,15 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("desktopUpdater", {
+  getState: () => ipcRenderer.invoke("desktop:get-update-state"),
+  checkForUpdates: () => ipcRenderer.invoke("desktop:check-updates"),
+  installUpdate: () => ipcRenderer.invoke("desktop:install-update"),
+  onStateChange: (callback) => {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on("desktop:update-state", listener);
+    return () => {
+      ipcRenderer.removeListener("desktop:update-state", listener);
+    };
+  },
+});

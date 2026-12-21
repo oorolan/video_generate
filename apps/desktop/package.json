@@ -11,7 +11,8 @@
     "dev": "electron .",
     "pack:dir": "npm run icons && npm run stage && electron-builder --win --x64 --dir",
     "build:win": "npm run icons && npm run stage && electron-builder --win --x64 --publish never",
-    "publish:win": "npm run icons && npm run stage && electron-builder --win --x64 --publish always"
+    "publish:win": "npm run icons && npm run stage && electron-builder --win --x64 --publish always",
+    "test": "node --test updater-state.test.mjs"
   },
   "dependencies": {
     "electron-updater": "^6.6.2"
@@ -34,6 +35,8 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
+      "updater-state.cjs",
       "splash.html",
       "assets/**/*",
       "package.json"
