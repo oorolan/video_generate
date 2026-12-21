@@ -82,6 +82,8 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
   const bgSlowZoom = interpolate(frame, [0, Math.max(60, durationInFrames)], [1.04, 1.11], {
     extrapolateRight: "clamp",
   });
+  const midSway = Math.sin(frame / 20) * 6;
+  const fgDrift = Math.sin(frame / 18) * 8;
 
   let subDx = 0;
   let subDy = 0;
@@ -140,7 +142,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
       {cleanMid && (
         <AbsoluteFill
           style={{
-            transform: `translate3d(${camPanX * 0.55 + shakeX * 0.55}px, ${shakeY * 0.55}px, 0) scale(${1 + (camZoom - 1) * 0.55})`,
+            transform: `translate3d(${camPanX * 0.55 + shakeX * 0.55 + midSway}px, ${shakeY * 0.55 + Math.cos(frame / 24) * 4}px, 0) scale(${1 + (camZoom - 1) * 0.55})`,
             zIndex: 8,
           }}
           dangerouslySetInnerHTML={{ __html: cleanMid }}
@@ -164,7 +166,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
       {cleanFg && (
         <AbsoluteFill
           style={{
-            transform: `translate3d(${camPanX * 1.28 + shakeX * 1.2}px, ${shakeY * 1.2}px, 0) scale(${1 + (camZoom - 1) * 1.2})`,
+            transform: `translate3d(${camPanX * 1.28 + shakeX * 1.2}px, ${shakeY * 1.2 + fgDrift}px, 0) scale(${1 + (camZoom - 1) * 1.2})`,
             zIndex: 18,
             pointerEvents: "none",
           }}

@@ -543,7 +543,7 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
             quakeIntensity: s.animation?.quakeIntensity,
             timeMood: s.animation?.timeMood,
             actionBeats: s.animation?.actionBeats ?? [],
-            svgMotion: s.animation?.svgMotion ?? "hero_entrance",
+            svgMotion: s.animation?.svgMotion && s.animation.svgMotion !== "none" ? s.animation.svgMotion : "float",
             svgMarkup: existingSvg ?? undefined,
             sceneBackgroundSvg: existingBgSvg ?? undefined,
             midgroundSvg: existingMidSvg ?? undefined,
@@ -730,22 +730,24 @@ ${JSON.stringify(visualBible ?? { artStyle: "rich layered editorial 2D vector il
 
 REQUISITOS DE CALIDAD Y DETALLE ARTÍSTICO (CRÍTICO):
 - PROHIBIDO dibujar muñecos de palitos, círculos vacíos o figuras de 3 formas simples.
-- Cada personaje u objeto principal en "svgMarkup" debe tener anatomía/diseño editorial rico (14 a 28 primitivas vectoriales): silueta del cuerpo con pliegues de ropa, rostro expresivo (ojos, cejas, cabello/sombrero), manos y props acordes a "spokenScriptSlice" y a "${visualStyle}", aplicando contornos limpios y luces/sombras con <linearGradient> o <radialGradient>.
+- Cada personaje u objeto principal en "svgMarkup" debe tener anatomía/diseño editorial rico (20 a 36 primitivas vectoriales): silueta del cuerpo con pliegues de ropa, rostro expresivo (ojos, cejas, cabello/sombrero), manos y props acordes a "spokenScriptSlice" y a "${visualStyle}", aplicando contornos limpios y luces/sombras con <linearGradient> o <radialGradient>.
+- Evita deformaciones: mantén proporciones coherentes (cabeza ~1/6 a 1/7 del cuerpo, extremidades alineadas, ojos a la misma altura); si la anatomía es compleja, simplifica a formas limpias pero correctas en lugar de dibujar detalles imposibles.
 - Deja libre el 18% superior del lienzo para subtítulos y encuadra al protagonista entre el 24% y el 86% vertical.
 - Ilustra TODOS los elementos concretos mencionados en "spokenScriptSlice" (personajes, objetos, escenario, acción); no omitas ninguno y no dibujes contenido genérico no mencionado.
+- Añade movimiento interno en "svgMarkup": incluye al menos 2 elementos con <animate> o <animateTransform> (glow pulsante, alas, ojos, aura, partículas) para que no todo se mueva como bloque rígido.
 ${extraHint ? `- CORRECCIÓN SOLICITADA: ${extraHint}` : ""}
 
 LAS 4 CAPAS (todas viewBox="${viewBox}"):
-1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano, 6-12 primitivas): <defs> con gradientes ricos acordes a "${visualStyle}" cubriendo todo el viewBox.
-2. "midgroundSvg" (Capa 2 - Escenario concreto de "spokenScriptSlice", 8-16 primitivas, FONDO TRANSPARENTE): arquitectura, paisaje u objetos concretos del guion. NO pongas rectángulos opacos cubriendo el fondo.
-3. "svgMarkup" (Capa 3 - Sujetos y acción exacta de "spokenScriptSlice", 14-28 primitivas, FONDO TRANSPARENTE): personajes u objetos ejecutando la acción exacta sin recuadro ni marco.
-4. "foregroundSvg" (Capa 4 - Primer plano, 3-8 primitivas, FONDO TRANSPARENTE): detalles en bordes inferiores para dar profundidad 2.5D (puede ser "" si no aporta).
+1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano, 10-18 primitivas): <defs> con gradientes ricos acordes a "${visualStyle}" cubriendo todo el viewBox.
+2. "midgroundSvg" (Capa 2 - Escenario concreto de "spokenScriptSlice", 12-20 primitivas, FONDO TRANSPARENTE): arquitectura, paisaje u objetos concretos del guion. NO pongas rectángulos opacos cubriendo el fondo.
+3. "svgMarkup" (Capa 3 - Sujetos y acción exacta de "spokenScriptSlice", 20-36 primitivas, FONDO TRANSPARENTE): personajes u objetos ejecutando la acción exacta sin recuadro ni marco.
+4. "foregroundSvg" (Capa 4 - Primer plano, 4-10 primitivas, FONDO TRANSPARENTE): detalles en bordes inferiores para dar profundidad 2.5D (puede ser "" si no aporta).
 
 Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "midgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "svgMarkup": "<svg viewBox=\\"${viewBox}\\">...</svg>", "foregroundSvg": "..." }].`,
       userPrompt: JSON.stringify(brief),
       schema: MultiLayerSvgBatchSchema,
       timeoutMs: 65_000,
-      maxOutputTokens: 8192,
+      maxOutputTokens: 12288,
       temperature: 0.5,
     });
 
@@ -792,11 +794,18 @@ Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg
         try {
           await requestSvgSingle(sc);
           const got = svgMap.get(sc.id);
-          if (!got?.bg || !got?.subject || countSvgShapes(got.subject) < 8) {
+          if (
+            !got?.bg ||
+            !got?.mid ||
+            !got?.subject ||
+            countSvgShapes(got.subject) < 15 ||
+            countSvgShapes(got.bg) < 8 ||
+            countSvgShapes(got.mid) < 8
+          ) {
             await new Promise((r) => setTimeout(r, 300));
             await requestSvgSingle(
               sc,
-              "Tu svgMarkup anterior quedó demasiado simple. Dibuja al menos 15 formas detalladas con ropa, rostro con ojos/cejas, cabello, sombras y escenario rico respetando visualStyle.",
+              "Tu SVG anterior quedó incompleto o deformado. Genera las 4 capas completas con suficientes formas: fondo 10-18 primitivas, medio 12-20 (escenario concreto del guion, sin rectángulos opacos), sujeto 20-36 con proporciones correctas (cabeza 1/6-1/7, extremidades alineadas, ojos a misma altura), primer plano 4-10. Incluye al menos 2 <animate>/<animateTransform> en svgMarkup. Respetando visualStyle y spokenScriptSlice."
             );
           }
         } catch (err) {
