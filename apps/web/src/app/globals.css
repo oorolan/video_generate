@@ -4,6 +4,9 @@
 
 :root {
   color-scheme: light;
+  --font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "DM Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
   --bg-canvas: #f3f4f6;
   --bg-panel: #ffffff;
   --bg-elevated: #f9fafb;
