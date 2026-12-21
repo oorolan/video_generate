@@ -280,12 +280,15 @@ ${
   const ai = new GoogleGenAI({ apiKey: geminiKey });
   const models = Array.from(
     new Set([
-      userKeys.geminiModel || "gemini-3.1-flash-lite",
+      userKeys.geminiModel || "gemini-2.5-flash",
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
       "gemini-3.1-flash-lite",
       "gemini-3.5-flash-lite",
       "gemini-3.1-flash-lite-preview",
       "gemini-flash-lite-latest",
       "gemini-3-flash-preview",
+      "gemini-flash-latest",
     ]),
   );
 
@@ -516,25 +519,30 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
   let plan: z.infer<typeof SemanticPlanZodSchema> | null = null;
   let lastErr: unknown;
 
-  for (const model of models) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: userPrompt,
-        config: {
-          abortSignal: AbortSignal.timeout(45_000),
-          systemInstruction,
-          responseMimeType: "application/json",
-          responseSchema: SEMANTIC_RESPONSE_SCHEMA,
-          temperature: 0.25,
-        },
-      });
-      plan = parseStructuredJsonResponse(response.text || "{}", (obj) =>
-        SemanticPlanZodSchema.parse(obj),
-      );
-      break;
-    } catch (err) {
-      lastErr = err;
+  for (let pass = 0; pass < 2 && !plan; pass++) {
+    if (pass > 0) {
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    for (const model of models) {
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: userPrompt,
+          config: {
+            abortSignal: AbortSignal.timeout(45_000),
+            systemInstruction,
+            responseMimeType: "application/json",
+            responseSchema: SEMANTIC_RESPONSE_SCHEMA,
+            temperature: 0.25,
+          },
+        });
+        plan = parseStructuredJsonResponse(response.text || "{}", (obj) =>
+          SemanticPlanZodSchema.parse(obj),
+        );
+        break;
+      } catch (err) {
+        lastErr = err;
+      }
     }
   }
 

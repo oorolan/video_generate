@@ -27,7 +27,7 @@ import {
   formatDurationLabel,
   type TextLengthAnalysis,
 } from "@video-gen/shared";
-import { Navbar } from "@/components/Navbar";
+import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 interface LatestJobInfo {
@@ -134,15 +134,26 @@ export default function StudioDashboardPage() {
   const [pendingAnalysis, setPendingAnalysis] = useState<TextLengthAnalysis | null>(null);
   const [seriesCount, setSeriesCount] = useState<number>(5);
 
-  // Video library state
-  const [projects, setProjects] = useState<ProjectRow[]>([]);
-  const [hasActiveYoutube, setHasActiveYoutube] = useState(true);
-  const [hasGeminiKey, setHasGeminiKey] = useState(true);
-  const [youtubeAccountName, setYoutubeAccountName] = useState<string | null>(null);
-  const [dryRunPublish, setDryRunPublish] = useState(false);
+  // Video library state (hydrated immediately from in-memory tab cache)
+  const cachedStudio = getClientCache<{
+    projects: ProjectRow[];
+    hasActiveYoutube: boolean;
+    hasGeminiKey: boolean;
+    youtubeAccountName: string | null;
+    dryRunPublish: boolean;
+  }>("studio:projects");
+  const [projects, setProjects] = useState<ProjectRow[]>(() => cachedStudio?.projects ?? []);
+  const [hasActiveYoutube, setHasActiveYoutube] = useState(
+    () => cachedStudio?.hasActiveYoutube ?? true,
+  );
+  const [hasGeminiKey, setHasGeminiKey] = useState(() => cachedStudio?.hasGeminiKey ?? true);
+  const [youtubeAccountName, setYoutubeAccountName] = useState<string | null>(
+    () => cachedStudio?.youtubeAccountName ?? null,
+  );
+  const [dryRunPublish, setDryRunPublish] = useState(() => cachedStudio?.dryRunPublish ?? false);
   const [filter, setFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedStudio);
 
   // Bulk selection state
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -168,17 +179,23 @@ export default function StudioDashboardPage() {
         youtubeAccountName?: string | null;
         dryRunPublish?: boolean;
       };
+      const nextHasYt = typeof json.hasActiveYoutube === "boolean" ? json.hasActiveYoutube : true;
+      const nextHasGemini = typeof json.hasGeminiKey === "boolean" ? json.hasGeminiKey : true;
+      const nextYtName = json.youtubeAccountName ?? null;
+      const nextDryRun = typeof json.dryRunPublish === "boolean" ? json.dryRunPublish : false;
+
       setProjects(json.projects);
-      if (typeof json.hasActiveYoutube === "boolean") {
-        setHasActiveYoutube(json.hasActiveYoutube);
-      }
-      if (typeof json.hasGeminiKey === "boolean") {
-        setHasGeminiKey(json.hasGeminiKey);
-      }
-      setYoutubeAccountName(json.youtubeAccountName ?? null);
-      if (typeof json.dryRunPublish === "boolean") {
-        setDryRunPublish(json.dryRunPublish);
-      }
+      setHasActiveYoutube(nextHasYt);
+      setHasGeminiKey(nextHasGemini);
+      setYoutubeAccountName(nextYtName);
+      setDryRunPublish(nextDryRun);
+      setClientCache("studio:projects", {
+        projects: json.projects,
+        hasActiveYoutube: nextHasYt,
+        hasGeminiKey: nextHasGemini,
+        youtubeAccountName: nextYtName,
+        dryRunPublish: nextDryRun,
+      });
     }
     setLoading(false);
   }, []);
@@ -186,20 +203,27 @@ export default function StudioDashboardPage() {
   useEffect(() => {
     void loadData();
     const supabase = createSupabaseBrowserClient();
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        void loadData();
+      }, 400);
+    };
+
     const channel = supabase
       .channel("studio-dashboard-live")
-      .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, () =>
-        void loadData(),
-      )
-      .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, () =>
-        void loadData(),
-      )
-      .on("postgres_changes", { event: "*", schema: "public", table: "publish_jobs" }, () =>
-        void loadData(),
+      .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, scheduleRefresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "jobs" }, scheduleRefresh)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "publish_jobs" },
+        scheduleRefresh,
       )
       .subscribe();
 
     return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
       supabase.removeChannel(channel);
     };
   }, [loadData]);
@@ -410,9 +434,8 @@ export default function StudioDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen pb-36">
-      <Navbar />
-      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
+    <div className={selectedIds.size > 0 ? "pb-36" : "pb-10"}>
+      <main className="w-full max-w-[1400px] px-4 py-5 sm:px-7 sm:py-6">
         {/* Bloque 1: Compositor compacto arriba */}
         <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
           {pendingAnalysis ? (
@@ -735,9 +758,19 @@ export default function StudioDashboardPage() {
           </div>
 
           {loading ? (
-            <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {[0, 1, 2].map((idx) => (
-                <div key={idx} className="h-40 animate-pulse rounded-2xl bg-white shadow-sm" />
+                <div
+                  key={idx}
+                  className="flex gap-3.5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
+                >
+                  <div className="aspect-[9/16] w-[72px] shrink-0 animate-pulse rounded-lg bg-gray-200" />
+                  <div className="flex-1 space-y-2.5 py-1">
+                    <div className="h-4 w-3/4 animate-pulse rounded bg-gray-200" />
+                    <div className="h-3 w-1/2 animate-pulse rounded bg-gray-100" />
+                    <div className="mt-6 h-2 w-full animate-pulse rounded-full bg-gray-100" />
+                  </div>
+                </div>
               ))}
             </div>
           ) : filtered.length === 0 ? (
@@ -917,7 +950,7 @@ export default function StudioDashboardPage() {
       </main>
 
       {selectedIds.size > 0 && (
-        <div className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-4xl px-3 sm:px-4">
+        <div className="fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-4xl px-3 sm:px-4 md:left-[216px]">
           <div className="flex flex-col gap-3 rounded-2xl border border-gray-300 bg-white/95 p-3.5 shadow-xl backdrop-blur-md sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex flex-wrap items-center gap-3 font-medium text-gray-700">

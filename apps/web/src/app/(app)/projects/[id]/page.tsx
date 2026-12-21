@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { isRealExternalPostUrl } from "@/lib/publishUrls";
 import Link from "next/link";
 import { useParams } from "next/navigation";
@@ -28,9 +29,21 @@ import {
   type ScenesStageOutput,
   type StageName,
 } from "@video-gen/shared";
-import { Navbar } from "@/components/Navbar";
 import { StoryboardPanel } from "@/components/StoryboardPanel";
+import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+
+const LazyRemotionPreview = dynamic(
+  () => import("@/components/RemotionPreview").then((m) => m.RemotionPreview),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex aspect-[9/16] w-full items-center justify-center rounded-2xl border border-gray-200 bg-zinc-950 text-xs text-gray-300">
+        Cargando vista previa...
+      </div>
+    ),
+  },
+);
 
 interface ProjectDetail {
   id: string;
@@ -98,16 +111,53 @@ export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
   const projectId = params.id;
 
-  const [project, setProject] = useState<ProjectDetail | null>(null);
-  const [stages, setStages] = useState<StageRow[]>([]);
-  const [jobs, setJobs] = useState<JobRow[]>([]);
-  const [publishJobs, setPublishJobs] = useState<PublishJobRow[]>([]);
+  const cachedDetail = getClientCache<{
+    project: ProjectDetail;
+    stages: StageRow[];
+    publishJobs: PublishJobRow[];
+    jobs: JobRow[];
+  }>(`project:${projectId}`);
+  const cachedStudioList = getClientCache<{
+    projects: Array<{
+      id: string;
+      title: string;
+      topic: string;
+      template_id: string;
+      status: string;
+      current_stage: string;
+      publish_mode: string;
+      final_video_url: string | null;
+      duration_seconds: number | null;
+      error_message: string | null;
+    }>;
+  }>("studio:projects");
+  const optimisticFromList = cachedStudioList?.projects?.find((p) => p.id === projectId);
+
+  const [project, setProject] = useState<ProjectDetail | null>(
+    () =>
+      cachedDetail?.project ??
+      (optimisticFromList
+        ? {
+            ...optimisticFromList,
+            user_instruction: "",
+            remotion_props: null,
+          }
+        : null),
+  );
+  const [stages, setStages] = useState<StageRow[]>(() => cachedDetail?.stages ?? []);
+  const [jobs, setJobs] = useState<JobRow[]>(() => cachedDetail?.jobs ?? []);
+  const [publishJobs, setPublishJobs] = useState<PublishJobRow[]>(
+    () => cachedDetail?.publishJobs ?? [],
+  );
   const [privacyStatus, setPrivacyStatus] = useState<"private" | "unlisted" | "public">("private");
   const [scheduleEnabled, setScheduleEnabled] = useState(false);
   const [scheduledFor, setScheduledFor] = useState("");
   const [newTag, setNewTag] = useState("");
   const [scriptFeedback, setScriptFeedback] = useState("");
   const [busy, setBusy] = useState(false);
+  const [livePreview, setLivePreview] = useState<{ label: string; props: RemotionVideoProps } | null>(
+    null,
+  );
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   const loadProject = useCallback(async () => {
@@ -123,6 +173,7 @@ export default function ProjectDetailPage() {
     setStages(json.stages);
     setPublishJobs(json.publishJobs);
     setJobs(json.jobs);
+    setClientCache(`project:${projectId}`, json);
   }, [projectId]);
 
   useEffect(() => {
@@ -271,12 +322,19 @@ export default function ProjectDetailPage() {
 
   if (!project) {
     return (
-      <div className="min-h-screen">
-        <Navbar />
-        <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-          <div className="h-52 animate-pulse rounded-2xl bg-white shadow-sm" />
-        </main>
-      </div>
+      <main className="w-full max-w-[1400px] px-4 py-6 sm:px-7">
+        <div className="h-4 w-32 animate-pulse rounded bg-gray-200" />
+        <div className="mt-4 h-8 w-80 animate-pulse rounded-lg bg-gray-200" />
+        <div className="mt-6 grid gap-6 lg:grid-cols-12">
+          <div className="lg:col-span-4">
+            <div className="mx-auto aspect-[9/16] max-w-[290px] animate-pulse rounded-2xl bg-white shadow-sm" />
+          </div>
+          <div className="space-y-4 lg:col-span-8">
+            <div className="h-48 animate-pulse rounded-2xl bg-white shadow-sm" />
+            <div className="h-48 animate-pulse rounded-2xl bg-white shadow-sm" />
+          </div>
+        </div>
+      </main>
     );
   }
 
@@ -291,9 +349,8 @@ export default function ProjectDetailPage() {
   const pct = Math.max(5, Math.min(100, latestJob?.progress ?? 10));
 
   return (
-    <div className="min-h-screen pb-16">
-      <Navbar />
-      <main className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8">
+    <div className="pb-12">
+      <main className="w-full max-w-[1400px] px-4 py-5 sm:px-7 sm:py-6">
         {/* Cabecera */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
@@ -388,11 +445,25 @@ export default function ProjectDetailPage() {
           </div>
         )}
 
-        {/* Video a la izquierda | YouTube + Guion a la derecha */}
+        {/* Video o Preview en vivo a la izquierda | YouTube + Guion + Storyboard a la derecha */}
         <div className="mt-6 grid gap-6 sm:mt-7 sm:gap-8 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-4">
-            <div className="mx-auto w-full max-w-[290px] lg:sticky lg:top-20">
-              {project.final_video_url ? (
+            <div className="mx-auto w-full max-w-[290px] lg:sticky lg:top-6">
+              {livePreview ? (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900">
+                    <span className="truncate">Preview: {livePreview.label}</span>
+                    <button
+                      type="button"
+                      onClick={() => setLivePreview(null)}
+                      className="shrink-0 text-blue-700 hover:text-blue-950"
+                    >
+                      Volver al MP4
+                    </button>
+                  </div>
+                  <LazyRemotionPreview props={livePreview.props} />
+                </div>
+              ) : project.final_video_url ? (
                 <>
                   <video
                     src={project.final_video_url}
@@ -424,7 +495,7 @@ export default function ProjectDetailPage() {
                     </>
                   ) : (
                     <>
-                      <Film className="h-6 w-6 text-gray-400" />
+                      <Film className="h-6 w-6 text-gray-500" />
                       <p className="mt-2 text-xs text-gray-500">Sin video renderizado todavía.</p>
                     </>
                   )}
@@ -479,7 +550,7 @@ export default function ProjectDetailPage() {
                           >
                             Título
                           </label>
-                          <span className="font-mono text-[11px] text-gray-400">
+                          <span className="font-mono text-[11px] text-gray-500">
                             {(ytJob.title || "").length}/100
                           </span>
                         </div>
@@ -708,6 +779,7 @@ export default function ProjectDetailPage() {
               busy={busy || isWorking}
               onRefresh={loadProject}
               onNotify={setToast}
+              onPreviewChange={setLivePreview}
             />
 
             {/* Enlace discreto para regenerar otras etapas técnicas */}

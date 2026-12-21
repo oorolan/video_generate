@@ -18,7 +18,9 @@ export async function GET() {
       .order("created_at", { ascending: false }),
     supabase
       .from("publish_jobs")
-      .select("*, projects(title, final_video_url)")
+      .select(
+        "id, platform, status, dry_run, title, error_message, scheduled_for, external_post_url, created_at, projects(title, final_video_url)",
+      )
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(30),

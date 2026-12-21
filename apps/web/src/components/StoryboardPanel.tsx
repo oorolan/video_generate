@@ -20,7 +20,6 @@ import type {
   VisualFx,
   WeatherEffect,
 } from "@video-gen/shared";
-import { RemotionPreview } from "./RemotionPreview";
 
 const SVG_MOTIONS: { value: SvgSubjectMotion; label: string }[] = [
   { value: "hero_entrance", label: "Entrada y respiro" },
@@ -73,6 +72,7 @@ interface StoryboardPanelProps {
   busy: boolean;
   onRefresh: () => Promise<void>;
   onNotify: (msg: { type: "ok" | "err"; text: string }) => void;
+  onPreviewChange?: (preview: { label: string; props: RemotionVideoProps } | null) => void;
 }
 
 export function StoryboardPanel({
@@ -85,6 +85,7 @@ export function StoryboardPanel({
   busy,
   onRefresh,
   onNotify,
+  onPreviewChange,
 }: StoryboardPanelProps) {
   const [draftScenes, setDraftScenes] = useState<ScenePlanItem[]>(scenesPlan?.scenes ?? []);
   const [dirty, setDirty] = useState(false);
@@ -212,6 +213,18 @@ export function StoryboardPanel({
     };
   }, [previewSceneId, draftScenes, baseProps, templateId, projectTitle]);
 
+  useEffect(() => {
+    if (!onPreviewChange) return;
+    if (!previewProps || !previewSceneId) {
+      onPreviewChange(null);
+      return;
+    }
+    onPreviewChange({
+      label: previewSceneId === "all" ? "Video completo" : `Escena ${previewSceneId}`,
+      props: previewProps,
+    });
+  }, [previewProps, previewSceneId, onPreviewChange]);
+
   async function handleSaveEdits() {
     if (!scenesPlan) return;
     setSaving(true);
@@ -332,24 +345,6 @@ export function StoryboardPanel({
           </button>
         </div>
       </div>
-
-      {previewProps && (
-        <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
-          <div className="mb-2 flex items-center justify-between text-xs font-semibold text-gray-700">
-            <span>
-              Vista previa en vivo ({previewSceneId === "all" ? "Video completo" : `Escena ${previewSceneId}`})
-            </span>
-            <button
-              type="button"
-              onClick={() => setPreviewSceneId(null)}
-              className="text-gray-500 hover:text-gray-900"
-            >
-              Cerrar
-            </button>
-          </div>
-          <RemotionPreview props={previewProps} />
-        </div>
-      )}
 
       {scenesPlan.visualBible && (
         <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3 text-xs text-indigo-950">

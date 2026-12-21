@@ -36,7 +36,7 @@ declare global {
   }
 }
 
-export function DesktopUpdateControl() {
+export function DesktopUpdateControl({ compact = false }: { compact?: boolean }) {
   const [state, setState] = useState<DesktopUpdateState | null>(null);
 
   useEffect(() => {
@@ -66,11 +66,16 @@ export function DesktopUpdateControl() {
   const bridge = typeof window !== "undefined" ? window.desktopUpdater : undefined;
   if (!bridge) return null;
 
+  const fullWidthCls = compact ? "" : "w-full justify-between";
+
   if (!state.supported || state.status === "unsupported") {
     return (
-      <span className="hidden items-center rounded-lg border border-gray-200 bg-gray-50 px-2 py-1 text-[11px] font-medium text-gray-500 sm:inline-flex">
-        Desktop v{state.currentVersion}
-      </span>
+      <div
+        className={`inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-[11px] font-medium text-gray-600 ${fullWidthCls}`}
+      >
+        <span>Desktop</span>
+        <span className="font-mono text-gray-500">v{state.currentVersion}</span>
+      </div>
     );
   }
 
@@ -79,10 +84,10 @@ export function DesktopUpdateControl() {
       return (
         <span
           title="Esperando a que finalice el video en curso para reiniciar e instalar la actualización"
-          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800"
+          className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 ${fullWidthCls}`}
         >
-          <RotateCw className="h-3.5 w-3.5 animate-spin" />
-          <span className="hidden sm:inline">
+          <RotateCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+          <span className={compact ? "hidden sm:inline" : "truncate"}>
             Actualizará al terminar ({state.activeJobs})
           </span>
         </span>
@@ -93,14 +98,16 @@ export function DesktopUpdateControl() {
       <button
         type="button"
         onClick={() => void bridge.installUpdate()}
-        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+        className={`inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-700 ${
+          compact ? "" : "w-full justify-center"
+        }`}
         title={
           (state.activeJobs ?? 0) > 0
             ? `Hay ${state.activeJobs} render(s) en curso; se instalará al terminar`
             : `Reiniciar y actualizar a v${state.availableVersion || ""}`
         }
       >
-        <Download className="h-3.5 w-3.5" />
+        <Download className="h-3.5 w-3.5 shrink-0" />
         <span>Actualizar v{state.availableVersion}</span>
       </button>
     );
@@ -110,10 +117,10 @@ export function DesktopUpdateControl() {
     const pct = Math.max(0, Math.min(100, state.percent ?? 0));
     return (
       <div
-        className="inline-flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-800"
+        className={`inline-flex items-center gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-medium text-sky-800 ${fullWidthCls}`}
         title={`Descargando versión ${state.availableVersion || ""}`}
       >
-        <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-600" />
+        <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-600" />
         <span className="whitespace-nowrap">
           v{state.availableVersion} · {pct}%
         </span>
@@ -123,9 +130,11 @@ export function DesktopUpdateControl() {
 
   if (state.status === "checking") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-        <span className="hidden sm:inline">Buscando...</span>
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-600 ${fullWidthCls}`}
+      >
+        <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
+        <span className={compact ? "hidden sm:inline" : ""}>Buscando...</span>
       </span>
     );
   }
@@ -136,10 +145,10 @@ export function DesktopUpdateControl() {
         type="button"
         onClick={() => void bridge.checkForUpdates()}
         title={state.errorMessage || "No se pudo verificar actualizaciones. Clic para reintentar."}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 transition hover:bg-amber-100"
+        className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 ${fullWidthCls}`}
       >
-        <AlertTriangle className="h-3.5 w-3.5" />
-        <span className="hidden sm:inline">Reintentar update</span>
+        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+        <span className={compact ? "hidden sm:inline" : ""}>Reintentar update</span>
       </button>
     );
   }
@@ -149,16 +158,19 @@ export function DesktopUpdateControl() {
       type="button"
       onClick={() => void bridge.checkForUpdates()}
       title="Buscar nuevas versiones en GitHub sin cerrar la app"
-      className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-600 transition hover:bg-gray-50 hover:text-gray-900"
+      className={`inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 hover:text-gray-900 ${fullWidthCls}`}
     >
-      {state.status === "up_to_date" ? (
-        <Check className="h-3.5 w-3.5 text-emerald-600" />
-      ) : (
-        <RefreshCw className="h-3.5 w-3.5" />
-      )}
-      <span className="hidden sm:inline">
-        {state.status === "up_to_date" ? `Al día v${state.currentVersion}` : `v${state.currentVersion}`}
+      <span className="inline-flex items-center gap-1.5">
+        {state.status === "up_to_date" ? (
+          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+        ) : (
+          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+        )}
+        <span className={compact ? "hidden sm:inline" : ""}>
+          {state.status === "up_to_date" ? "Al día" : "Actualizaciones"}
+        </span>
       </span>
+      <span className="font-mono text-[11px] text-gray-500">v{state.currentVersion}</span>
     </button>
   );
 }

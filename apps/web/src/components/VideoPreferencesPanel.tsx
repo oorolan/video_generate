@@ -864,12 +864,12 @@ export function VideoPreferencesPanel({
         </div>
       </SectionCard>
 
-      {/* Barra de acciones */}
-      <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:items-center sm:justify-between">
+      {/* Barra de acciones fija inferior para escritorio */}
+      <div className="sticky bottom-3 z-30 flex flex-col-reverse gap-2.5 rounded-2xl border border-gray-200 bg-white/95 p-3.5 shadow-lg backdrop-blur-md sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 sm:w-auto"
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 sm:w-auto"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           Restablecer valores
@@ -878,7 +878,7 @@ export function VideoPreferencesPanel({
         <button
           type="submit"
           disabled={saving}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 sm:w-auto"
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 sm:w-auto"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Guardar preferencias

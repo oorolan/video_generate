@@ -17,7 +17,7 @@ import {
   StudioPreferencesSchema,
   SubtitleStyleSchema,
 } from "@video-gen/shared";
-import { Navbar } from "@/components/Navbar";
+import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
 import {
   VideoPreferencesPanel,
   type CapabilitiesInfo,
@@ -80,17 +80,31 @@ const DEFAULT_CAPABILITIES: CapabilitiesInfo = {
 };
 
 export default function SettingsPage() {
+  const cachedKeys = getClientCache<{
+    migrationRequired: boolean;
+    secrets: ApiKeysResponse["secrets"];
+    ids: ApiKeysResponse["ids"];
+  }>("settings:keys");
+  const cachedPrefs = getClientCache<{
+    prefs: PreferencesPayloadState;
+    capabilities: CapabilitiesInfo;
+  }>("settings:prefs");
+
   const [activeTab, setActiveTab] = useState<"keys" | "preferences">("keys");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedKeys);
   const [savingKeys, setSavingKeys] = useState(false);
   const [savingPrefs, setSavingPrefs] = useState(false);
-  const [migrationRequired, setMigrationRequired] = useState(false);
+  const [migrationRequired, setMigrationRequired] = useState(
+    () => cachedKeys?.migrationRequired ?? false,
+  );
   const [prefsMigrationRequired, setPrefsMigrationRequired] = useState(false);
   const [originUrl, setOriginUrl] = useState("http://localhost:3000");
   const [copiedCallback, setCopiedCallback] = useState(false);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  const [keyStatus, setKeyStatus] = useState<ApiKeysResponse["secrets"] | null>(null);
+  const [keyStatus, setKeyStatus] = useState<ApiKeysResponse["secrets"] | null>(
+    () => cachedKeys?.secrets ?? null,
+  );
 
   const [geminiApiKey, setGeminiApiKey] = useState("");
   const [openaiApiKey, setOpenaiApiKey] = useState("");
@@ -99,58 +113,77 @@ export default function SettingsPage() {
   const [pixabayApiKey, setPixabayApiKey] = useState("");
   const [googleClientSecret, setGoogleClientSecret] = useState("");
 
-  const [geminiModel, setGeminiModel] = useState("");
-  const [geminiImageModel, setGeminiImageModel] = useState("");
-  const [googleClientId, setGoogleClientId] = useState("");
-  const [googleRedirectUri, setGoogleRedirectUri] = useState("");
-  const [youtubeChannelHandle, setYoutubeChannelHandle] = useState("");
+  const [geminiModel, setGeminiModel] = useState(() => cachedKeys?.ids.geminiModel ?? "");
+  const [geminiImageModel, setGeminiImageModel] = useState(
+    () => cachedKeys?.ids.geminiImageModel ?? "",
+  );
+  const [googleClientId, setGoogleClientId] = useState(() => cachedKeys?.ids.googleClientId ?? "");
+  const [googleRedirectUri, setGoogleRedirectUri] = useState(
+    () => cachedKeys?.ids.googleRedirectUri ?? "",
+  );
+  const [youtubeChannelHandle, setYoutubeChannelHandle] = useState(
+    () => cachedKeys?.ids.youtubeChannelHandle ?? "",
+  );
 
-  const [prefs, setPrefs] = useState<PreferencesPayloadState>(DEFAULT_PREFS);
-  const [capabilities, setCapabilities] = useState<CapabilitiesInfo>(DEFAULT_CAPABILITIES);
+  const [prefs, setPrefs] = useState<PreferencesPayloadState>(
+    () => cachedPrefs?.prefs ?? DEFAULT_PREFS,
+  );
+  const [capabilities, setCapabilities] = useState<CapabilitiesInfo>(
+    () => cachedPrefs?.capabilities ?? DEFAULT_CAPABILITIES,
+  );
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [keysRes, prefsRes] = await Promise.all([
-        fetch("/api/settings/api-keys"),
-        fetch("/api/preferences"),
-      ]);
-
-      if (keysRes.ok) {
+    const keysPromise = fetch("/api/settings/api-keys")
+      .then(async (keysRes) => {
+        if (!keysRes.ok) return;
         const data = (await keysRes.json()) as ApiKeysResponse;
-        setMigrationRequired(Boolean(data.migrationRequired));
+        const nextMigration = Boolean(data.migrationRequired);
+        setMigrationRequired(nextMigration);
         setKeyStatus(data.secrets);
         setGeminiModel(data.ids.geminiModel || "");
         setGeminiImageModel(data.ids.geminiImageModel || "");
         setGoogleClientId(data.ids.googleClientId || "");
         setGoogleRedirectUri(data.ids.googleRedirectUri || "");
         setYoutubeChannelHandle(data.ids.youtubeChannelHandle || "");
-      }
+        setClientCache("settings:keys", {
+          migrationRequired: nextMigration,
+          secrets: data.secrets,
+          ids: data.ids,
+        });
+      })
+      .finally(() => {
+        setLoading(false);
+      });
 
-      if (prefsRes.ok) {
-        const pJson = (await prefsRes.json()) as {
-          preferences?: Partial<PreferencesPayloadState> | null;
-          capabilities?: CapabilitiesInfo | null;
+    const prefsPromise = fetch("/api/preferences").then(async (prefsRes) => {
+      if (!prefsRes.ok) return;
+      const pJson = (await prefsRes.json()) as {
+        preferences?: Partial<PreferencesPayloadState> | null;
+        capabilities?: CapabilitiesInfo | null;
+      };
+      let nextPrefs = DEFAULT_PREFS;
+      let nextCaps = DEFAULT_CAPABILITIES;
+      if (pJson.preferences) {
+        nextPrefs = {
+          ...DEFAULT_PREFS,
+          ...pJson.preferences,
+          default_subtitle_style: SubtitleStyleSchema.parse(
+            pJson.preferences?.default_subtitle_style ?? DEFAULT_PREFS.default_subtitle_style,
+          ),
+          studio_settings: StudioPreferencesSchema.parse(
+            pJson.preferences?.studio_settings ?? DEFAULT_PREFS.studio_settings,
+          ),
         };
-        if (pJson.preferences) {
-          setPrefs((prev) => ({
-            ...prev,
-            ...pJson.preferences,
-            default_subtitle_style: SubtitleStyleSchema.parse(
-              pJson.preferences?.default_subtitle_style ?? prev.default_subtitle_style,
-            ),
-            studio_settings: StudioPreferencesSchema.parse(
-              pJson.preferences?.studio_settings ?? prev.studio_settings,
-            ),
-          }));
-        }
-        if (pJson.capabilities) {
-          setCapabilities(pJson.capabilities);
-        }
+        setPrefs(nextPrefs);
       }
-    } finally {
-      setLoading(false);
-    }
+      if (pJson.capabilities) {
+        nextCaps = pJson.capabilities;
+        setCapabilities(nextCaps);
+      }
+      setClientCache("settings:prefs", { prefs: nextPrefs, capabilities: nextCaps });
+    });
+
+    await Promise.all([keysPromise, prefsPromise]);
   }, []);
 
   useEffect(() => {
@@ -276,9 +309,8 @@ export default function SettingsPage() {
   const suggestedCallback = `${originUrl}/api/oauth/youtube/callback`;
 
   return (
-    <div className="min-h-screen pb-16">
-      <Navbar />
-      <main className="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8">
+    <div className="pb-12">
+      <main className="w-full max-w-[1400px] px-4 py-5 sm:px-7 sm:py-6">
         <header className="pb-4">
           <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900">
             Configuración
@@ -350,7 +382,12 @@ export default function SettingsPage() {
         )}
 
         {loading ? (
-          <div className="mt-6 h-48 animate-pulse rounded-2xl bg-white shadow-sm" />
+          <div className="mt-6 space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <div className="h-5 w-44 animate-pulse rounded bg-gray-200" />
+            <div className="h-10 w-full animate-pulse rounded-lg bg-gray-100" />
+            <div className="h-5 w-36 animate-pulse rounded bg-gray-200" />
+            <div className="h-10 w-full animate-pulse rounded-lg bg-gray-100" />
+          </div>
         ) : activeTab === "keys" ? (
           <form
             onSubmit={handleSaveKeys}
@@ -377,9 +414,15 @@ export default function SettingsPage() {
                 </a>
               </div>
 
-              <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-xs text-blue-950">
-                <p className="font-semibold">Guía rápida (gratis con Google AI Studio):</p>
-                <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-blue-900">
+              <details
+                open={!keyStatus?.geminiApiKey.configured}
+                className="rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-xs text-blue-950"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
+                  <span>Guía rápida (gratis con Google AI Studio)</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-blue-700" />
+                </summary>
+                <ol className="mt-2 list-decimal space-y-1 pl-4 text-blue-900">
                   <li>
                     Abre{" "}
                     <a
@@ -395,7 +438,7 @@ export default function SettingsPage() {
                   <li>Pulsa <strong>Create API key</strong> y copia la clave generada.</li>
                   <li>Pégala en el campo de abajo y guarda tus cambios.</li>
                 </ol>
-              </div>
+              </details>
 
               <SecretKeyField
                 id="gemini-key"
@@ -488,11 +531,15 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-800">
-                <p className="font-semibold text-slate-900">
-                  Guía paso a paso para conectar tu canal de YouTube:
-                </p>
-                <ol className="mt-1.5 list-decimal space-y-1.5 pl-4">
+              <details
+                open={!capabilities.hasActiveYoutube && !googleClientId}
+                className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-800"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between font-semibold text-slate-900">
+                  <span>Guía paso a paso para conectar tu canal de YouTube</span>
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-500" />
+                </summary>
+                <ol className="mt-2 list-decimal space-y-1.5 pl-4">
                   <li>
                     <a
                       href="https://console.cloud.google.com/projectcreate"
@@ -543,7 +590,7 @@ export default function SettingsPage() {
                     <strong>Conectar mi canal de YouTube</strong>.
                   </li>
                 </ol>
-              </div>
+              </details>
 
               <div>
                 <label
@@ -779,7 +826,7 @@ function SecretKeyField({
           ) : status?.serverFallback ? (
             <span className="text-[11px] text-gray-500">Usa respaldo del servidor</span>
           ) : (
-            <span className="text-[11px] text-gray-400">Sin configurar</span>
+            <span className="text-[11px] font-medium text-gray-500">Sin configurar</span>
           )}
         </div>
       </div>

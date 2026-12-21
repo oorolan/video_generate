@@ -14,7 +14,9 @@ export async function GET() {
     await Promise.all([
       supabase
         .from("projects")
-        .select("*")
+        .select(
+          "id, title, topic, template_id, status, current_stage, publish_mode, target_platforms, thumbnail_url, final_video_url, duration_seconds, error_message, created_at",
+        )
         .eq("user_id", user.id)
         .order("created_at", { ascending: false })
         .limit(50),

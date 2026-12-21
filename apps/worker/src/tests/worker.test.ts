@@ -16,7 +16,7 @@ import {
 } from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
-import { classifyQuotaError } from "../agents/geminiClient.js";
+import { buildGeminiCandidateModels, classifyQuotaError } from "../agents/geminiClient.js";
 import { buildRemotionProps } from "../orchestrator.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
@@ -649,4 +649,11 @@ test("multi-user isolation blocks fallback to shared server keys unless ALLOW_SH
   } finally {
     if (prev !== undefined) process.env.ALLOW_SHARED_SERVER_API_KEYS = prev;
   }
+});
+
+test("buildGeminiCandidateModels prioritizes primary model then stable GA fallbacks against 503 spikes", () => {
+  const list = buildGeminiCandidateModels("gemini-3.1-flash-lite");
+  assert.equal(list[0], "gemini-3.1-flash-lite");
+  assert.ok(list.indexOf("gemini-2.5-flash") < list.indexOf("gemini-3-flash-preview"));
+  assert.ok(list.includes("gemini-2.5-flash-lite"));
 });

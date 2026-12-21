@@ -76,6 +76,22 @@ function summarizeSchemaError(err: unknown): string {
   return String(err).slice(0, 300);
 }
 
+export function buildGeminiCandidateModels(primaryModel?: string): string[] {
+  return Array.from(
+    new Set([
+      ...(primaryModel ? [primaryModel] : []),
+      "gemini-2.5-flash",
+      "gemini-2.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite-preview",
+      "gemini-flash-lite-latest",
+      "gemini-3-flash-preview",
+      "gemini-flash-latest",
+    ]),
+  );
+}
+
 export async function generateStructuredJson<T>(params: {
   systemPrompt: string;
   userPrompt: string;
@@ -87,16 +103,7 @@ export async function generateStructuredJson<T>(params: {
 }): Promise<{ data: T; groundingSources: Array<{ title: string; url?: string }> }> {
   const ai = getGeminiClient();
   const primaryModel = params.model || getActiveUserKeys().geminiModel;
-  const allCandidates = Array.from(
-    new Set([
-      primaryModel,
-      "gemini-3.1-flash-lite",
-      "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite-preview",
-      "gemini-flash-lite-latest",
-      "gemini-3-flash-preview",
-    ]),
-  );
+  const allCandidates = buildGeminiCandidateModels(primaryModel);
 
   let allowGrounding = Boolean(params.useSearchGrounding);
   let jsonParseError: unknown = null;
@@ -121,12 +128,12 @@ export async function generateStructuredJson<T>(params: {
     return { model: pool[0], waitedForRpm: true };
   };
 
-  for (let attempt = 1; attempt <= 10; attempt++) {
+  for (let attempt = 1; attempt <= 12; attempt++) {
     const picked = pickModel();
     const activeModel = picked.model;
     if (picked.waitedForRpm) {
-      console.warn(`[gemini] Todos los modelos en enfriamiento RPM; esperando 12s antes de usar ${activeModel}...`);
-      await new Promise((r) => setTimeout(r, 12_000));
+      console.warn(`[gemini] Todos los modelos ocupados o en pausa; esperando 10s antes de reintentar con ${activeModel}...`);
+      await new Promise((r) => setTimeout(r, 10_000));
     }
 
     const promptWithHint = jsonParseError

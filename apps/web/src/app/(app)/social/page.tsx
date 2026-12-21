@@ -10,7 +10,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { Navbar } from "@/components/Navbar";
+import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
 
 interface SocialAccountRow {
   id: string;
@@ -45,13 +45,19 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 };
 
 export default function SocialConsolePage() {
-  const [accounts, setAccounts] = useState<SocialAccountRow[]>([]);
-  const [publishJobs, setPublishJobs] = useState<PublishJobItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const cachedSocial = getClientCache<{
+    accounts: SocialAccountRow[];
+    publishJobs: PublishJobItem[];
+  }>("social:accounts");
+
+  const [accounts, setAccounts] = useState<SocialAccountRow[]>(() => cachedSocial?.accounts ?? []);
+  const [publishJobs, setPublishJobs] = useState<PublishJobItem[]>(
+    () => cachedSocial?.publishJobs ?? [],
+  );
+  const [loading, setLoading] = useState(() => !cachedSocial);
   const [banner, setBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const loadData = useCallback(async () => {
-    setLoading(true);
     try {
       const res = await fetch("/api/social-accounts");
       if (res.ok) {
@@ -61,6 +67,10 @@ export default function SocialConsolePage() {
         };
         setAccounts(json.accounts);
         setPublishJobs(json.publishJobs);
+        setClientCache("social:accounts", {
+          accounts: json.accounts,
+          publishJobs: json.publishJobs,
+        });
       }
     } finally {
       setLoading(false);
@@ -90,9 +100,8 @@ export default function SocialConsolePage() {
   }
 
   return (
-    <div className="min-h-screen pb-16">
-      <Navbar />
-      <main className="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8">
+    <div className="pb-12">
+      <main className="w-full max-w-[1400px] px-4 py-5 sm:px-7 sm:py-6">
         <div className="flex flex-col items-start justify-between gap-3 pb-5 sm:flex-row sm:items-end sm:gap-4">
           <div className="min-w-0">
             <h1 className="font-display text-2xl font-bold tracking-tight text-gray-900">
@@ -202,13 +211,19 @@ export default function SocialConsolePage() {
               <h2 className="font-display text-sm font-bold text-gray-900">
                 Historial de publicaciones
               </h2>
-              <span className="font-mono text-xs text-gray-400">{publishJobs.length}</span>
+              <span className="font-mono text-xs text-gray-500">{publishJobs.length}</span>
             </div>
 
-            {publishJobs.length === 0 ? (
-              <p className="mt-3 text-sm text-gray-500">
-                Todavía no hay publicaciones registradas.
-              </p>
+            {loading ? (
+              <div className="mt-4 space-y-2.5">
+                {[0, 1, 2].map((idx) => (
+                  <div key={idx} className="h-10 animate-pulse rounded-lg bg-gray-100" />
+                ))}
+              </div>
+            ) : publishJobs.length === 0 ? (
+              <div className="mt-4 rounded-xl border border-dashed border-gray-200 bg-gray-50/60 px-4 py-6 text-center text-xs text-gray-600">
+                Todavía no hay publicaciones registradas. Cuando envíes un Short a YouTube aparecerá aquí.
+              </div>
             ) : (
               <>
                 {/* Vista móvil en tarjetas limpias (sin desborde ni scroll lateral) */}
@@ -240,7 +255,7 @@ export default function SocialConsolePage() {
                               Ver <ExternalLink className="h-3 w-3" />
                             </a>
                           ) : (
-                            <span className="text-gray-400">
+                            <span className="text-gray-500">
                               {pj.dry_run && pj.external_post_url ? "Simulado" : "Sin enlace"}
                             </span>
                           )}
@@ -299,7 +314,7 @@ export default function SocialConsolePage() {
                                   Ver <ExternalLink className="h-3 w-3" />
                                 </a>
                               ) : (
-                                <span className="text-gray-400">
+                                <span className="text-gray-500">
                                   {pj.dry_run && pj.external_post_url ? "Simulado" : "—"}
                                 </span>
                               )}
