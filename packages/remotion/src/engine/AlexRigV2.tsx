@@ -1,5 +1,6 @@
 import React from "react";
 import type {
+  CharacterArchetype,
   CharacterEmotion,
   CharacterHandProp,
   CharacterPose,
@@ -62,33 +63,66 @@ export interface AlexPalette {
   farSkin: string;
 }
 
-export function buildAlexPalette(mood: number, accentTint?: string): AlexPalette {
+interface ArchetypeTheme {
+  hood: string;
+  pants: string;
+  hair: string;
+  hairHi: string;
+  skin?: string;
+  tee?: string;
+  accessories: "hoodie" | "lab" | "helmet" | "cape_armor" | "sage" | "hat" | "robot" | "suit" | "cloak" | "wings";
+}
+
+const ARCHETYPE_THEMES: Record<CharacterArchetype, ArchetypeTheme> = {
+  alex: { hood: "#223a86", pants: "#232637", hair: "#261611", hairHi: "#5b382d", accessories: "hoodie" },
+  narrator: { hood: "#223a86", pants: "#232637", hair: "#261611", hairHi: "#5b382d", accessories: "hoodie" },
+  scientist: { hood: "#f8fafc", pants: "#334155", hair: "#4a372f", hairHi: "#94a3b8", tee: "#2563eb", accessories: "lab" },
+  astronaut: { hood: "#f1f5f9", pants: "#e2e8f0", hair: "#3b2316", hairHi: "#714635", tee: "#ea580c", accessories: "helmet" },
+  knight: { hood: "#94a3b8", pants: "#475569", hair: "#2c1b16", hairHi: "#64748b", tee: "#dc2626", accessories: "cape_armor" },
+  sage: { hood: "#6d28d9", pants: "#3b0764", hair: "#e2e8f0", hairHi: "#ffffff", tee: "#facc15", accessories: "sage" },
+  explorer: { hood: "#b45309", pants: "#3f2e21", hair: "#2d1a12", hairHi: "#6b422e", tee: "#15803d", accessories: "hat" },
+  robot: { hood: "#64748b", pants: "#334155", hair: "#475569", hairHi: "#38bdf8", skin: "#cbd5e1", tee: "#38bdf8", accessories: "robot" },
+  guardian: { hood: "#1e293b", pants: "#0f172a", hair: "#1e1b18", hairHi: "#475569", tee: "#38bdf8", accessories: "suit" },
+  villain: { hood: "#7f1d1d", pants: "#18181b", hair: "#1c1917", hairHi: "#dc2626", tee: "#312e81", accessories: "cloak" },
+  angel: { hood: "#fef3c7", pants: "#e2e8f0", hair: "#d97706", hairHi: "#fde68a", tee: "#f59e0b", accessories: "wings" },
+  none: { hood: "#223a86", pants: "#232637", hair: "#261611", hairHi: "#5b382d", accessories: "hoodie" },
+};
+
+export function buildAlexPalette(
+  mood: number,
+  accentTint?: string,
+  archetype: CharacterArchetype = "alex",
+): AlexPalette {
+  const theme = ARCHETYPE_THEMES[archetype] ?? ARCHETYPE_THEMES.alex;
   const warm = "#ff8a4a";
   const shadow = "#2a1642";
   const lit = (c: string) => mixColor(0.1 * mood, c, warm);
   const sh = (c: string) => mixColor(0.2 * mood, c, shadow);
-  const baseHood = accentTint || "#223a86";
-  const shadeHood = accentTint ? mixColor(0.45, accentTint, "#0b0f26") : "#121f52";
-  const hiHood = accentTint ? mixColor(0.35, accentTint, "#ffffff") : "#3b5fc0";
+  const baseHood = accentTint || theme.hood;
+  const shadeHood = mixColor(0.42, baseHood, "#0b0f26");
+  const hiHood = mixColor(0.35, baseHood, "#ffffff");
+  const basePants = theme.pants;
+  const shadePants = mixColor(0.45, basePants, "#090a14");
+  const baseSkin = theme.skin || "#f2b88f";
   return {
     line: "#0d1230",
-    skin: lit("#f2b88f"),
-    skinShade: sh("#d98f69"),
-    hair: lit("#261611"),
-    hairHi: lit("#5b382d"),
+    skin: lit(baseSkin),
+    skinShade: sh(mixColor(0.25, baseSkin, "#a16247")),
+    hair: lit(theme.hair),
+    hairHi: lit(theme.hairHi),
     hood: lit(baseHood),
     hoodShade: sh(shadeHood),
     hoodHi: lit(hiHood),
-    tee: lit("#f7f8fc"),
-    teeShade: sh("#c3c9e0"),
-    pants: lit("#232637"),
-    pantsShade: sh("#12131f"),
+    tee: lit(theme.tee || "#f7f8fc"),
+    teeShade: sh(mixColor(0.3, theme.tee || "#c3c9e0", "#64748b")),
+    pants: lit(basePants),
+    pantsShade: sh(shadePants),
     shoe: lit("#f6f7fc"),
     shoeShade: sh("#bcc3dc"),
     sole: "#14151f",
     farHood: sh(mixColor(0.25, baseHood, "#0e1538")),
-    farPants: sh("#171926"),
-    farSkin: sh("#dc9b73"),
+    farPants: sh(shadePants),
+    farSkin: sh(mixColor(0.18, baseSkin, "#b87b59")),
   };
 }
 
@@ -608,6 +642,7 @@ export interface AlexRigV2Props {
   frame: number;
   x: number;
   groundY: number;
+  archetype?: CharacterArchetype;
   pose: CharacterPose;
   emotion: CharacterEmotion;
   mood: number;
@@ -622,14 +657,15 @@ export interface AlexRigV2Props {
 }
 
 /**
- * Modular cel-shaded Alex rig inspired by the reference model sheet:
- * anime hair tufts, 12 full-body FK poses, 11 blended emotions, real voice lip-sync,
- * and secondary spring drag on hair, hoodie, and drawstrings.
+ * Modular multi-archetype cel-shaded character rig:
+ * supports 11 archetypes (alex, scientist, astronaut, knight, sage, explorer, robot, guardian,
+ * villain, angel, narrator), 12 full-body FK poses, 11 expressions, and real voice lip-sync.
  */
-export const AlexRigV2: React.FC<AlexRigV2Props> = ({
+export const CharacterRigV2: React.FC<AlexRigV2Props> = ({
   frame,
   x,
   groundY,
+  archetype = "alex",
   pose,
   emotion,
   mood,
@@ -642,7 +678,8 @@ export const AlexRigV2: React.FC<AlexRigV2Props> = ({
   accentTint,
   idPrefix = "alx2",
 }) => {
-  const P = buildAlexPalette(mood, accentTint);
+  const theme = ARCHETYPE_THEMES[archetype] ?? ARCHETYPE_THEMES.alex;
+  const P = buildAlexPalette(mood, accentTint, archetype);
   const k = computePoseKinematics({ pose, frame, wind, speech: speechOpen, quake });
   const e = EXPRESSIONS[emotion] ?? EXPRESSIONS.calm;
 
@@ -700,17 +737,35 @@ export const AlexRigV2: React.FC<AlexRigV2Props> = ({
 
       {/* Torso + Collar + Head + Near Arm */}
       <g transform={`rotate(${k.lean})`}>
-        {/* Hood bunched behind neck */}
-        <g transform={`translate(${-36 + dragX * 0.16} ${-216 + dragY * 0.25})`}>
+        {/* Flowing cape / angel wings behind torso */}
+        {(theme.accessories === "cape_armor" || theme.accessories === "cloak") && (
           <path
-            d="M -28 -8 C -32 -32, 10 -40, 24 -18 C 30 -6, 22 14, 2 18 C -16 18, -26 8, -28 -8 Z"
-            fill={P.hoodShade}
+            d={`M -34 -222 C ${-82 + dragX * 0.45} -150, ${-110 + dragX * 0.7} -40, ${-88 + dragX * 0.85} ${32 + dragY * 0.6} L -28 8 Z`}
+            fill={theme.accessories === "cape_armor" ? "#b91c1c" : "#31102f"}
             stroke={P.line}
             strokeWidth={L}
             strokeLinejoin="round"
           />
-          <path d="M -14 -14 C -6 -24, 6 -24, 12 -14" stroke={P.hood} strokeWidth={5} fill="none" strokeLinecap="round" />
-        </g>
+        )}
+        {theme.accessories === "wings" && (
+          <g transform={`translate(-36 -185) rotate(${Math.sin(frame * 0.28) * 14})`}>
+            <path d="M 0 0 C -85 -90, -135 -40, -96 14 C -115 24, -75 56, -24 30 Z" fill="#fffbeb" stroke={P.line} strokeWidth={4.5} />
+          </g>
+        )}
+
+        {/* Hood bunched behind neck (for hoodie / cloak) */}
+        {(theme.accessories === "hoodie" || theme.accessories === "hat") && (
+          <g transform={`translate(${-36 + dragX * 0.16} ${-216 + dragY * 0.25})`}>
+            <path
+              d="M -28 -8 C -32 -32, 10 -40, 24 -18 C 30 -6, 22 14, 2 18 C -16 18, -26 8, -28 -8 Z"
+              fill={P.hoodShade}
+              stroke={P.line}
+              strokeWidth={L}
+              strokeLinejoin="round"
+            />
+            <path d="M -14 -14 C -6 -24, 6 -24, 12 -14" stroke={P.hood} strokeWidth={5} fill="none" strokeLinecap="round" />
+          </g>
+        )}
 
         {/* Neck behind collar */}
         <path d="M -6 -256 L 22 -256 L 24 -202 L -10 -202 Z" fill={P.skinShade} stroke={P.line} strokeWidth={L} strokeLinejoin="round" />
@@ -738,6 +793,15 @@ export const AlexRigV2: React.FC<AlexRigV2Props> = ({
           />
           <path d="M -24 -120 C -12 -104, -8 -80, -14 -56" stroke={P.hoodShade} strokeWidth={4.5} fill="none" strokeLinecap="round" opacity={0.85} />
           <path d="M 6 -150 C 14 -130, 12 -108, 6 -92" stroke={P.hoodHi} strokeWidth={4} fill="none" strokeLinecap="round" opacity={0.55} />
+          {theme.accessories === "robot" && (
+            <circle cx={14} cy={-146} r={18} fill="#0ea5e9" stroke={P.line} strokeWidth={4} opacity={0.75 + 0.25 * Math.sin(frame * 0.25)} />
+          )}
+          {theme.accessories === "helmet" && (
+            <rect x={-16} y={-165} width={44} height={26} rx={6} fill="#ea580c" stroke={P.line} strokeWidth={3.5} />
+          )}
+          {(theme.accessories === "lab" || theme.accessories === "suit") && (
+            <polygon points="32,-206 42,-206 39,-128 33,-114 28,-128" fill={P.tee} stroke={P.line} strokeWidth={3} />
+          )}
         </g>
 
         {/* Collar wrap */}
@@ -901,16 +965,54 @@ export const AlexRigV2: React.FC<AlexRigV2Props> = ({
                 <path d="M 0 -14 C 8 -2, 9 6, 0 10 C -9 6, -8 -2, 0 -14 Z" fill="#9fe0ff" stroke="#ffffff" strokeWidth={2.5} />
               </g>
             )}
+
+            {/* Archetype facial/headgear overlays */}
+            {theme.accessories === "lab" && (
+              <g fill="none" stroke="#0f172a" strokeWidth={5}>
+                <circle cx={27} cy={-9} r={31} fill="#bae6fd" fillOpacity={0.2} />
+                <circle cx={68} cy={-10} r={22} fill="#bae6fd" fillOpacity={0.2} />
+                <line x1={-4} y1={-10} x2={-32} y2={-6} />
+              </g>
+            )}
+            {theme.accessories === "sage" && (
+              <path
+                d="M 28 52 C 42 96, 80 104, 86 64 C 72 68, 50 62, 28 52 Z"
+                fill={P.hair}
+                stroke={P.line}
+                strokeWidth={4.5}
+              />
+            )}
+            {theme.accessories === "hat" && (
+              <g transform="translate(8 -88) rotate(-8)">
+                <ellipse cx={0} cy={14} rx={96} ry={16} fill="#92400e" stroke={P.line} strokeWidth={5} />
+                <path d="M -52 12 L -38 -36 C -16 -46, 20 -46, 40 -36 L 52 12 Z" fill="#b45309" stroke={P.line} strokeWidth={5} />
+                <rect x={-48} y={-4} width={96} height={12} rx={4} fill="#15803d" stroke={P.line} strokeWidth={3} />
+              </g>
+            )}
+            {theme.accessories === "helmet" && (
+              <g>
+                <circle cx={10} cy={-14} r={104} fill="#bae6fd" fillOpacity={0.18} stroke="#e2e8f0" strokeWidth={9} />
+                <path d="M -50 -74 C -24 -94, 20 -96, 54 -76" fill="none" stroke="#ffffff" strokeWidth={6} strokeLinecap="round" opacity={0.65} />
+              </g>
+            )}
+            {theme.accessories === "robot" && (
+              <g transform="translate(10 -108)">
+                <line x1={0} y1={0} x2={0} y2={-30} stroke={P.line} strokeWidth={6} />
+                <circle cx={0} cy={-36} r={11} fill="#38bdf8" stroke={P.line} strokeWidth={4} />
+              </g>
+            )}
           </g>
         </g>
 
-        {/* Drawstrings */}
-        <g>
-          <path d={`M 22 -206 Q ${24 + dragX * 0.2} -170 ${22 + dragX * 0.35} -142`} stroke="#e9eefc" strokeWidth={4.5} fill="none" strokeLinecap="round" />
-          <circle cx={22 + dragX * 0.35} cy={-140} r={4.5} fill="#e9eefc" stroke={P.line} strokeWidth={2.5} />
-          <path d={`M 34 -204 Q ${36 + dragX * 0.16} -176 ${34 + dragX * 0.28} -152`} stroke="#e9eefc" strokeWidth={4.5} fill="none" strokeLinecap="round" />
-          <circle cx={34 + dragX * 0.28} cy={-150} r={4.5} fill="#e9eefc" stroke={P.line} strokeWidth={2.5} />
-        </g>
+        {/* Drawstrings (hoodie only) */}
+        {theme.accessories === "hoodie" && (
+          <g>
+            <path d={`M 22 -206 Q ${24 + dragX * 0.2} -170 ${22 + dragX * 0.35} -142`} stroke="#e9eefc" strokeWidth={4.5} fill="none" strokeLinecap="round" />
+            <circle cx={22 + dragX * 0.35} cy={-140} r={4.5} fill="#e9eefc" stroke={P.line} strokeWidth={2.5} />
+            <path d={`M 34 -204 Q ${36 + dragX * 0.16} -176 ${34 + dragX * 0.28} -152`} stroke="#e9eefc" strokeWidth={4.5} fill="none" strokeLinecap="round" />
+            <circle cx={34 + dragX * 0.28} cy={-150} r={4.5} fill="#e9eefc" stroke={P.line} strokeWidth={2.5} />
+          </g>
+        )}
 
         {/* Near arm + optional hand prop */}
         <g transform={`translate(${shoulderX + 6} ${shoulderY})`}>
@@ -929,3 +1031,5 @@ export const AlexRigV2: React.FC<AlexRigV2Props> = ({
     </g>
   );
 };
+
+export const AlexRigV2 = CharacterRigV2;

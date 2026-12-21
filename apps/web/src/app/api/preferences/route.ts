@@ -69,6 +69,13 @@ export async function GET() {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
+  if (!data) {
+    // Auto-provision user_preferences row if user was created outside trigger
+    await supabase
+      .from("user_preferences")
+      .upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
+  }
+
   const studioSettings = StudioPreferencesSchema.parse({
     ...(data?.studio_settings ?? {}),
     visualPreset: "2d_characters",
@@ -189,6 +196,13 @@ export async function PUT(req: Request) {
   }
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  if (!data) {
+    // Auto-provision user_preferences row if user was created outside trigger
+    await supabase
+      .from("user_preferences")
+      .upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
+  }
 
   return NextResponse.json({
     preferences: {

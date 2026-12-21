@@ -17,7 +17,7 @@ import {
   StudioPreferencesSchema,
   SubtitleStyleSchema,
 } from "@video-gen/shared";
-import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
+import { clearClientCache, getClientCache, setClientCache } from "@/lib/desktopClientCache";
 import {
   VideoPreferencesPanel,
   type CapabilitiesInfo,
@@ -235,6 +235,13 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error(json.error || "No se pudieron guardar las credenciales");
 
       setKeyStatus(json.secrets);
+      setClientCache("settings:keys", {
+        migrationRequired: Boolean(json.migrationRequired),
+        secrets: json.secrets,
+        ids: json.ids,
+      });
+      clearClientCache("studio:");
+      clearClientCache("social:");
       setGeminiApiKey("");
       setOpenaiApiKey("");
       setElevenlabsApiKey("");
@@ -269,6 +276,13 @@ export default function SettingsPage() {
       const json = (await res.json()) as ApiKeysResponse & { error?: string };
       if (!res.ok) throw new Error(json.error || "No se pudo eliminar la clave");
       setKeyStatus(json.secrets);
+      setClientCache("settings:keys", {
+        migrationRequired: Boolean(json.migrationRequired),
+        secrets: json.secrets,
+        ids: json.ids,
+      });
+      clearClientCache("studio:");
+      clearClientCache("social:");
       setFeedback({ type: "ok", text: "Clave eliminada de tu cuenta." });
     } catch (err) {
       setFeedback({ type: "err", text: (err as Error).message });
@@ -295,6 +309,12 @@ export default function SettingsPage() {
       if (!res.ok) throw new Error(json.error || "No se pudieron guardar las preferencias");
       setPrefsMigrationRequired(Boolean(json.migrationRequired));
       if (json.capabilities) setCapabilities(json.capabilities);
+      const nextPrefs = json.preferences ? { ...prefs, ...json.preferences } : prefs;
+      setClientCache("settings:prefs", {
+        prefs: nextPrefs,
+        capabilities: json.capabilities ?? capabilities,
+      });
+      clearClientCache("studio:");
       setFeedback({
         type: "ok",
         text: json.migrationRequired

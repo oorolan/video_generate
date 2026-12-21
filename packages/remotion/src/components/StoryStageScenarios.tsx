@@ -27,6 +27,8 @@ export function inferAtmosphereFromMood(mood: SceneMood): StoryAtmosphere {
 }
 
 const VALID_ANIME_BG: Record<StoryAtmosphere, string> = {
+  studio_minimal: "anime/bg/sacred_light.jpg",
+  cyber_grid: "anime/bg/city_modern.jpg",
   dawn_battle: "anime/bg/dawn_battle.jpg",
   night_camp: "anime/bg/night_camp.jpg",
   ancient_gate: "anime/bg/ancient_gate.jpg",

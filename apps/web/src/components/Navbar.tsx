@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Clapperboard, Film, LogOut, Settings, Youtube } from "lucide-react";
 import { DesktopUpdateControl } from "@/components/DesktopUpdateControl";
-import { clearClientCache } from "@/lib/desktopClientCache";
+import { clearClientCache, setActiveCacheUser } from "@/lib/desktopClientCache";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 const NAV_ITEMS = [
@@ -18,6 +18,7 @@ export function Navbar() {
   const router = useRouter();
 
   async function handleLogout() {
+    setActiveCacheUser(null);
     clearClientCache();
     const supabase = createSupabaseBrowserClient();
     await supabase.auth.signOut();

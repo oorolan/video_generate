@@ -21,10 +21,12 @@ import {
   isDisallowedIp,
   parseStructuredJsonResponse,
   parseYoutubeVideoId,
+  regionToXPercent,
   resolvePhraseTriggerFrame,
   sanitizeSourceTextForPrompt,
   sanitizeVectorSvg,
   splitScriptIntoContinuousParts,
+  validateSemanticScenePlan,
 } from "../index.js";
 import { buildCachedAssetTag, computeAssetFingerprintKey } from "../cacheKey.js";
 import { decryptSecret, encryptSecret } from "../crypto.js";
@@ -503,4 +505,138 @@ test("ScenePlanItemSchema preserves spokenText and triggerPhrase", () => {
 
   assert.equal(parsed.scenes[0]!.spokenText, "El planeta gira a 1,670 kilómetros por hora.");
   assert.equal(parsed.scenes[0]!.animation?.triggerPhrase, "1670 kilometros");
+});
+
+test("validateSemanticScenePlan resolves region collisions, syncs multi-archetype actors, and recovers triggerPhrase", () => {
+  const plan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "tech",
+    scenes: [
+      {
+        id: "sc-tesla-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4,
+        spokenText: "Nikola Tesla descubrió la corriente alterna en pocos segundos.",
+        visualType: "ai_image",
+        searchQuery: "Nikola Tesla laboratory",
+        imagePrompt: "Scientist next to AC formula",
+        animation: {
+          narrativeIntent: "Presentar el hallazgo clave",
+          entities: [
+            {
+              id: "hero",
+              kind: "character",
+              label: "Nikola Tesla",
+              role: "hero",
+              region: "center",
+              archetype: "scientist",
+              pose: "pointing",
+              emotion: "curious",
+            },
+            {
+              id: "eq",
+              kind: "graphic",
+              label: "Fórmula AC",
+              role: "graphic",
+              region: "center",
+            },
+          ],
+          actors: [],
+          motionGraphic: {
+            kind: "formula_card",
+            title: "Corriente Alterna",
+            formula: "V = V0 sin(ωt)",
+            items: [],
+          },
+          triggerPhrase: "palabra_inexistente",
+        },
+      },
+    ],
+  });
+
+  const { plan: fixed, adjustments } = validateSemanticScenePlan(plan);
+  const anim = fixed.scenes[0]!.animation!;
+  assert.ok(adjustments >= 2);
+  assert.equal(anim.hookImpact, true);
+  assert.equal(anim.entities?.find((e) => e.id === "hero")?.region, "left");
+  assert.equal(anim.entities?.find((e) => e.id === "eq")?.region, "upper_right");
+  assert.equal(anim.actors[0]?.archetype, "scientist");
+  assert.equal(anim.actors[0]?.xPercent, regionToXPercent("left"));
+  assert.ok(anim.triggerPhrase && anim.triggerPhrase !== "palabra_inexistente");
+});
+
+test("validateSemanticScenePlan never defaults characters to Alex, spreads multi-prop svgProps, and normalizes cameraBeats", () => {
+  const plan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "dramatic",
+    scenes: [
+      {
+        id: "sc-multi-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 5,
+        spokenText: "La bobina envía energía hacia el satélite en órbita.",
+        visualType: "ai_image",
+        searchQuery: "coil satellite transfer",
+        imagePrompt: "Coil beams energy to satellite",
+        animation: {
+          entities: [
+            { id: "c-no-name", kind: "character", label: "Operador", role: "supporting", region: "left" },
+          ],
+          propInteraction: "transfer_beam",
+          svgProps: [
+            { id: "p1", label: "Bobina", region: "center", motion: "pulse" },
+            { id: "p2", label: "Satélite", region: "center", motion: "float" },
+          ],
+          cameraBeats: [
+            { startRatio: 0, endRatio: 0.45, move: "pan_left", targetRegion: "left", strength: 0.8 },
+            { startRatio: 0.5, endRatio: 0.52, move: "dolly_forward", targetRegion: "upper_right", strength: 0.9 },
+          ],
+        },
+      },
+    ],
+  });
+
+  const { plan: fixed } = validateSemanticScenePlan(plan);
+  const anim = fixed.scenes[0]!.animation!;
+  assert.notEqual(anim.actors[0]?.archetype, "alex");
+  assert.equal(anim.actors[0]?.archetype, "narrator");
+  assert.equal(anim.svgProps?.length, 2);
+  assert.notEqual(anim.svgProps![0]!.xPercent, anim.svgProps![1]!.xPercent);
+  assert.ok((anim.cameraBeats![1]!.endRatio ?? 0) >= 0.65);
+
+  const studioPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "tech",
+    scenes: [
+      {
+        id: "sc-clean-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4,
+        spokenText: "Diseño limpio de laboratorio.",
+        visualType: "ai_image",
+        searchQuery: "clean studio",
+        imagePrompt: "Studio clean stage",
+        animation: { atmosphere: "studio_minimal", weather: "clear" },
+      },
+      {
+        id: "sc-clean-2",
+        beatId: "b2",
+        startSec: 4,
+        endSec: 8,
+        spokenText: "Red tecnológica.",
+        visualType: "ai_image",
+        searchQuery: "cyber grid",
+        imagePrompt: "Cyber perspective grid",
+        animation: { atmosphere: "cyber_grid", weather: "clear" },
+      },
+    ],
+  });
+  assert.equal(studioPlan.scenes[0]!.animation?.atmosphere, "studio_minimal");
+  assert.equal(studioPlan.scenes[1]!.animation?.atmosphere, "cyber_grid");
 });

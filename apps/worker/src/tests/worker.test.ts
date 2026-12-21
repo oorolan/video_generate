@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ProjectConfigSchema, ScenesStageOutputSchema } from "@video-gen/shared";
+import { ProjectConfigSchema, ScenesStageOutputSchema, validateSemanticScenePlan } from "@video-gen/shared";
 import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
 import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
@@ -795,4 +795,363 @@ test("buildSvgStyleDirective emits distinct visual aesthetics per MotionVisualSt
   assert.ok(/line-?art|trazo continuo/i.test(line));
   assert.ok(/pizarra|whiteboard|#fffbeb/i.test(board));
   assert.ok(/cel-shaded|flat_vector/i.test(flat));
+});
+
+test("buildRemotionProps preserves semantic CharacterRigV2 plan and synthesizeSceneSfxWav locks SFX to phrase words", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "tech",
+    scenes: [
+      {
+        id: "sc-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 3.0,
+        spokenText: "Tesla descubrió la corriente alterna hoy.",
+        visualType: "ai_image",
+        searchQuery: "Tesla lab",
+        imagePrompt: "Scientist explains alternating current",
+        animation: {
+          narrativeIntent: "Gancho científico",
+          hookImpact: true,
+          atmosphere: "city_modern",
+          character: "scientist",
+          actors: [
+            {
+              id: "tesla",
+              archetype: "scientist",
+              pose: "pointing",
+              emotion: "curious",
+              xPercent: 33,
+            },
+          ],
+          cameraIntent: {
+            intent: "Acercar al científico",
+            targetRegion: "left",
+            move: "punch_in",
+            startRatio: 0,
+            endRatio: 0.7,
+            strength: 0.65,
+          },
+          audioEvents: [
+            {
+              type: "ding",
+              cause: "clave matemática",
+              triggerPhrase: "alterna",
+              atRatio: 0.6,
+            },
+          ],
+          semanticTransition: "whip_pan",
+          triggerPhrase: "alterna",
+        },
+      },
+      {
+        id: "sc-2",
+        beatId: "b2",
+        startSec: 3.0,
+        endSec: 6.0,
+        spokenText: "Viajó hacia las estrellas del cosmos.",
+        visualType: "ai_image",
+        searchQuery: "Cosmos",
+        imagePrompt: "Astronaut floating",
+        animation: {
+          narrativeIntent: "Expansión cósmica",
+          atmosphere: "space_cosmos",
+          character: "astronaut",
+          actors: [
+            {
+              id: "astro",
+              archetype: "astronaut",
+              pose: "floating",
+              emotion: "surprised",
+              xPercent: 50,
+            },
+          ],
+          semanticTransition: "zoom_through",
+        },
+      },
+    ],
+  });
+
+  const words = [
+    { word: "Tesla", startMs: 100, endMs: 450 },
+    { word: "descubrió", startMs: 470, endMs: 950 },
+    { word: "la", startMs: 970, endMs: 1100 },
+    { word: "corriente", startMs: 1120, endMs: 1650 },
+    { word: "alterna", startMs: 1800, endMs: 2300 },
+    { word: "hoy.", startMs: 2320, endMs: 2700 },
+  ];
+
+  const props = buildRemotionProps({
+    title: "Tesla Semántico",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: { sceneAssets: [] },
+    voice: {
+      audioUrl: "https://example.com/v.mp3",
+      audioDurationSec: 6,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-JorgeNeural",
+      alignmentMethod: "estimated",
+      words,
+    },
+  });
+
+  assert.equal(props.scenes[0]!.animation?.actors[0]?.archetype, "scientist");
+  assert.equal(props.scenes[1]!.animation?.actors[0]?.archetype, "astronaut");
+  assert.equal(props.scenes[0]!.animation?.hookImpact, true);
+  assert.equal(props.scenes[0]!.animation?.semanticTransition, "whip_pan");
+  assert.equal(props.scenes[0]!.animation?.audioEvents?.[0]?.triggerPhrase, "alterna");
+
+  const wav = synthesizeSceneSfxWav(props);
+  assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
+  assert.equal(wav.subarray(8, 12).toString("ascii"), "WAVE");
+
+  // Sample RMS around 1.8s (where "alterna" triggers the ding) vs quiet bed at 0.8s
+  const sr = 22050;
+  const sampleAbsPeakAtSec = (sec: number) => {
+    const startByte = 44 + Math.floor(sec * sr) * 4;
+    const endByte = Math.min(wav.length - 4, startByte + Math.floor(0.15 * sr) * 4);
+    let maxAmp = 0;
+    for (let offset = startByte; offset < endByte; offset += 4) {
+      maxAmp = Math.max(maxAmp, Math.abs(wav.readInt16LE(offset)));
+    }
+    return maxAmp;
+  };
+
+  assert.ok(sampleAbsPeakAtSec(1.8) > sampleAbsPeakAtSec(0.8));
+});
+
+test("buildRemotionProps preserves multi-prop interactions, tilt/dolly cameraBeats, and object-only scenes without Alex", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "tech",
+    scenes: [
+      {
+        id: "sc-obj-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4.5,
+        spokenText: "Dos imanes chocan y transfieren energía hacia la cima.",
+        visualType: "ai_image",
+        searchQuery: "magnets collide",
+        imagePrompt: "Two magnets colliding with energy beam",
+        animation: {
+          character: "none",
+          actors: [],
+          propInteraction: "collide",
+          svgProps: [
+            { id: "p1", label: "Imán Norte", region: "left", xPercent: 30, yPercent: 48, scale: 1, motion: "pulse", svgMarkup: "<svg viewBox='0 0 360 360'><circle cx='180' cy='180' r='80' fill='#ef4444'/></svg>" },
+            { id: "p2", label: "Imán Sur", region: "right", xPercent: 70, yPercent: 48, scale: 1, motion: "pulse", svgMarkup: "<svg viewBox='0 0 360 360'><circle cx='180' cy='180' r='80' fill='#38bdf8'/></svg>" },
+          ],
+          cameraBeats: [
+            { startRatio: 0, endRatio: 0.45, move: "pan_right", targetRegion: "left", strength: 0.85 },
+            { startRatio: 0.45, endRatio: 1, move: "dolly_forward", targetRegion: "center", strength: 0.9 },
+          ],
+        },
+      },
+    ],
+  });
+
+  const props = buildRemotionProps({
+    title: "Física sin Alex",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: { sceneAssets: [] },
+    voice: {
+      audioUrl: "https://example.com/v.mp3",
+      audioDurationSec: 4.5,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-JorgeNeural",
+      alignmentMethod: "estimated",
+      words: [],
+    },
+  });
+
+  const anim = props.scenes[0]!.animation!;
+  assert.equal(anim.actors.length, 0);
+  assert.equal(anim.propInteraction, "collide");
+  assert.equal(anim.svgProps?.length, 2);
+  assert.equal(anim.cameraBeats?.[1]?.move, "dolly_forward");
+});
+
+test("storytelling pipeline builds coherent multi-scene narrative without Alex, hills, or earthquakes", () => {
+  const storyScript = "Un viejo relojero notó que el mundo entero se congeló a medianoche. Tomó una llave dorada para abrir la torre olvidada. Allí descubrió que el corazón de cristal había dejado de girar. Al encajarlo, la energía volvió a fluir por toda la ciudad.";
+  const words = estimateWordTimings(storyScript, 18);
+  const config = ProjectConfigSchema.parse({});
+  const storyPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "mystery",
+    scenes: [
+      {
+        id: "st-1",
+        beatId: "hook",
+        startSec: 0,
+        endSec: 4.5,
+        spokenText: "Un viejo relojero notó que el mundo entero se congeló a medianoche.",
+        visualType: "ai_image",
+        searchQuery: "stopped pocket watch",
+        imagePrompt: "Antique watch frozen in clean studio",
+        animation: {
+          narrativeIntent: "Gancho misterioso: el tiempo se detiene",
+          hookImpact: true,
+          shotType: "close_up",
+          atmosphere: "studio_minimal",
+          character: "none",
+          actors: [],
+          entities: [
+            { id: "watch", kind: "object", label: "Reloj de bolsillo", role: "hero", region: "center" },
+          ],
+          cameraBeats: [
+            { startRatio: 0, endRatio: 0.5, move: "dolly_forward", targetRegion: "center", strength: 0.85 },
+            { startRatio: 0.5, endRatio: 1, move: "pull_back", targetRegion: "center", strength: 0.7 },
+          ],
+          audioEvents: [{ type: "ding", cause: "medianoche", triggerPhrase: "medianoche", atRatio: 0.7 }],
+          weather: "clear",
+          visualFx: "none",
+        },
+      },
+      {
+        id: "st-2",
+        beatId: "context",
+        startSec: 4.5,
+        endSec: 9.0,
+        spokenText: "Tomó una llave dorada para abrir la torre olvidada.",
+        visualType: "ai_image",
+        searchQuery: "clockmaker golden key",
+        imagePrompt: "Clockmaker holding key beside tower",
+        animation: {
+          narrativeIntent: "El protagonista actúa con un objeto clave",
+          shotType: "medium_shot",
+          atmosphere: "city_modern",
+          character: "sage",
+          actors: [
+            { id: "keeper", archetype: "sage", pose: "walking", emotion: "curious", handProp: "torch", xPercent: 32, yPercent: 72, scale: 1 },
+          ],
+          entities: [
+            { id: "keeper", kind: "character", label: "Relojero", role: "hero", region: "left", archetype: "sage" },
+            { id: "key", kind: "object", label: "Llave dorada", role: "prop", region: "upper_right" },
+          ],
+          cameraBeats: [
+            { startRatio: 0, endRatio: 0.5, move: "pan_right", targetRegion: "upper_right", strength: 0.85 },
+            { startRatio: 0.5, endRatio: 1, move: "tilt_up", targetRegion: "upper_right", strength: 0.8 },
+          ],
+          weather: "clear",
+        },
+      },
+      {
+        id: "st-3",
+        beatId: "body",
+        startSec: 9.0,
+        endSec: 13.5,
+        spokenText: "Allí descubrió que el corazón de cristal había dejado de girar.",
+        visualType: "ai_image",
+        searchQuery: "crystal core gears",
+        imagePrompt: "Crystal core and gear inside hall",
+        animation: {
+          narrativeIntent: "Descubrimiento del mecanismo interno",
+          shotType: "dynamic_action",
+          atmosphere: "sacred_light",
+          character: "none",
+          actors: [],
+          propInteraction: "orbit",
+          svgProps: [
+            { id: "core", label: "Núcleo", region: "center", xPercent: 50, yPercent: 48, scale: 1, motion: "pulse", svgMarkup: "<svg viewBox='0 0 360 360'><polygon points='180,40 280,180 180,320 80,180' fill='#38bdf8'/></svg>" },
+            { id: "gear", label: "Engrane", region: "right", xPercent: 74, yPercent: 48, scale: 0.9, motion: "float", svgMarkup: "<svg viewBox='0 0 360 360'><circle cx='180' cy='180' r='70' fill='#facc15'/></svg>" },
+          ],
+          cameraBeats: [
+            { startRatio: 0, endRatio: 0.5, move: "tilt_down", targetRegion: "center", strength: 0.8 },
+            { startRatio: 0.5, endRatio: 1, move: "dolly_forward", targetRegion: "center", strength: 0.85 },
+          ],
+          weather: "clear",
+        },
+      },
+      {
+        id: "st-4",
+        beatId: "twist",
+        startSec: 13.5,
+        endSec: 16.0,
+        spokenText: "Al encajarlo, la energía volvió a fluir.",
+        visualType: "ai_image",
+        searchQuery: "energy flow city",
+        imagePrompt: "Energy flowing back to skyline",
+        animation: {
+          narrativeIntent: "Activación del circuito completo",
+          atmosphere: "cyber_grid",
+          character: "none",
+          actors: [],
+          shotType: "low_angle_hero",
+          propInteraction: "transfer_beam",
+          svgProps: [
+            { id: "core-2", label: "Núcleo", region: "left", xPercent: 30, yPercent: 48, scale: 1, motion: "pulse", svgMarkup: "<svg viewBox='0 0 360 360'><circle cx='180' cy='180' r='70' fill='#38bdf8'/></svg>" },
+            { id: "tower-2", label: "Torre", region: "right", xPercent: 70, yPercent: 42, scale: 1, motion: "float", svgMarkup: "<svg viewBox='0 0 360 360'><rect x='140' y='80' width='80' height='220' fill='#facc15'/></svg>" },
+          ],
+          cameraBeats: [
+            { startRatio: 0, endRatio: 0.5, move: "pan_left", targetRegion: "left", strength: 0.75 },
+            { startRatio: 0.5, endRatio: 1, move: "pull_back", targetRegion: "center", strength: 0.8 },
+          ],
+          weather: "clear",
+        },
+      },
+      {
+        id: "st-5",
+        beatId: "cta",
+        startSec: 16.0,
+        endSec: 18.0,
+        spokenText: "Y el tiempo volvió a latir por toda la ciudad.",
+        visualType: "ai_image",
+        searchQuery: "city skyline time restored",
+        imagePrompt: "Clock tower glowing above skyline",
+        animation: {
+          narrativeIntent: "Resolución luminosa de la historia",
+          atmosphere: "space_cosmos",
+          character: "none",
+          actors: [],
+          shotType: "establishing_wide",
+          svgProps: [
+            { id: "watch-5", label: "Reloj vivo", region: "center", xPercent: 50, yPercent: 46, scale: 1.05, motion: "pulse", svgMarkup: "<svg viewBox='0 0 360 360'><circle cx='180' cy='180' r='90' fill='#facc15'/></svg>" },
+          ],
+          cameraBeats: [
+            { startRatio: 0, endRatio: 1, move: "zoom_out", targetRegion: "center", strength: 0.8 },
+          ],
+          weather: "clear",
+        },
+      },
+    ],
+  });
+
+  const { plan: validatedPlan } = validateSemanticScenePlan(storyPlan);
+  const risk = evaluateSlideshowRisk(validatedPlan);
+  assert.notEqual(risk.verdict, "revise");
+
+  const props = buildRemotionProps({
+    title: "El Relojero del Tiempo",
+    templateId: "animated_story",
+    config,
+    scenesPlan: validatedPlan,
+    assets: { sceneAssets: [] },
+    voice: {
+      audioUrl: "https://example.com/story.mp3",
+      audioDurationSec: 18,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-JorgeNeural",
+      alignmentMethod: "estimated",
+      words,
+    },
+  });
+
+  assert.equal(props.scenes.length, 5);
+  assert.ok(props.scenes.every((s) => !s.animation?.actors.some((a) => a.archetype === "alex")));
+  assert.ok(props.scenes.every((s) => s.animation?.atmosphere !== "nature_horizon"));
+  assert.ok(props.scenes.every((s) => (s.animation?.quakeIntensity ?? 0) === 0));
+
+  const sfx = synthesizeSceneSfxWav(props);
+  assert.equal(sfx.subarray(0, 4).toString("ascii"), "RIFF");
 });

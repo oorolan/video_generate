@@ -1,5 +1,11 @@
 import React from "react";
-import type { MotionGraphicSpec, StorySceneProp } from "@video-gen/shared";
+import {
+  sanitizeVectorSvg,
+  type MotionGraphicSpec,
+  type ScreenRegion,
+  type StorySceneProp,
+  type SvgSubjectMotion,
+} from "@video-gen/shared";
 import { interpolate, spring, useVideoConfig } from "remotion";
 import { clamp, lerp } from "./math.js";
 
@@ -10,6 +16,9 @@ export interface MotionGraphicsOverlayProps {
   spec?: MotionGraphicSpec;
   sceneProp?: StorySceneProp;
   propText?: string;
+  propSvgMarkup?: string;
+  propRegion?: ScreenRegion;
+  svgMotion?: SvgSubjectMotion;
   accentColor: string;
   viewportWidth: number;
   viewportHeight: number;
@@ -58,11 +67,25 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
   spec,
   sceneProp = "none",
   propText,
+  propSvgMarkup,
+  propRegion = "upper_right",
+  svgMotion = "float",
   accentColor,
   viewportWidth,
   viewportHeight,
 }) => {
   const { fps } = useVideoConfig();
+  const cleanPropSvg = React.useMemo(
+    () =>
+      propSvgMarkup
+        ? sanitizeVectorSvg(propSvgMarkup, {
+            defaultViewBox: "0 0 360 360",
+            preserveAspectRatio: "xMidYMid meet",
+            idPrefix: "mgprop",
+          })
+        : null,
+    [propSvgMarkup],
+  );
   const animFrame = localFrame - triggerOffsetFrames;
   if (animFrame < 0) {
     return null;
@@ -81,10 +104,46 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
   );
   const opacity = clamp(enter * fadeOut);
   const isWide = viewportWidth > viewportHeight;
-  const cx = isWide ? viewportWidth * 0.72 : viewportWidth * 0.5;
-  const cy = isWide ? viewportHeight * 0.42 : viewportHeight * 0.25;
+  const resolveAnchor = (): { cx: number; cy: number } => {
+    if (propRegion === "left" || propRegion === "upper_left") {
+      return { cx: viewportWidth * 0.28, cy: viewportHeight * (propRegion === "upper_left" ? 0.27 : 0.42) };
+    }
+    if (propRegion === "right" || propRegion === "upper_right") {
+      return { cx: viewportWidth * 0.72, cy: viewportHeight * (propRegion === "upper_right" ? 0.27 : 0.42) };
+    }
+    return { cx: isWide ? viewportWidth * 0.68 : viewportWidth * 0.5, cy: isWide ? viewportHeight * 0.4 : viewportHeight * 0.26 };
+  };
+  const { cx, cy } = resolveAnchor();
 
   const kind = spec?.kind ?? "none";
+
+  const renderObjectSvgProp = () => {
+    if (!cleanPropSvg || kind !== "none") return null;
+    const vbMatch = cleanPropSvg.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+    const propViewBox = vbMatch?.[1] || "0 0 360 360";
+    const inner = cleanPropSvg.replace(/^<svg[^>]*>|<\/svg>$/gi, "");
+    const size = Math.round(Math.min(viewportWidth, viewportHeight) * (isWide ? 0.36 : 0.38));
+    const dy =
+      svgMotion === "pulse"
+        ? Math.sin(animFrame * 0.16) * 8
+        : svgMotion === "shake"
+          ? Math.sin(animFrame * 1.4) * 6
+          : Math.sin(animFrame * 0.11) * 14;
+    const sc =
+      (0.7 + 0.3 * enter) *
+      (svgMotion === "pulse" ? 1 + Math.sin(animFrame * 0.2) * 0.05 : 1);
+    return (
+      <g
+        transform={`translate(${cx - (size * sc) / 2} ${cy - (size * sc) / 2 + dy}) scale(${sc})`}
+        opacity={opacity}
+        style={{ filter: "drop-shadow(0 14px 24px rgba(2,6,23,0.42))" }}
+      >
+        <svg width={size} height={size} viewBox={propViewBox}>
+          <g dangerouslySetInnerHTML={{ __html: inner }} />
+        </svg>
+      </g>
+    );
+  };
 
   const renderMotionGraphic = () => {
     if (kind === "planet_rotation") {
@@ -264,6 +323,7 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
   return (
     <g>
       {renderMotionGraphic()}
+      {renderObjectSvgProp()}
       {renderProp()}
     </g>
   );

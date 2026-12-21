@@ -25,10 +25,60 @@ export interface BiomePalette {
   fgDark: string;
   haze: string;
   isNight: boolean;
-  architecture: "trees" | "city" | "ancient" | "cosmos" | "sacred";
+  architecture: "trees" | "city" | "ancient" | "cosmos" | "sacred" | "studio" | "grid";
 }
 
 const BIOME_BASE: Record<StoryAtmosphere, BiomePalette> = {
+  studio_minimal: {
+    skyTop: "#090d1a",
+    skyMid: "#131c31",
+    skyLow: "#1e293b",
+    sunCore: "#f8fafc",
+    sunGlow: "#38bdf8",
+    cloudLight: "#334155",
+    cloudShade: "#1e293b",
+    farRidge: "#1e293b",
+    nearRidge: "#162032",
+    hill: "#141d2e",
+    hillDark: "#0b1120",
+    leafLight: "#38bdf8",
+    leafShade: "#0284c7",
+    leafHi: "#bae6fd",
+    trunk: "#334155",
+    grassA: "#0f172a",
+    grassB: "#050914",
+    trail: "#1e293b",
+    trailEdge: "#38bdf8",
+    fgDark: "#050914",
+    haze: "#94a3b8",
+    isNight: true,
+    architecture: "studio",
+  },
+  cyber_grid: {
+    skyTop: "#040714",
+    skyMid: "#0c142c",
+    skyLow: "#172554",
+    sunCore: "#38bdf8",
+    sunGlow: "#818cf8",
+    cloudLight: "#1e293b",
+    cloudShade: "#0f172a",
+    farRidge: "#1e1b4b",
+    nearRidge: "#0f172a",
+    hill: "#172554",
+    hillDark: "#090d1f",
+    leafLight: "#22d3ee",
+    leafShade: "#0284c7",
+    leafHi: "#a5f3fc",
+    trunk: "#1e293b",
+    grassA: "#090f24",
+    grassB: "#030612",
+    trail: "#1e293b",
+    trailEdge: "#22d3ee",
+    fgDark: "#030612",
+    haze: "#38bdf8",
+    isNight: true,
+    architecture: "grid",
+  },
   nature_horizon: {
     skyTop: "#2f7fd8",
     skyMid: "#7cc2f2",
@@ -207,8 +257,17 @@ const BIOME_BASE: Record<StoryAtmosphere, BiomePalette> = {
 };
 
 export function resolveBiomePalette(atmosphere: StoryAtmosphere, timeMood: number): BiomePalette {
-  const base = BIOME_BASE[atmosphere] ?? BIOME_BASE.nature_horizon;
-  if (timeMood <= 0.02 || atmosphere === "dawn_battle") return base;
+  const base = BIOME_BASE[atmosphere] ?? BIOME_BASE.studio_minimal;
+  if (
+    timeMood <= 0.02 ||
+    atmosphere === "dawn_battle" ||
+    atmosphere === "studio_minimal" ||
+    atmosphere === "cyber_grid" ||
+    atmosphere === "space_cosmos" ||
+    atmosphere === "city_modern"
+  ) {
+    return base;
+  }
   const dusk = BIOME_BASE.dawn_battle;
   const blend = atmosphere === "nature_horizon" ? timeMood : timeMood * 0.45;
   return {
@@ -275,6 +334,7 @@ export interface BiomeStageProps {
   quake: number;
   groundY: number;
   cam: StageCamera;
+  accentColor?: string;
 }
 
 /**
@@ -288,31 +348,95 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
   celestialBody,
   timeMood,
   wind,
-  quake,
   groundY,
   cam,
+  accentColor,
 }) => {
   const P = resolveBiomePalette(atmosphere, timeMood);
-  const skyTy = cam.camY * 0.25;
+  const rimGlow = accentColor || P.sunGlow;
+  const isOutdoorHills = P.architecture === "trees";
+  const skyTy = cam.camY * 0.22;
   const sunX = 790 - cam.camX * 0.02;
   const sunY = lerp(890, 960, timeMood) + cam.camY * 0.28;
   const sunR = celestialBody === "solar_eclipse" ? 115 : lerp(92, 165, timeMood);
-  const starOpacity = P.isNight ? 0.78 : Math.max(0, (timeMood - 0.5) * 1.1);
+  const starOpacity = P.architecture === "cosmos" ? 0.9 : P.isNight && isOutdoorHills ? 0.72 : 0;
 
   const far = buildRidge(cam.camX, 0.06, groundY - 340, 340, 520, 11);
   const near = buildRidge(cam.camX, 0.12, groundY - 300, 260, 380, 23);
   const hills = buildRidge(cam.camX, 0.24, groundY - 230, 120, 300, 37);
 
-  // Parallax clouds / nebula puffs
-  const cloudDrift = frame * (1.2 + wind * 8.5);
-  const cloudLayers = [
-    { key: "cf", p: 0.04, sp: 0.3, yMin: 460, yMax: 780, n: 8, wMin: 180, wMax: 300, a: P.architecture === "cosmos" ? 0.32 : 0.85 },
-    { key: "cm", p: 0.09, sp: 0.65, yMin: 240, yMax: 600, n: 7, wMin: 250, wMax: 420, a: P.architecture === "cosmos" ? 0.4 : 0.94 },
-    { key: "cn", p: 0.16, sp: 1.0, yMin: 40, yMax: 420, n: 5, wMin: 340, wMax: 560, a: P.architecture === "cosmos" ? 0.45 : 0.98 },
-  ];
+  // Far architectural silhouette plane (0.18x parallax) for non-outdoor worlds
+  const farItems: React.ReactNode[] = [];
+  if (!isOutdoorHills) {
+    const farP = 0.18;
+    const farSp = 420;
+    const fi0 = Math.floor((cam.camX * farP - 750) / farSp);
+    const fi1 = Math.ceil((cam.camX * farP + 1950) / farSp);
+    for (let i = fi0; i <= fi1; i++) {
+      const fx = i * farSp + hash(i, 71) * 140 - cam.camX * farP;
+      if (P.architecture === "city") {
+        const fh = 540 + hash(i, 72) * 380;
+        const fw = 150 + hash(i, 73) * 110;
+        farItems.push(
+          <rect
+            key={`fc-${i}`}
+            x={fx - fw / 2}
+            y={groundY - 60 - fh}
+            width={fw}
+            height={fh}
+            rx={6}
+            fill={P.farRidge}
+            opacity={0.48}
+          />,
+        );
+      } else if (P.architecture === "ancient" || P.architecture === "sacred") {
+        const fh = 960 + hash(i, 72) * 320;
+        farItems.push(
+          <g key={`fa-${i}`} transform={`translate(${fx} ${groundY - 60})`} opacity={0.36}>
+            <rect x={-34} y={-fh} width={68} height={fh} fill={P.nearRidge} />
+            <path d={`M -110 ${-fh * 0.72} Q 0 ${-fh * 0.94} 110 ${-fh * 0.72}`} fill="none" stroke={P.farRidge} strokeWidth={34} />
+          </g>,
+        );
+      } else if (P.architecture === "studio" || P.architecture === "grid") {
+        const fh = 880 + hash(i, 72) * 420;
+        const fw = 160 + hash(i, 73) * 90;
+        farItems.push(
+          <g key={`fs-${i}`} transform={`translate(${fx} ${groundY - 60})`} opacity={0.28}>
+            <rect x={-fw / 2} y={-fh} width={fw} height={fh} rx={12} fill={P.farRidge} />
+            <line x1={0} y1={-fh} x2={0} y2={0} stroke={rimGlow} strokeWidth={2} opacity={0.45} />
+          </g>,
+        );
+      } else if (P.architecture === "cosmos") {
+        const fy = 260 + hash(i, 72) * 960;
+        const fr = 190 + hash(i, 73) * 180;
+        farItems.push(
+          <ellipse
+            key={`fcos-${i}`}
+            cx={fx}
+            cy={fy}
+            rx={fr}
+            ry={fr * 0.56}
+            fill={i % 2 === 0 ? rimGlow : P.sunGlow}
+            opacity={0.09}
+            transform={`rotate(${-18 + (i % 3) * 16} ${fx} ${fy})`}
+          />,
+        );
+      }
+    }
+  }
 
-  // Midground objects at p = 0.5
-  const midP = 0.5;
+  // Parallax clouds ONLY for explicit outdoor landscape biomes
+  const cloudDrift = frame * (1.2 + wind * 8.5);
+  const cloudLayers = isOutdoorHills
+    ? [
+        { key: "cf", p: 0.04, sp: 0.3, yMin: 460, yMax: 780, n: 8, wMin: 180, wMax: 300, a: 0.85 },
+        { key: "cm", p: 0.09, sp: 0.65, yMin: 240, yMax: 600, n: 7, wMin: 250, wMax: 420, a: 0.94 },
+        { key: "cn", p: 0.16, sp: 1.0, yMin: 40, yMax: 420, n: 5, wMin: 340, wMax: 560, a: 0.98 },
+      ]
+    : [];
+
+  // Midground structures tailored to each scene world (0.45x parallax)
+  const midP = 0.45;
   const midSpacing = 320;
   const i0 = Math.floor((cam.camX * midP - 620) / midSpacing);
   const i1 = Math.ceil((cam.camX * midP + 1800) / midSpacing);
@@ -321,16 +445,46 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
   for (let i = i0; i <= i1; i++) {
     const u = i * midSpacing + hash(i, 1) * 160;
     const x = u - cam.camX * midP;
-    const s = lerp(0.65, 0.96, hash(i, 2));
-    const sway = -(wind * 3.4) + Math.sin(frame * 0.11 + i * 1.4) * (1 + wind * 2) + quake * 5 * Math.sin(frame * 1.7 + i);
+    const s = lerp(0.75, 1.05, hash(i, 2));
+    const sway = -(wind * 2.2) + Math.sin(frame * 0.09 + i * 1.4) * (0.8 + wind);
 
-    if (P.architecture === "city") {
-      const h = 260 + hash(i, 4) * 340;
-      const w = 110 + hash(i, 5) * 90;
+    if (P.architecture === "studio") {
+      // Studio light panels + overhead volumetric rim glow cones (grounded depth)
+      const h = 760 + hash(i, 4) * 420;
+      const w = 130 + hash(i, 5) * 70;
       midItems.push(
-        <g key={i} transform={`translate(${x} ${groundY - 40}) scale(${s})`}>
+        <g key={i} transform={`translate(${x} ${groundY - 60})`}>
+          <rect x={-w / 2} y={-h} width={w} height={h} rx={10} fill={P.nearRidge} stroke={P.farRidge} strokeWidth={3} opacity={0.55} />
+          <polygon points={`${-w * 0.25},${-h} ${w * 0.25},${-h} ${w * 1.25},0 ${-w * 1.25},0`} fill={rimGlow} opacity={0.07} />
+          <circle cx={0} cy={-h + 120} r={26} fill={rimGlow} opacity={0.22} />
+        </g>,
+      );
+    } else if (P.architecture === "grid") {
+      // Cyber depth monoliths + glowing orbital reticle rings
+      const h = 680 + hash(i, 4) * 420;
+      const w = 84 + hash(i, 5) * 60;
+      const ny = groundY - 520 - hash(i, 6) * 420 + Math.sin(frame * 0.04 + i) * 14;
+      const size = 46 + hash(i, 5) * 44;
+      midItems.push(
+        <g key={i}>
+          <rect x={x - w / 2} y={groundY - 60 - h} width={w} height={h} rx={6} fill={P.hillDark} stroke={P.trailEdge} strokeWidth={2} opacity={0.5} />
+          <g transform={`translate(${x} ${ny}) rotate(${frame * 0.25 + i * 24})`} opacity={0.28}>
+            <polygon
+              points={`0,${-size} ${size * 0.86},${-size * 0.5} ${size * 0.86},${size * 0.5} 0,${size} ${-size * 0.86},${size * 0.5} ${-size * 0.86},${-size * 0.5}`}
+              fill="none"
+              stroke={rimGlow}
+              strokeWidth={3}
+            />
+          </g>
+        </g>,
+      );
+    } else if (P.architecture === "city") {
+      const h = 380 + hash(i, 4) * 380;
+      const w = 115 + hash(i, 5) * 95;
+      midItems.push(
+        <g key={i} transform={`translate(${x} ${groundY - 56}) scale(${s})`}>
           <rect x={-w / 2} y={-h} width={w} height={h} rx={6} fill={P.nearRidge} stroke={P.fgDark} strokeWidth={4} />
-          {Array.from({ length: 6 }, (_, r) =>
+          {Array.from({ length: 7 }, (_, r) =>
             Array.from({ length: 3 }, (_, c) => (
               <rect
                 key={`${r}-${c}`}
@@ -340,33 +494,34 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
                 height={20}
                 rx={2}
                 fill={hash(i * 19 + r * 3 + c, 8) > 0.35 ? "#fde047" : "#38bdf8"}
-                opacity={0.4 + 0.5 * Math.sin(frame * 0.05 + i + r)}
+                opacity={0.45 + 0.45 * Math.sin(frame * 0.05 + i + r)}
               />
             )),
           )}
         </g>,
       );
     } else if (P.architecture === "ancient" || P.architecture === "sacred") {
-      const h = 260 + hash(i, 4) * 180;
+      // Full-height monumental pillars reaching up into upper frame + light beams
+      const h = 840 + hash(i, 4) * 360;
       const isGate = i % 2 === 0;
       midItems.push(
-        <g key={i} transform={`translate(${x} ${groundY - 44}) scale(${s})`}>
-          <rect x={-26} y={-h} width={52} height={h} rx={4} fill={P.farRidge} stroke={P.fgDark} strokeWidth={4} />
-          <rect x={-36} y={-h - 18} width={72} height={24} rx={4} fill={P.nearRidge} stroke={P.fgDark} strokeWidth={4} />
-          {isGate && <path d={`M -70 ${-h * 0.55} Q 0 ${-h * 0.95} 70 ${-h * 0.55}`} fill="none" stroke={P.nearRidge} strokeWidth={24} />}
-          {P.architecture === "sacred" && (
-            <polygon points={`-24,${-h} 24,${-h} 58,-900 -58,-900`} fill={P.sunGlow} opacity={0.14} />
-          )}
+        <g key={i} transform={`translate(${x} ${groundY - 58}) scale(${s})`}>
+          <rect x={-34} y={-h} width={68} height={h} rx={4} fill={P.farRidge} stroke={P.fgDark} strokeWidth={4} />
+          <rect x={-46} y={-h - 24} width={92} height={28} rx={4} fill={P.nearRidge} stroke={P.fgDark} strokeWidth={4} />
+          <rect x={-44} y={-24} width={88} height={24} rx={4} fill={P.nearRidge} stroke={P.fgDark} strokeWidth={4} />
+          {isGate && <path d={`M -110 ${-h * 0.68} Q 0 ${-h * 0.96} 110 ${-h * 0.68}`} fill="none" stroke={P.nearRidge} strokeWidth={28} />}
+          <polygon points={`-36,${-h} 36,${-h} 145,0 -145,0`} fill={rimGlow} opacity={0.11} />
         </g>,
       );
     } else if (P.architecture === "cosmos") {
-      const r = 44 + hash(i, 4) * 56;
-      const py = groundY - 420 - hash(i, 5) * 320 + Math.sin(frame * 0.04 + i) * 18;
+      const r = 48 + hash(i, 4) * 64;
+      const py = groundY - 460 - hash(i, 5) * 440 + Math.sin(frame * 0.04 + i) * 18;
       midItems.push(
-        <g key={i} transform={`translate(${x} ${py}) rotate(${frame * 0.25 + i * 30})`}>
-          <circle cx={0} cy={0} r={r} fill={P.farRidge} stroke={P.leafHi} strokeWidth={3} opacity={0.85} />
+        <g key={i} transform={`translate(${x} ${py}) rotate(${frame * 0.2 + i * 30})`}>
+          <circle cx={0} cy={0} r={r} fill={P.farRidge} stroke={P.leafHi} strokeWidth={3} opacity={0.88} />
+          <circle cx={-r * 0.24} cy={-r * 0.22} r={r * 0.55} fill={rimGlow} opacity={0.18} />
           {i % 2 === 0 && (
-            <ellipse cx={0} cy={0} rx={r * 1.9} ry={r * 0.42} fill="none" stroke={P.sunCore} strokeWidth={6} opacity={0.55} />
+            <ellipse cx={0} cy={0} rx={r * 2.05} ry={r * 0.44} fill="none" stroke={P.sunCore} strokeWidth={6} opacity={0.55} />
           )}
         </g>,
       );
@@ -463,52 +618,52 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
           <stop offset="0" stopColor={P.grassA} />
           <stop offset="1" stopColor={P.grassB} />
         </linearGradient>
+        <linearGradient id="bm-haze-veil" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor={P.skyLow} stopOpacity={0} />
+          <stop offset="0.6" stopColor={P.skyLow} stopOpacity={0.34} />
+          <stop offset="1" stopColor={P.skyMid} stopOpacity={0.08} />
+        </linearGradient>
       </defs>
 
-      {/* 1. Sky + Stars + Sun/Moon/Eclipse + Rays */}
+      {/* 1. Sky / Studio Gradient + Far Depth Architecture (0.18x) */}
       <g transform={`translate(0 ${skyTy})`}>
         <rect x={-1200} y={-1400} width={3600} height={3200} fill="url(#bm-sky)" />
+        {(P.architecture === "studio" || P.architecture === "grid") && (
+          <ellipse cx={540 - cam.camX * 0.03} cy={groundY - 460} rx={760} ry={540} fill="url(#bm-glow)" opacity={0.26} />
+        )}
         {starOpacity > 0.02 &&
-          Array.from({ length: 40 }, (_, i) => (
+          Array.from({ length: 56 }, (_, i) => (
             <circle
               key={i}
               cx={-300 + hash(i, 3) * 1800}
-              cy={-400 + hash(i, 4) * 1100}
-              r={1.5 + hash(i, 5) * 2.4}
+              cy={-400 + hash(i, 4) * 1400}
+              r={1.5 + hash(i, 5) * 2.5}
               fill="#f8fafc"
-              opacity={starOpacity * (0.55 + 0.45 * Math.sin(frame * 0.14 + i))}
+              opacity={starOpacity * (0.45 + 0.55 * Math.sin(frame * 0.09 + i))}
             />
           ))}
-        {celestialBody !== "none" && (
+        {(isOutdoorHills || P.architecture === "sacred") && celestialBody !== "none" && (
           <g>
-            <circle cx={sunX} cy={sunY} r={sunR * 4.8} fill="url(#bm-glow)" opacity={0.6 + 0.25 * timeMood} />
-            <g transform={`translate(${sunX} ${sunY}) rotate(${frame * 0.18})`} style={{ mixBlendMode: "screen" }}>
-              {Array.from({ length: 12 }, (_, i) => {
-                const a = (i / 12) * Math.PI * 2;
-                const w = 0.08;
-                const r = 1600;
-                return (
-                  <polygon
-                    key={i}
-                    points={`0,0 ${Math.cos(a - w) * r},${Math.sin(a - w) * r} ${Math.cos(a + w) * r},${Math.sin(a + w) * r}`}
-                    fill={P.sunGlow}
-                    opacity={0.14 + 0.1 * timeMood}
-                  />
-                );
-              })}
-            </g>
-            <circle cx={sunX} cy={sunY} r={sunR} fill={P.sunCore} />
+            <circle cx={sunX} cy={sunY} r={sunR * 4.2} fill="url(#bm-glow)" opacity={0.38 + 0.18 * timeMood} />
+            {celestialBody === "divine_beam" && (
+              <polygon points={`${sunX - 90},-600 ${sunX + 90},-600 ${sunX + 260},${groundY + 120} ${sunX - 260},${groundY + 120}`} fill={P.sunGlow} opacity={0.16} />
+            )}
+            <circle cx={sunX} cy={sunY} r={sunR} fill={P.sunCore} opacity={isOutdoorHills ? 1 : 0.72} />
             {celestialBody === "solar_eclipse" && (
               <circle cx={sunX + 6} cy={sunY - 4} r={sunR * 0.88} fill="#090714" />
-            )}
-            {celestialBody === "divine_beam" && (
-              <polygon points={`${sunX - 90},-600 ${sunX + 90},-600 ${sunX + 260},${groundY + 120} ${sunX - 260},${groundY + 120}`} fill={P.sunGlow} opacity={0.18} />
             )}
           </g>
         )}
       </g>
 
-      {/* 2. Parallax clouds / nebula puffs */}
+      {farItems.length > 0 && (
+        <g transform={`translate(0 ${cam.camY * 0.32})`}>{farItems}</g>
+      )}
+
+      {/* Atmospheric depth veil separating far background from midground */}
+      <rect x={-1200} y={groundY - 760 + cam.camY * 0.42} width={3600} height={820} fill="url(#bm-haze-veil)" />
+
+      {/* 2. Parallax clouds ONLY on outdoor landscapes */}
       {cloudLayers.map((L) => (
         <g key={L.key} transform={`translate(0 ${cam.camY * (0.25 + L.p)})`} opacity={L.a}>
           {Array.from({ length: L.n }, (_, i) => {
@@ -531,20 +686,20 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
         </g>
       ))}
 
-      {/* 3. Birds / distant motion */}
-      {!P.isNight && (
+      {/* 3. Birds ONLY on bright daytime outdoor landscapes */}
+      {isOutdoorHills && !P.isNight && (
         <g transform={`translate(0 ${cam.camY * 0.35})`}>
-          {Array.from({ length: 6 }, (_, i) => {
-            const x = mod(320 + i * 160 - cam.camX * 0.09 + frame * (2.2 + wind * 5), 2200) - 400;
-            const y = 440 + (i % 3) * 70 + Math.sin(frame * 0.07 + i) * 16;
-            const flap = Math.sin(frame * 0.28 + i * 1.4);
+          {Array.from({ length: 5 }, (_, i) => {
+            const x = mod(320 + i * 160 - cam.camX * 0.09 + frame * (2.0 + wind * 4), 2200) - 400;
+            const y = 440 + (i % 3) * 70 + Math.sin(frame * 0.07 + i) * 14;
+            const flap = Math.sin(frame * 0.25 + i * 1.4);
             return (
               <path
                 key={i}
                 transform={`translate(${x} ${y})`}
-                d={`M -28 ${-3 * flap} Q -14 ${-20 * flap - 3} 0 0 Q 14 ${-20 * flap - 3} 28 ${-3 * flap}`}
+                d={`M -26 ${-3 * flap} Q -13 ${-18 * flap - 3} 0 0 Q 13 ${-18 * flap - 3} 26 ${-3 * flap}`}
                 stroke={P.fgDark}
-                strokeWidth={5}
+                strokeWidth={4.5}
                 fill="none"
                 strokeLinecap="round"
               />
@@ -553,36 +708,82 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
         </g>
       )}
 
-      {/* 4. Mountain / horizon ridges */}
-      <g transform={`translate(0 ${cam.camY * 0.5})`}>
-        <path d={far.d} fill={P.farRidge} />
-        <path d={near.d} fill={P.nearRidge} />
-        <path d={hills.d} fill={P.hill} />
-      </g>
+      {/* 4. Mountain ridges ONLY on outdoor landscape biomes */}
+      {isOutdoorHills && (
+        <g transform={`translate(0 ${cam.camY * 0.5})`}>
+          <path d={far.d} fill={P.farRidge} />
+          <path d={near.d} fill={P.nearRidge} />
+          <path d={hills.d} fill={P.hill} />
+        </g>
+      )}
 
-      {/* 5. Midground swaying biome structures */}
+      {/* 5. Midground structures */}
       <g transform={`translate(0 ${cam.camY * 0.7})`}>{midItems}</g>
 
-      {/* 6. Ground & trail */}
-      <g transform={`translate(0 ${cam.camY})`}>
-        <rect x={-1200} y={groundY - 95} width={3600} height={1600} fill="url(#bm-meadow)" />
-        <rect x={-1200} y={groundY - 110} width={3600} height={42} fill={P.haze} opacity={0.18} />
-        <path d={trailD} fill={P.trail} />
-        <path
-          d={"M " + trailTop.map(([x, y]) => `${x} ${y.toFixed(1)}`).join(" L ")}
-          fill="none"
-          stroke={P.trailEdge}
-          strokeWidth={5}
-          opacity={0.65}
-        />
-        {tufts}
-      </g>
+      {/* 6. Ground / Perspective Stage Floor tailored to architecture */}
+      {P.architecture !== "cosmos" && (
+        <g transform={`translate(0 ${cam.camY})`}>
+          <rect x={-1200} y={groundY - 60} width={3600} height={1600} fill="url(#bm-meadow)" />
+          <line
+            x1={-1200}
+            y1={groundY - 60}
+            x2={2400}
+            y2={groundY - 60}
+            stroke={P.trailEdge}
+            strokeWidth={P.architecture === "grid" || P.architecture === "studio" ? 3 : 5}
+            opacity={P.architecture === "studio" ? 0.38 : 0.7}
+          />
+          {!isOutdoorHills && (
+            <g opacity={P.architecture === "grid" ? 0.34 : 0.18}>
+              {[0.14, 0.34, 0.62, 0.92].map((row, rIdx) => (
+                <line
+                  key={`hr-${rIdx}`}
+                  x1={-1200}
+                  y1={groundY - 60 + row * 520}
+                  x2={2400}
+                  y2={groundY - 60 + row * 520}
+                  stroke={P.architecture === "grid" ? P.trailEdge : rimGlow}
+                  strokeWidth={2}
+                />
+              ))}
+              {Array.from({ length: 18 }, (_, gi) => {
+                const spacing = 190;
+                const gx = ((gi * spacing - (cam.camX * 0.75) % spacing) - 400);
+                return (
+                  <line
+                    key={`vr-${gi}`}
+                    x1={gx}
+                    y1={groundY - 60}
+                    x2={gx + (gx - 540) * 0.65}
+                    y2={groundY + 760}
+                    stroke={P.architecture === "grid" ? P.trailEdge : rimGlow}
+                    strokeWidth={2}
+                  />
+                );
+              })}
+            </g>
+          )}
+          {isOutdoorHills && (
+            <>
+              <path d={trailD} fill={P.trail} />
+              <path
+                d={"M " + trailTop.map(([x, y]) => `${x} ${y.toFixed(1)}`).join(" L ")}
+                fill="none"
+                stroke={P.trailEdge}
+                strokeWidth={5}
+                opacity={0.65}
+              />
+              {tufts}
+            </>
+          )}
+        </g>
+      )}
     </g>
   );
 };
 
 /**
- * Blurred fast-moving foreground depth silhouettes (rendered over actors/FX).
+ * Blurred fast-moving foreground depth framing (1.85x parallax) tailored per stage world.
  */
 export const BiomeForeground: React.FC<{
   frame: number;
@@ -592,32 +793,66 @@ export const BiomeForeground: React.FC<{
   cam: StageCamera;
 }> = ({ frame, atmosphere, timeMood, wind, cam }) => {
   const P = resolveBiomePalette(atmosphere, timeMood);
-  const p = 1.9;
-  const sp = 560;
-  const i0 = Math.floor((cam.camX * p - 700) / sp);
-  const i1 = Math.ceil((cam.camX * p + 1900) / sp);
+  const p = 1.85;
+  const sp = P.architecture === "trees" ? 560 : 860;
+  const i0 = Math.floor((cam.camX * p - 900) / sp);
+  const i1 = Math.ceil((cam.camX * p + 2100) / sp);
+
   return (
-    <g transform={`translate(0 ${cam.camY * 1.15})`} style={{ filter: "blur(3.2px)" }}>
+    <g transform={`translate(0 ${cam.camY * 1.15})`} style={{ filter: "blur(5px)" }} opacity={P.architecture === "trees" ? 1 : 0.78}>
       {Array.from({ length: i1 - i0 + 1 }, (_, idx) => {
         const i = i0 + idx;
-        const x = i * sp + hash(i, 91) * 200 - cam.camX * p;
-        const s = lerp(0.85, 1.5, hash(i, 92));
-        const sway = -wind * 11 + Math.sin(frame * 0.14 + i) * 4;
+        const x = i * sp + hash(i, 91) * 180 - cam.camX * p;
+        const s = lerp(0.85, 1.35, hash(i, 92));
+
+        if (P.architecture === "trees") {
+          const sway = -wind * 11 + Math.sin(frame * 0.14 + i) * 4;
+          return (
+            <g key={i} transform={`translate(${x} 1995) scale(${s})`}>
+              {Array.from({ length: 7 }, (__, b) => {
+                const bx = (b - 3) * 34;
+                const h = 140 + 100 * hash(i * 11 + b, 93);
+                return (
+                  <path
+                    key={b}
+                    d={`M ${bx - 15} 0 Q ${bx + sway * 0.4} ${-h * 0.6} ${bx + sway} ${-h} Q ${bx + sway * 0.4 + 8} ${-h * 0.5} ${bx + 16} 0 Z`}
+                    fill={P.fgDark}
+                  />
+                );
+              })}
+              <ellipse cx={0} cy={0} rx={190} ry={65} fill={P.fgDark} />
+            </g>
+          );
+        }
+
+        if (P.architecture === "cosmos") {
+          const y = 320 + hash(i, 94) * 1300;
+          return (
+            <circle
+              key={i}
+              cx={x}
+              cy={y}
+              r={26 + hash(i, 95) * 38}
+              fill={P.haze}
+              opacity={0.14}
+            />
+          );
+        }
+
+        // Flanking foreground architectural pillars / frame silhouettes (out of focus at 1.85x)
+        const h = 420 + hash(i, 96) * 520;
+        const w = 68 + hash(i, 97) * 56;
         return (
-          <g key={i} transform={`translate(${x} 1995) scale(${s})`}>
-            {Array.from({ length: 7 }, (__, b) => {
-              const bx = (b - 3) * 34;
-              const h = 140 + 100 * hash(i * 11 + b, 93);
-              return (
-                <path
-                  key={b}
-                  d={`M ${bx - 15} 0 Q ${bx + sway * 0.4} ${-h * 0.6} ${bx + sway} ${-h} Q ${bx + sway * 0.4 + 8} ${-h * 0.5} ${bx + 16} 0 Z`}
-                  fill={P.fgDark}
-                />
-              );
-            })}
-            <ellipse cx={0} cy={0} rx={190} ry={65} fill={P.fgDark} />
-          </g>
+          <rect
+            key={i}
+            x={x - w / 2}
+            y={1960 - h}
+            width={w}
+            height={h}
+            rx={10}
+            fill={P.fgDark}
+            opacity={0.62}
+          />
         );
       })}
     </g>

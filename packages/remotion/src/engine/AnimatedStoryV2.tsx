@@ -17,23 +17,29 @@ import {
   useVideoConfig,
 } from "remotion";
 import {
+  regionToXPercent,
   resolvePhraseTriggerFrame,
-  sanitizeVectorSvg,
+  type CharacterArchetype,
+  type CharacterEmotion,
+  type CharacterPose,
   type RemotionSceneProp,
   type RemotionVideoProps,
+  type ScenePropSlot,
+  type ScreenRegion,
   type SfxCue,
   type StoryAtmosphere,
   type WeatherEffect,
   type WordTiming,
 } from "@video-gen/shared";
-import { AnimatedStageBackdrop } from "../components/AnimatedStageBackdrop.js";
 import { SvgMotionStyleBackdrop } from "../components/SvgMotionStyles.js";
+import { computeLipSyncOpen } from "./AlexRigV2.js";
 import { AnimatedCaptionsV2 } from "./AnimatedCaptionsV2.js";
-import { type StageCamera } from "./BiomeStage.js";
+import { BiomeBackStage, BiomeForeground, type StageCamera } from "./BiomeStage.js";
+import { EditorialSilhouette } from "./EditorialSilhouette.js";
 import { MotionGraphicsOverlay } from "./MotionGraphicsOverlay.js";
-import { MultiLayerSvgStage } from "./MultiLayerSvgStage.js";
+import { PropInteractionStage } from "./PropInteractionStage.js";
 import { StageColorGrade, WeatherAndFx } from "./WeatherAndFx.js";
-import { clamp, easeInOut } from "./math.js";
+import { clamp, easeInOut, easeOut, lerp } from "./math.js";
 
 const TRANSITION_FRAMES = 8;
 
@@ -48,22 +54,17 @@ function getSfxSrc(cue?: SfxCue): string | null {
   }
 }
 
-function inferWeather(atmosphere: StoryAtmosphere, explicit?: WeatherEffect): WeatherEffect {
-  if (explicit) return explicit;
-  if (atmosphere === "nature_horizon") return "leaves";
-  if (atmosphere === "dawn_battle" || atmosphere === "night_camp") return "embers";
-  if (atmosphere === "sacred_light" || atmosphere === "space_cosmos") return "sparks";
-  return "windy";
+function inferWeather(_atmosphere: StoryAtmosphere, explicit?: WeatherEffect): WeatherEffect {
+  return explicit ?? "clear";
 }
 
 function inferAtmosphereFromMood(mood: string): StoryAtmosphere {
   switch (mood) {
     case "celestial": return "sacred_light";
-    case "tech": return "city_modern";
-    case "mystery": return "night_camp";
+    case "tech": return "cyber_grid";
+    case "mystery": return "space_cosmos";
     case "nature": return "nature_horizon";
-    case "energy": return "dawn_battle";
-    default: return "ancient_gate";
+    default: return "studio_minimal";
   }
 }
 
@@ -80,6 +81,8 @@ const StorySceneV2: React.FC<{
   const duration = Math.max(1, scene.endFrame - scene.startFrame);
   const ratio = clamp(frame / duration);
   const globalFrame = scene.startFrame + frame;
+  const currentMs = (globalFrame / fps) * 1000;
+  const speechOpen = computeLipSyncOpen(words, currentMs);
 
   const anim = scene.animation ?? {
     narratorVisible: false,
@@ -88,7 +91,7 @@ const StorySceneV2: React.FC<{
     emotion: "calm" as const,
     actors: [],
     visualStyle: "flat_vector" as const,
-    celestialBody: "none" as const,
+    celestialBody: "sun_rays" as const,
     sceneProp: "none" as const,
     crowdCount: 0,
     svgMotif: "story_spark" as const,
@@ -102,6 +105,7 @@ const StorySceneV2: React.FC<{
     actionBeats: [],
   };
 
+  // Resolve active intra-scene keyframe beat
   const beats = anim.actionBeats ?? [];
   let activeBeat = beats[0];
   for (let i = 0; i < beats.length; i++) {
@@ -109,70 +113,193 @@ const StorySceneV2: React.FC<{
   }
 
   const atmosphere: StoryAtmosphere = anim.atmosphere ?? inferAtmosphereFromMood(anim.mood);
-  const wind = activeBeat?.wind ?? anim.windIntensity ?? (atmosphere === "nature_horizon" ? 0.35 : 0.2);
-  const quake = activeBeat?.quake ?? anim.quakeIntensity ?? (anim.cameraMove === "shake_impact" ? 0.85 : 0);
+  const wind = activeBeat?.wind ?? anim.windIntensity ?? 0.14;
+  const quake = 0;
   const weather = inferWeather(atmosphere, anim.weather);
-  const timeMood = anim.timeMood ?? (anim.mood === "dramatic" || anim.mood === "energy" ? 0.45 : 0.15);
+  const timeMood = anim.timeMood ?? 0.12;
+
+  // Build actors ONLY when explicit actors or character entities exist (never force Alex)
+  const charEntities = (anim.entities ?? []).filter((e) => e.kind === "character");
+  const actors =
+    anim.actors && anim.actors.length > 0
+      ? anim.actors.filter((a) => a.archetype !== "none")
+      : charEntities.length > 0
+        ? charEntities.map((ent, idx) => ({
+            id: ent.id || `ent-${idx}`,
+            archetype: (ent.archetype && ent.archetype !== "none" && ent.archetype !== "alex"
+              ? ent.archetype
+              : "narrator") as CharacterArchetype,
+            pose: (ent.pose ?? anim.characterPose ?? "explaining") as CharacterPose,
+            emotion: (ent.emotion ?? anim.emotion ?? "calm") as CharacterEmotion,
+            handProp: "none" as const,
+            xPercent: regionToXPercent(ent.region),
+            yPercent: 70,
+            scale: idx === 0 ? 1 : 0.92,
+            flipX: ent.region === "right" || ent.region === "upper_right",
+            accentTint: undefined,
+          }))
+        : anim.character && anim.character !== "none" && anim.character !== "alex"
+          ? [
+              {
+                id: "lead-char",
+                archetype: anim.character as CharacterArchetype,
+                pose: (activeBeat?.pose ?? anim.characterPose ?? "explaining") as CharacterPose,
+                emotion: (activeBeat?.emotion ?? anim.emotion ?? "calm") as CharacterEmotion,
+                handProp: "none" as const,
+                xPercent: 48,
+                yPercent: 70,
+                scale: 1,
+                flipX: false,
+                accentTint: undefined,
+              },
+            ]
+          : [];
+
+  const leadActor = actors[0];
+  const leadPose = (activeBeat?.pose ?? leadActor?.pose ?? anim.characterPose ?? "explaining") as CharacterPose;
+  const isRunning = leadActor ? (leadPose === "running" || anim.shotType === "dynamic_action") : anim.svgMotion === "walk_bob";
+  const isWalking = leadActor ? leadPose === "walking" : false;
+  const isMoving = isRunning || isWalking;
 
   const isWide = width > height;
   const groundY = isWide ? height * 0.82 : height * 0.74;
-  const isRunning = anim.shotType === "dynamic_action" || anim.svgMotion === "walk_bob";
-  const isMoving = isRunning;
-  const camX = globalFrame * (isRunning ? 28 : 4);
 
-  const camMove = activeBeat?.cameraMove ?? anim.cameraMove ?? "parallax_float";
+  // Multi-axis 2.5D camera beats (chained per-scene pan, tilt, dolly_forward, zoom_out)
+  const camBeats = anim.cameraBeats ?? [];
+  const activeCamBeat = camBeats.find((cb) => ratio >= cb.startRatio && ratio <= cb.endRatio) ?? camBeats[camBeats.length - 1];
+  const camIntent = anim.cameraIntent;
+  const camMove = activeBeat?.cameraMove ?? activeCamBeat?.move ?? camIntent?.move ?? anim.cameraMove ?? "parallax_float";
+  const windowStart = activeCamBeat?.startRatio ?? camIntent?.startRatio ?? 0;
+  const windowEnd = activeCamBeat?.endRatio ?? camIntent?.endRatio ?? 1;
+  const camRatio = clamp((ratio - windowStart) / Math.max(0.12, windowEnd - windowStart));
+  const camStrength = activeCamBeat?.strength ?? camIntent?.strength ?? 0.72;
+
   const baseZoom =
     anim.shotType === "close_up"
-      ? 1.18
+      ? 1.54
       : anim.shotType === "establishing_wide"
-        ? 0.98
+        ? 0.94
         : anim.shotType === "low_angle_hero"
-          ? 1.08
-          : 1.02;
+          ? 1.22
+          : camMove === "pan_left" || camMove === "pan_right" || camMove === "tilt_up" || camMove === "tilt_down"
+            ? 1.22
+            : 1.04;
 
   const moveZoomDelta =
-    camMove === "punch_in"
-      ? interpolate(ratio, [0, 1], [0.97, 1.14], { easing: easeInOut })
-      : camMove === "zoom_out"
-        ? interpolate(ratio, [0, 1], [1.14, 0.98], { easing: easeInOut })
-        : 1.0;
+    camMove === "dolly_forward"
+      ? interpolate(camRatio, [0, 1], [0.98, 1.02 + 0.64 * camStrength], { easing: easeInOut })
+      : camMove === "punch_in"
+        ? interpolate(camRatio, [0, 1], [0.98, 1.02 + 0.44 * camStrength], { easing: easeInOut })
+        : camMove === "zoom_out" || camMove === "pull_back"
+          ? interpolate(camRatio, [0, 1], [1.02 + 0.46 * camStrength, 0.96], { easing: easeInOut })
+          : 1.0;
 
-  const zoom = baseZoom * moveZoomDelta;
+  // Hook punch-in & zoom_through/whip_pan entrance energy
+  const hookBoost =
+    sceneIndex === 0 && (anim.hookImpact ?? true) && frame < 16
+      ? interpolate(frame, [0, 16], [0.24, 0], { easing: easeOut })
+      : 0;
+  const zoomThroughBoost =
+    anim.semanticTransition === "zoom_through" && frame < 10
+      ? interpolate(frame, [0, 10], [0.28, 0], { easing: easeOut })
+      : 0;
+  const whipPanOffset =
+    anim.semanticTransition === "whip_pan" && frame < 8
+      ? interpolate(frame, [0, 8], [width * 0.34, 0], { easing: easeOut })
+      : 0;
+
+  const zoom = baseZoom * moveZoomDelta + hookBoost + zoomThroughBoost;
+
   const panOffsetX =
-    camMove === "pan_left"
-      ? interpolate(ratio, [0, 1], [44, -44])
+    (camMove === "pan_left"
+      ? interpolate(camRatio, [0, 1], [290 * camStrength, -290 * camStrength], { easing: easeInOut })
       : camMove === "pan_right"
-        ? interpolate(ratio, [0, 1], [-44, 44])
-        : noise2D("pan-float", globalFrame * 0.012, sceneIndex) * 14;
+        ? interpolate(camRatio, [0, 1], [-290 * camStrength, 290 * camStrength], { easing: easeInOut })
+        : noise2D("pan-float", globalFrame * 0.015, sceneIndex) * 28) + whipPanOffset;
 
-  const shakeAmp = quake * 18 + (anim.visualFx === "shockwave_ring" ? 6 : 0);
-  const shakeX = shakeAmp * noise2D("sx", globalFrame * 0.75, 1);
-  const shakeY = shakeAmp * noise2D("sy", globalFrame * 0.75, 2);
-  const roll = quake * 1.2 * noise2D("sr", globalFrame * 0.5, 3);
+  const tiltOffsetY =
+    camMove === "tilt_up"
+      ? interpolate(camRatio, [0, 1], [-230 * camStrength, 230 * camStrength], { easing: easeInOut })
+      : camMove === "tilt_down"
+        ? interpolate(camRatio, [0, 1], [220 * camStrength, -220 * camStrength], { easing: easeInOut })
+        : leadPose === "looking_up"
+          ? interpolate(ratio, [0, 0.5, 1], [0, 180, 110])
+          : 12 * Math.sin(frame * 0.05);
+
+  const worldSpeed = isRunning ? 38 : isWalking ? 14 : 3.2;
+  const panWorldShift =
+    camMove === "pan_left"
+      ? interpolate(camRatio, [0, 1], [-220 * camStrength, 220 * camStrength], { easing: easeInOut })
+      : camMove === "pan_right"
+        ? interpolate(camRatio, [0, 1], [220 * camStrength, -220 * camStrength], { easing: easeInOut })
+        : 0;
+  const camX = globalFrame * worldSpeed + panWorldShift;
+  const camY = tiltOffsetY;
+
+  const shakeX = 0;
+  const shakeY = 0;
+  const roll = 0;
+
+  const propEntity = (anim.entities ?? []).find((e) => e.kind === "object" || e.kind === "graphic");
+  const propRegion: ScreenRegion =
+    propEntity?.region ?? (leadActor && leadActor.xPercent < 44 ? "upper_right" : "upper_left");
+
+  const resolvedPropSlots: ScenePropSlot[] =
+    anim.svgProps && anim.svgProps.length > 0
+      ? anim.svgProps
+      : anim.svgMarkup && (!anim.motionGraphic || anim.motionGraphic.kind === "none")
+        ? [
+            {
+              id: `legacy-${scene.id}`,
+              label: anim.entities?.find((e) => e.kind === "object")?.label || "objeto",
+              region: propRegion,
+              xPercent: propRegion === "left" || propRegion === "upper_left" ? 32 : propRegion === "right" || propRegion === "upper_right" ? 68 : 50,
+              yPercent: propRegion.startsWith("upper") ? 36 : actors.length > 0 ? 44 : 46,
+              scale: 1,
+              motion: anim.svgMotion ?? "float",
+              svgMarkup: anim.svgMarkup,
+            },
+          ]
+        : [];
+
+  const targetRegion = activeCamBeat?.targetRegion ?? camIntent?.targetRegion ?? propRegion;
+  const defaultFocusX = leadActor?.xPercent ?? resolvedPropSlots[0]?.xPercent ?? 50;
+  const focusXPercent =
+    activeCamBeat || camIntent
+      ? lerp(defaultFocusX, regionToXPercent(targetRegion), 0.72)
+      : defaultFocusX;
+  const focusX = width * (focusXPercent / 100);
+  const focusY =
+    targetRegion.startsWith("upper")
+      ? height * 0.38
+      : actors.length === 0 && resolvedPropSlots.length > 0
+        ? height * 0.46
+        : anim.shotType === "close_up"
+          ? groundY - 260
+          : groundY - 190;
 
   const cam: StageCamera = {
     camX,
-    camY: 0,
+    camY,
     zoom,
-    focusX: width * 0.5,
-    focusY: height * 0.5,
+    focusX,
+    focusY,
     outX: width * 0.5 + panOffsetX,
-    outY: height * 0.5,
+    outY: anim.shotType === "close_up" ? height * 0.52 : height * 0.58 + tiltOffsetY * 0.38,
     shakeX,
     shakeY,
     roll,
   };
 
-  const flash =
-    anim.visualFx === "lightning" && frame % 28 < 3
-      ? 0.55
-      : anim.visualFx === "light_burst" && frame < 10
-        ? (1 - frame / 10) * 0.35
-        : 0;
+  const camTransform = `translate(${cam.outX + cam.shakeX} ${cam.outY + cam.shakeY}) rotate(${cam.roll}) scale(${cam.zoom}) translate(${-cam.focusX} ${-cam.focusY})`;
 
+  const flash = 0;
+
+  // Trigger timing synchronized to actual spoken triggerPhrase
   const minEntryFrame = sceneIndex > 0 ? Math.min(8, Math.max(2, Math.floor(duration * 0.1))) : 0;
   const badgeText = activeBeat?.callout || anim.calloutBadge;
-  const phraseTriggerFrame = resolvePhraseTriggerFrame({
+
+  const rawPhraseTriggerFrame = resolvePhraseTriggerFrame({
     words,
     sceneStartMs: (scene.startFrame / fps) * 1000,
     sceneEndMs: (scene.endFrame / fps) * 1000,
@@ -181,6 +308,11 @@ const StorySceneV2: React.FC<{
     defaultDelayFrames: minEntryFrame,
     minFrame: minEntryFrame,
   });
+  // Cap entry delay at ~42% of scene duration so charts/badges always remain readable
+  const phraseTriggerFrame = Math.min(
+    rawPhraseTriggerFrame,
+    Math.max(minEntryFrame, Math.floor(duration * 0.42)),
+  );
   const badgeActiveFrame = frame - phraseTriggerFrame;
   const badgePop =
     badgeActiveFrame < 0
@@ -194,12 +326,6 @@ const StorySceneV2: React.FC<{
   );
   const hasRealInfographic =
     anim.visualStyle === "infographics" && (anim.infographicData?.length ?? 0) > 0;
-  const hasSvgLayers = Boolean(
-    sanitizeVectorSvg(anim.sceneBackgroundSvg ?? "") ||
-      sanitizeVectorSvg(anim.midgroundSvg ?? "") ||
-      sanitizeVectorSvg(anim.svgMarkup ?? "") ||
-      sanitizeVectorSvg(anim.foregroundSvg ?? ""),
-  );
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#070b1a" }}>
@@ -222,26 +348,7 @@ const StorySceneV2: React.FC<{
           hasActors={false}
           suppressMotif={false}
         />
-      ) : hasSvgLayers ? (
-        <MultiLayerSvgStage
-          sceneId={`${scene.id}-${sceneIndex}`}
-          width={width}
-          height={height}
-          backgroundSvg={anim.sceneBackgroundSvg}
-          midgroundSvg={anim.midgroundSvg}
-          subjectSvg={anim.svgMarkup}
-          foregroundSvg={anim.foregroundSvg}
-          svgMotion={anim.svgMotion}
-          camPanX={panOffsetX}
-          camZoom={zoom}
-          shakeX={shakeX}
-          shakeY={shakeY}
-          rollDeg={roll}
-          captionsAtTop={captionsAtTop}
-        />
-      ) : (
-        <AnimatedStageBackdrop mood={anim.mood} accentColor={anim.accentColor || "#FACC15"} />
-      )}
+      ) : null}
 
       <svg
         width={width}
@@ -249,20 +356,96 @@ const StorySceneV2: React.FC<{
         viewBox={`0 0 ${width} ${height}`}
         style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 24 }}
       >
-        <WeatherAndFx
-          frame={globalFrame}
-          atmosphere={atmosphere}
-          timeMood={timeMood}
-          weather={weather}
-          wind={wind}
-          quake={quake}
-          isMoving={isMoving}
-          isRunning={isRunning}
-          groundY={groundY}
-          visualFx={anim.visualFx ?? "none"}
-          accentColor={anim.accentColor || "#FACC15"}
-          cam={cam}
-        />
+        {!hasExternalMedia && !hasRealInfographic && (
+          <g transform={camTransform}>
+            <BiomeBackStage
+              frame={globalFrame}
+              atmosphere={atmosphere}
+              celestialBody={anim.celestialBody ?? "sun_rays"}
+              timeMood={timeMood}
+              wind={wind}
+              quake={quake}
+              groundY={groundY}
+              cam={cam}
+              accentColor={anim.accentColor || "#FACC15"}
+            />
+
+            <g transform={`translate(0 ${cam.camY})`}>
+              {actors.map((actor, idx) => {
+                const ax = width * ((actor.xPercent ?? 50) / 100);
+                const pose = (idx === 0 ? leadPose : actor.pose) as CharacterPose;
+                const emotion = (idx === 0 && activeBeat?.emotion
+                  ? activeBeat.emotion
+                  : actor.emotion ?? anim.emotion ?? "calm") as CharacterEmotion;
+                const charScale = (actor.scale ?? 1) * (isWide ? 0.78 : 0.94);
+                const isLead = idx === 0;
+                return (
+                  <g key={actor.id}>
+                    <ellipse
+                      cx={ax + 12}
+                      cy={groundY + 10}
+                      rx={125 * charScale}
+                      ry={18 * charScale}
+                      fill="#120922"
+                      opacity={0.32}
+                    />
+                    <EditorialSilhouette
+                      frame={globalFrame + idx * 11}
+                      x={ax}
+                      groundY={groundY}
+                      archetype={actor.archetype}
+                      pose={pose}
+                      emotion={emotion}
+                      speechOpen={isLead ? speechOpen : 0}
+                      flipX={actor.flipX}
+                      scale={charScale}
+                      handProp={actor.handProp}
+                      accentTint={actor.accentTint}
+                      idPrefix={`act-${scene.id}-${idx}`}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+
+            {resolvedPropSlots.length > 0 && (
+              <PropInteractionStage
+                localFrame={frame}
+                durationInFrames={duration}
+                triggerOffsetFrames={phraseTriggerFrame}
+                width={width}
+                height={height}
+                groundY={groundY}
+                props={resolvedPropSlots}
+                interaction={anim.propInteraction ?? "none"}
+                accentColor={anim.accentColor || "#FACC15"}
+              />
+            )}
+
+            <WeatherAndFx
+              frame={globalFrame}
+              atmosphere={atmosphere}
+              timeMood={timeMood}
+              weather={weather}
+              wind={wind}
+              quake={quake}
+              isMoving={isMoving}
+              isRunning={isRunning}
+              groundY={groundY}
+              visualFx={anim.visualFx ?? "none"}
+              accentColor={anim.accentColor || "#FACC15"}
+              cam={cam}
+            />
+
+            <BiomeForeground
+              frame={globalFrame}
+              atmosphere={atmosphere}
+              timeMood={timeMood}
+              wind={wind}
+              cam={cam}
+            />
+          </g>
+        )}
 
         <MotionGraphicsOverlay
           localFrame={frame}
@@ -271,6 +454,9 @@ const StorySceneV2: React.FC<{
           spec={anim.motionGraphic}
           sceneProp={anim.sceneProp}
           propText={anim.propText}
+          propSvgMarkup={resolvedPropSlots.length === 0 ? anim.svgMarkup : undefined}
+          propRegion={propRegion}
+          svgMotion={anim.svgMotion}
           accentColor={anim.accentColor || "#FACC15"}
           viewportWidth={width}
           viewportHeight={height}
@@ -311,7 +497,8 @@ const StorySceneV2: React.FC<{
 };
 
 /**
- * Full 2.5D animated storytelling composition powered by AlexRigV2 + BiomeStage + MotionGraphicsOverlay.
+ * Semantic 2.5D animated storytelling composition combining CharacterRigV2,
+ * BiomeStage, unboxed object props / MotionGraphicsOverlay, and synced captions.
  */
 export const AnimatedStoryV2: React.FC<RemotionVideoProps> = (props) => {
   const frame = useCurrentFrame();
@@ -343,12 +530,15 @@ export const AnimatedStoryV2: React.FC<RemotionVideoProps> = (props) => {
           const baseDuration = Math.max(15, scene.endFrame - scene.startFrame);
           const isLast = idx === scenes.length - 1;
           const seqDuration = isLast ? baseDuration : baseDuration + TRANSITION_FRAMES;
+          const semTr = scene.animation?.semanticTransition ?? scene.transition;
           const presentation =
-            scene.transition === "slide"
+            semTr === "whip_pan" || semTr === "slide"
               ? slide({ direction: idx % 2 === 0 ? "from-right" : "from-left" })
-              : scene.transition === "fade"
+              : semTr === "fade" || semTr === "impact_flash"
                 ? fade()
                 : wipe({ direction: "from-left" });
+
+          const trDuration = semTr === "whip_pan" || semTr === "cut" ? 5 : TRANSITION_FRAMES;
 
           return (
             <React.Fragment key={scene.id}>
@@ -368,7 +558,7 @@ export const AnimatedStoryV2: React.FC<RemotionVideoProps> = (props) => {
                   presentation={presentation as any}
                   timing={springTiming({
                     config: { damping: 200 },
-                    durationInFrames: TRANSITION_FRAMES,
+                    durationInFrames: trDuration,
                   })}
                 />
               )}

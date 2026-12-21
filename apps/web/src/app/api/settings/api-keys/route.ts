@@ -93,6 +93,12 @@ export async function GET() {
 
   try {
     const { row, tableMissing } = await fetchUserApiKeysRow(supabase, user.id);
+    if (!tableMissing && !row) {
+      // Auto-provision user_api_keys record on first login/signup
+      await supabase
+        .from("user_api_keys")
+        .upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
+    }
     return NextResponse.json({
       migrationRequired: tableMissing,
       ...buildPublicStatus(row),

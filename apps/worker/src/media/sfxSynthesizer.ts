@@ -1,8 +1,8 @@
-import type { RemotionVideoProps } from "@video-gen/shared";
+import { resolvePhraseTriggerFrame, type RemotionVideoProps } from "@video-gen/shared";
 
 /**
- * Synthesizes a stereo 44.1 kHz PCM WAV SFX track locked to scene events:
- * ambient wind, footsteps for walking/running actors, camera whooshes, and quake impacts.
+ * Synthesizes a stereo 22.05 kHz PCM WAV SFX track locked to scene transitions,
+ * locomotion cadence, and semantic audioEvents synced via word timestamps.
  */
 export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
   const sr = 22050;
@@ -25,10 +25,99 @@ export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
     R[i]! += v * r * 1.414;
   };
 
+  const emitWhoosh = (startSample: number, panDir = 1, gain = 0.22) => {
+    const wLen = Math.floor(0.24 * sr);
+    for (let j = 0; j < wLen; j++) {
+      const u = j / wLen;
+      const env = Math.sin(Math.PI * u) ** 1.5;
+      add(startSample + j, noise() * env * gain, (u * 2 - 1) * 0.55 * panDir);
+    }
+  };
+
+  const emitWhip = (startSample: number, gain = 0.28) => {
+    const len = Math.floor(0.14 * sr);
+    for (let j = 0; j < len; j++) {
+      const u = j / len;
+      const t = j / sr;
+      const env = Math.sin(Math.PI * u) * Math.exp(-t * 8);
+      const tone = Math.sin(2 * Math.PI * (340 + 1600 * u) * t) * 0.35;
+      add(startSample + j, (noise() * 0.65 + tone) * env * gain, u * 1.4 - 0.7);
+    }
+  };
+
+  const emitRiser = (endSample: number, durSec = 0.55, gain = 0.24) => {
+    const len = Math.floor(durSec * sr);
+    const s0 = endSample - len;
+    let lp = 0;
+    for (let j = 0; j < len; j++) {
+      const u = j / len;
+      const cutoff = 180 + u * u * 2400;
+      const alpha = 1 - Math.exp((-2 * Math.PI * cutoff) / sr);
+      lp += alpha * (noise() - lp);
+      const env = Math.pow(u, 1.8) * (1 - Math.pow(Math.max(0, u - 0.94) / 0.06, 2));
+      const pitch = Math.sin(2 * Math.PI * (110 + 420 * u * u) * (j / sr)) * 0.22;
+      add(s0 + j, (lp * 0.7 + pitch) * env * gain, 0);
+    }
+  };
+
+  const emitBoom = (startSample: number, strength = 0.85) => {
+    const bLen = Math.floor(0.65 * sr);
+    for (let j = 0; j < bLen; j++) {
+      const t = j / sr;
+      const env = Math.exp(-t * 4.5);
+      const freq = 42 + 68 * Math.exp(-t * 14);
+      add(
+        startSample + j,
+        (Math.sin(2 * Math.PI * freq * t) * env * 0.55 + noise() * Math.exp(-t * 20) * 0.22) * strength,
+        0,
+      );
+    }
+  };
+
+  const emitDing = (startSample: number, bright = false, gain = 0.24) => {
+    const dLen = Math.floor(0.45 * sr);
+    const f1 = bright ? 1046.5 : 880;
+    const f2 = bright ? 1567.98 : 1318.5;
+    for (let j = 0; j < dLen; j++) {
+      const t = j / sr;
+      const env = Math.exp(-t * (bright ? 6.5 : 8.5));
+      const val =
+        Math.sin(2 * Math.PI * f1 * t) * 0.65 +
+        Math.sin(2 * Math.PI * f2 * t) * 0.35;
+      add(startSample + j, val * env * gain, bright ? 0.15 : -0.15);
+    }
+  };
+
+  const emitGasp = (startSample: number, gain = 0.2) => {
+    const gLen = Math.floor(0.28 * sr);
+    let bpPrev = 0;
+    for (let j = 0; j < gLen; j++) {
+      const u = j / gLen;
+      const env = Math.sin(Math.PI * u) ** 1.4;
+      const n = noise();
+      bpPrev += 0.28 * (n - bpPrev);
+      add(startSample + j, (n - bpPrev) * env * gain, 0);
+    }
+  };
+
+  const emitSteps = (startSec: number, endSec: number, periodSec: number, gain: number) => {
+    for (let ts = startSec, stepNum = 0; ts < endSec; ts += periodSec, stepNum++) {
+      const s0 = Math.floor(ts * sr);
+      const sLen = Math.floor(0.11 * sr);
+      const pan = stepNum % 2 === 0 ? 0.12 : -0.12;
+      for (let j = 0; j < sLen; j++) {
+        const t = j / sr;
+        const thud = Math.sin(2 * Math.PI * (125 - 520 * t) * t) * Math.exp(-t * 36);
+        const grit = noise() * Math.exp(-t * 65) * 0.22;
+        add(s0 + j, (thud * 0.75 + grit) * gain, pan);
+      }
+    }
+  };
+
   let lpWind = 0;
   const alphaWind = 1 - Math.exp((-2 * Math.PI * 520) / sr);
 
-  // Per-scene ambient wind + footsteps + impacts + transitions
+  // Per-scene ambient wind + footsteps + impacts + semantic audioEvents
   for (let sIdx = 0; sIdx < props.scenes.length; sIdx++) {
     const sc = props.scenes[sIdx]!;
     const tStart = sc.startFrame / fps;
@@ -43,53 +132,103 @@ export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
     const i0 = Math.max(0, Math.floor(tStart * sr));
     const i1 = Math.min(N, Math.ceil(tEnd * sr));
 
-    // Wind & optional quake bed
+    // Minimal ambient floor (zero unwanted quake rumble or stormy wind hiss)
     for (let i = i0; i < i1; i++) {
       const n = noise();
       lpWind += alphaWind * (n - lpWind);
-      const vWind = lpWind * (0.04 + 0.22 * wind * wind);
-      const t = i / sr;
-      const vQuake = quake > 0.2 ? Math.sin(2 * Math.PI * 44 * t) * 0.25 * quake * Math.exp(-(t - tStart) * 1.6) : 0;
-      add(i, vWind + vQuake, 0);
+      const roomGain = anim?.weather === "rain" ? 0.045 : 0.008;
+      add(i, lpWind * roomGain, 0);
     }
 
-    // Scene cut / transition whoosh
+    // Scene transition SFX matched to semanticTransition
     if (sIdx > 0) {
-      const wLen = Math.floor(0.24 * sr);
+      const tr = anim?.semanticTransition ?? sc.transition;
       const wStart = Math.max(0, i0 - Math.floor(0.08 * sr));
-      for (let j = 0; j < wLen; j++) {
-        const u = j / wLen;
-        const env = Math.sin(Math.PI * u) ** 1.5;
-        add(wStart + j, noise() * env * 0.18, (u * 2 - 1) * 0.5);
+      if (tr === "whip_pan") {
+        emitWhip(wStart);
+      } else if (tr === "zoom_through") {
+        emitWhoosh(wStart, -1, 0.22);
+      } else {
+        emitWhoosh(wStart, 1, 0.16);
       }
     }
 
-    // Quake impact boom
-    if (quake > 0.45) {
-      const bLen = Math.floor(0.65 * sr);
-      for (let j = 0; j < bLen; j++) {
-        const t = j / sr;
-        const env = Math.exp(-t * 4.5);
-        const freq = 42 + 65 * Math.exp(-t * 14);
-        add(i0 + j, (Math.sin(2 * Math.PI * freq * t) * env * 0.55 + noise() * Math.exp(-t * 20) * 0.2) * quake, 0);
-      }
+    // Crisp opening cue on scene 0 (smooth riser + chime, no earthquake boom)
+    if (sIdx === 0 && anim?.hookImpact) {
+      emitRiser(Math.min(N - 1, i0 + Math.floor(0.28 * sr)), 0.26, 0.16);
+      emitDing(i0 + Math.floor(0.28 * sr), true, 0.2);
     }
 
     // Footstep pulses synced to walking / running cadence
     if (isRunning || isWalking) {
-      const stepPeriod = isRunning ? 0.26 : 0.48;
-      const gain = isRunning ? 0.36 : 0.18;
-      for (let ts = tStart + 0.08, stepNum = 0; ts < tEnd - 0.05; ts += stepPeriod, stepNum++) {
-        const s0 = Math.floor(ts * sr);
-        const sLen = Math.floor(0.11 * sr);
-        const pan = stepNum % 2 === 0 ? 0.12 : -0.12;
-        for (let j = 0; j < sLen; j++) {
-          const t = j / sr;
-          const thud = Math.sin(2 * Math.PI * (125 - 520 * t) * t) * Math.exp(-t * 36);
-          const grit = noise() * Math.exp(-t * 65) * 0.22;
-          add(s0 + j, (thud * 0.75 + grit) * gain, pan);
+      emitSteps(
+        tStart + 0.08,
+        tEnd - 0.05,
+        isRunning ? 0.26 : 0.48,
+        isRunning ? 0.36 : 0.18,
+      );
+    }
+
+    // Semantic phrase-synced audioEvents
+    const sceneStartMs = Math.round(tStart * 1000);
+    const sceneEndMs = Math.max(sceneStartMs + 100, Math.round(tEnd * 1000));
+    const sceneFrames = Math.max(1, sc.endFrame - sc.startFrame);
+
+    if (anim?.audioEvents && anim.audioEvents.length > 0) {
+      for (const ev of anim.audioEvents) {
+        const defaultDelayFrames = Math.round(sceneFrames * (ev.atRatio ?? 0.25));
+        const localFrame = resolvePhraseTriggerFrame({
+          words: props.words ?? [],
+          sceneStartMs,
+          sceneEndMs,
+          triggerPhrase: ev.triggerPhrase ?? anim.triggerPhrase,
+          fps,
+          defaultDelayFrames,
+        });
+        const frame = sc.startFrame + localFrame;
+        const evSample = Math.max(0, Math.min(N - 1, Math.round((frame / fps) * sr)));
+        switch (ev.type) {
+          case "riser":
+            emitRiser(evSample, 0.5, 0.24);
+            break;
+          case "boom":
+            emitBoom(evSample, 0.85);
+            break;
+          case "ding":
+            emitDing(evSample, false, 0.24);
+            break;
+          case "chime":
+            emitDing(evSample, true, 0.24);
+            break;
+          case "gasp":
+            emitGasp(evSample, 0.22);
+            break;
+          case "whip":
+            emitWhip(evSample, 0.26);
+            break;
+          case "footsteps":
+            emitSteps(frame / fps, Math.min(tEnd, frame / fps + 1.0), 0.34, 0.22);
+            break;
+          case "whoosh":
+          default:
+            emitWhoosh(evSample, 1, 0.22);
+            break;
         }
       }
+    } else if (anim?.triggerPhrase && anim?.sfxCue && anim.sfxCue !== "none") {
+      const localFrame = resolvePhraseTriggerFrame({
+        words: props.words ?? [],
+        sceneStartMs,
+        sceneEndMs,
+        triggerPhrase: anim.triggerPhrase,
+        fps,
+        defaultDelayFrames: Math.round(sceneFrames * 0.25),
+      });
+      const cueSample = Math.max(0, Math.min(N - 1, Math.round(((sc.startFrame + localFrame) / fps) * sr)));
+      if (anim.sfxCue === "ding") emitDing(cueSample, true, 0.22);
+      else if (anim.sfxCue === "vineBoom") emitBoom(cueSample, 0.72);
+      else if (anim.sfxCue === "whip") emitWhip(cueSample, 0.24);
+      else emitWhoosh(cueSample, 1, 0.18);
     }
   }
 

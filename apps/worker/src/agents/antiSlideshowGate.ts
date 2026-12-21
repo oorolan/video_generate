@@ -36,8 +36,14 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
   let score = 0;
   const reasons: string[] = [];
 
-  // 1. Camera movement variety
-  const cameraMoves = scenes.map((s) => s.animation?.cameraMove || "parallax_float");
+  // 1. Camera movement variety (inspect cameraBeats / cameraIntent / legacy cameraMove)
+  const cameraMoves = scenes.map(
+    (s) =>
+      s.animation?.cameraBeats?.[0]?.move ||
+      s.animation?.cameraIntent?.move ||
+      s.animation?.cameraMove ||
+      "parallax_float",
+  );
   const topCam = dominantRatio(cameraMoves);
   if (scenes.length >= 4 && topCam.ratio > 0.65) {
     score += 1.6;
@@ -57,7 +63,10 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
       const hasMotion =
         (s.animation?.svgMotion && s.animation.svgMotion !== "none") ||
         (s.animation?.weather && s.animation.weather !== "clear") ||
-        (s.animation?.actors?.length ?? 0) > 0;
+        (s.animation?.actors?.length ?? 0) > 0 ||
+        (s.animation?.svgProps?.length ?? 0) > 0 ||
+        (s.animation?.cameraBeats?.length ?? 0) > 0 ||
+        Boolean(s.animation?.motionGraphic && s.animation.motionGraphic.kind !== "none");
       const hasFx = s.animation?.visualFx && s.animation.visualFx !== "none";
       return !hasMotion && !hasFx;
     });
@@ -67,19 +76,27 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
     }
 
     if (plan.templateId === "animated_story") {
-      const hasCustomSvgLayers = scenes.some(
+      const hasSemanticRichness = scenes.some(
         (s) =>
+          (s.animation?.entities?.length ?? 0) > 0 ||
+          (s.animation?.svgProps?.length ?? 0) > 0 ||
+          (s.animation?.actors?.length ?? 0) > 0 ||
           Boolean(s.animation?.svgMarkup) ||
-          Boolean(s.animation?.sceneBackgroundSvg) ||
-          Boolean(s.animation?.midgroundSvg),
+          Boolean(s.animation?.motionGraphic && s.animation.motionGraphic.kind !== "none"),
       );
-      if (!hasCustomSvgLayers && !plan.visualBible) {
+      if (!hasSemanticRichness && !plan.visualBible) {
         const motifs = scenes.map((s) => s.animation?.svgMotif || "story_spark");
         const topMotif = dominantRatio(motifs);
         if (scenes.length >= 5 && topMotif.ratio > 0.65) {
           score += 1.3;
           reasons.push(`svgMotif repetitivo (${topMotif.value} en ${Math.round(topMotif.ratio * 100)}%). Varía entre city_network, growth_rocket, brain_idea, time_clock, global_world, team_collab, etc.`);
         }
+      }
+
+      const first = scenes[0];
+      if (first && first.animation && !first.animation.hookImpact && first.animation.cameraMove === "parallax_float") {
+        score += 0.55;
+        reasons.push("La escena 1 debe arrancar con hookImpact=true o movimiento de cámara activo en los primeros 1.5s.");
       }
 
       const motions = scenes.map((s) => s.animation?.svgMotion || s.animation?.emotion || "hero_entrance");

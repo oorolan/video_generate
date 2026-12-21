@@ -138,43 +138,33 @@ export const WeatherAndFx: React.FC<WeatherLayerProps> = ({
           );
         })}
 
-      {/* Quake falling pebbles & dust */}
-      {quake > 0.25 &&
-        Array.from({ length: 12 }, (_, i) => {
-          const t = mod(frame + i * 7, 36);
-          const x = -60 + hash(i, 131) * 1200;
-          const y = -80 + 0.9 * t * t;
-          const r = 5 + 9 * hash(i, 132);
+      {/* Clear ambient subtle bokeh motes (clean editorial depth without clutter) */}
+      {weather === "clear" &&
+        Array.from({ length: 10 }, (_, i) => {
+          const x = mod(hash(i, 81) * 1600 - cam.camX * 0.25 + frame * (0.8 + hash(i, 82) * 0.8), 1600) - 200;
+          const y = 180 + hash(i, 83) * 1500 + Math.sin(frame * 0.03 + i) * 22;
           return (
-            <polygon
+            <circle
               key={i}
-              transform={`translate(${x} ${y}) rotate(${t * 14})`}
-              points={`${-r},${-r * 0.6} ${r * 0.9},${-r} ${r},${r * 0.7} ${-r * 0.5},${r}`}
-              fill={P.trailEdge}
-              opacity={0.8}
+              cx={x}
+              cy={y}
+              r={3 + hash(i, 84) * 5}
+              fill={P.haze}
+              opacity={0.08 + 0.08 * Math.sin(frame * 0.05 + i)}
             />
           );
         })}
 
-      {/* Visual FX overlays */}
+      {/* Visual FX overlays (smooth non-jittering highlights) */}
       {visualFx === "shockwave_ring" && (
         <circle
           cx={540}
           cy={groundY - 220}
-          r={80 + (frame % 36) * 28}
+          r={80 + (frame % 45) * 22}
           fill="none"
           stroke={accentColor}
-          strokeWidth={6}
-          opacity={Math.max(0, 1 - (frame % 36) / 36) * 0.55}
-        />
-      )}
-      {visualFx === "lightning" && frame % 28 < 4 && (
-        <path
-          d="M 640 -40 L 580 380 L 660 400 L 540 940"
-          fill="none"
-          stroke="#e0f2fe"
-          strokeWidth={8}
-          strokeLinecap="round"
+          strokeWidth={5}
+          opacity={Math.max(0, 1 - (frame % 45) / 45) * 0.45}
         />
       )}
     </g>

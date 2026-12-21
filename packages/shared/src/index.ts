@@ -1,6 +1,7 @@
 export * from "./json.js";
 export * from "./schemas.js";
 export * from "./scriptAnalysis.js";
+export * from "./semanticValidator.js";
 export * from "./speechSync.js";
 export * from "./stages.js";
 export * from "./svg.js";

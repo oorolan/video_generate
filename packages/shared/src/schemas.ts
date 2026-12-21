@@ -112,8 +112,12 @@ export type SceneMood = z.infer<typeof SceneMoodSchema>;
 
 export const CameraMoveSchema = z.enum([
   "punch_in",
+  "dolly_forward",
+  "pull_back",
   "pan_left",
   "pan_right",
+  "tilt_up",
+  "tilt_down",
   "shake_impact",
   "parallax_float",
   "zoom_out",
@@ -145,6 +149,8 @@ export const ShotTypeSchema = z.enum([
 export type ShotType = z.infer<typeof ShotTypeSchema>;
 
 export const StoryAtmosphereSchema = z.enum([
+  "studio_minimal",
+  "cyber_grid",
   "dawn_battle",
   "night_camp",
   "ancient_gate",
@@ -288,12 +294,114 @@ export const VisualBibleSchema = z.object({
 });
 export type VisualBible = z.infer<typeof VisualBibleSchema>;
 
+export const ScreenRegionSchema = z.enum([
+  "left",
+  "center",
+  "right",
+  "upper_left",
+  "upper_right",
+  "background",
+]);
+export type ScreenRegion = z.infer<typeof ScreenRegionSchema>;
+
+export const SemanticEntityRoleSchema = z.enum([
+  "hero",
+  "supporting",
+  "prop",
+  "graphic",
+  "context",
+]);
+export type SemanticEntityRole = z.infer<typeof SemanticEntityRoleSchema>;
+
+export const SemanticEntitySchema = z.object({
+  id: coerceStringId.default("entity-1"),
+  kind: z.enum(["character", "object", "graphic", "environment"]).default("object"),
+  label: z.string().min(1).max(64),
+  role: SemanticEntityRoleSchema.default("hero"),
+  region: ScreenRegionSchema.default("center"),
+  archetype: CharacterArchetypeSchema.optional(),
+  pose: CharacterPoseSchema.optional(),
+  emotion: CharacterEmotionSchema.optional(),
+});
+export type SemanticEntity = z.infer<typeof SemanticEntitySchema>;
+
+export const CameraIntentSchema = z.object({
+  intent: z.string().max(120).default("seguir la acción principal"),
+  targetRegion: ScreenRegionSchema.default("center"),
+  move: CameraMoveSchema.default("parallax_float"),
+  startRatio: z.number().min(0).max(1).default(0),
+  endRatio: z.number().min(0).max(1).default(1),
+  strength: z.number().min(0.05).max(1).default(0.45),
+});
+export type CameraIntent = z.infer<typeof CameraIntentSchema>;
+
+export const SemanticAudioEventSchema = z.object({
+  type: z.enum(["whoosh", "whip", "riser", "boom", "ding", "chime", "footsteps", "gasp"]),
+  cause: z.string().max(80).default("cambio visual"),
+  triggerPhrase: z.string().max(64).optional(),
+  atRatio: z.number().min(0).max(1).default(0.25),
+});
+export type SemanticAudioEvent = z.infer<typeof SemanticAudioEventSchema>;
+
+export const SemanticTransitionSchema = z.enum([
+  "cut",
+  "fade",
+  "zoom_in",
+  "zoom_out",
+  "slide",
+  "whip_pan",
+  "zoom_through",
+  "impact_flash",
+]);
+export type SemanticTransition = z.infer<typeof SemanticTransitionSchema>;
+
+export const CameraBeatSchema = z.object({
+  startRatio: z.number().min(0).max(1).default(0),
+  endRatio: z.number().min(0).max(1).default(1),
+  move: CameraMoveSchema.default("parallax_float"),
+  targetRegion: ScreenRegionSchema.default("center"),
+  strength: z.number().min(0.1).max(1).default(0.75),
+});
+export type CameraBeat = z.infer<typeof CameraBeatSchema>;
+
+export const PropInteractionVerbSchema = z.enum([
+  "none",
+  "collide",
+  "orbit",
+  "transfer_beam",
+  "repel",
+  "converge",
+  "stack_rise",
+]);
+export type PropInteractionVerb = z.infer<typeof PropInteractionVerbSchema>;
+
+export const ScenePropSlotSchema = z.object({
+  id: coerceStringId.default("prop-1"),
+  label: z.string().min(1).max(64).default("objeto"),
+  region: ScreenRegionSchema.default("center"),
+  xPercent: z.number().min(14).max(86).default(50),
+  yPercent: z.number().min(18).max(82).default(46),
+  scale: z.number().min(0.4).max(1.8).default(1),
+  motion: SvgSubjectMotionSchema.default("float"),
+  svgMarkup: z.string().optional(),
+});
+export type ScenePropSlot = z.infer<typeof ScenePropSlotSchema>;
+
 export const SceneAnimationSpecSchema = z.object({
   narratorVisible: z.boolean().default(false),
   character: CharacterArchetypeSchema.default("none"),
   characterPose: CharacterPoseSchema.default("explaining"),
   emotion: CharacterEmotionSchema.optional(),
   actors: z.array(SceneActorSchema).max(5).default([]),
+  narrativeIntent: z.string().max(140).optional(),
+  entities: z.array(SemanticEntitySchema).max(6).optional(),
+  cameraIntent: CameraIntentSchema.optional(),
+  cameraBeats: z.array(CameraBeatSchema).max(4).optional(),
+  audioEvents: z.array(SemanticAudioEventSchema).max(4).optional(),
+  semanticTransition: SemanticTransitionSchema.optional(),
+  hookImpact: z.boolean().optional(),
+  propInteraction: PropInteractionVerbSchema.optional(),
+  svgProps: z.array(ScenePropSlotSchema).max(3).optional(),
   visualStyle: MotionVisualStyleSchema.default("flat_vector"),
   atmosphere: StoryAtmosphereSchema.optional(),
   celestialBody: CelestialBodySchema.default("none"),

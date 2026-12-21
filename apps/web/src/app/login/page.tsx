@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Clapperboard, Eye, EyeOff, Loader2 } from "lucide-react";
+import { clearClientCache, setActiveCacheUser } from "@/lib/desktopClientCache";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export default function LoginPage() {
@@ -26,10 +27,12 @@ export default function LoginPage() {
     const supabase = createSupabaseBrowserClient();
 
     if (mode === "login") {
-      const { error: err } = await supabase.auth.signInWithPassword({ email, password });
+      const { data, error: err } = await supabase.auth.signInWithPassword({ email, password });
       if (err) {
         setError(err.message);
       } else {
+        setActiveCacheUser(data.user?.id ?? null);
+        clearClientCache();
         router.push("/studio");
         router.refresh();
       }
@@ -42,6 +45,8 @@ export default function LoginPage() {
       if (err) {
         setError(err.message);
       } else if (data.session) {
+        setActiveCacheUser(data.user?.id ?? null);
+        clearClientCache();
         router.push("/studio");
         router.refresh();
       } else {
