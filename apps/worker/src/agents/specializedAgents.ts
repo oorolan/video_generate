@@ -732,6 +732,7 @@ REQUISITOS DE CALIDAD Y DETALLE ARTÍSTICO (CRÍTICO):
 - PROHIBIDO dibujar muñecos de palitos, círculos vacíos o figuras de 3 formas simples.
 - Cada personaje u objeto principal en "svgMarkup" debe tener anatomía/diseño editorial rico (14 a 28 primitivas vectoriales): silueta del cuerpo con pliegues de ropa, rostro expresivo (ojos, cejas, cabello/sombrero), manos y props acordes a "spokenScriptSlice" y a "${visualStyle}", aplicando contornos limpios y luces/sombras con <linearGradient> o <radialGradient>.
 - Deja libre el 18% superior del lienzo para subtítulos y encuadra al protagonista entre el 24% y el 86% vertical.
+- Ilustra TODOS los elementos concretos mencionados en "spokenScriptSlice" (personajes, objetos, escenario, acción); no omitas ninguno y no dibujes contenido genérico no mencionado.
 ${extraHint ? `- CORRECCIÓN SOLICITADA: ${extraHint}` : ""}
 
 LAS 4 CAPAS (todas viewBox="${viewBox}"):
@@ -744,6 +745,8 @@ Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg
       userPrompt: JSON.stringify(brief),
       schema: MultiLayerSvgBatchSchema,
       timeoutMs: 65_000,
+      maxOutputTokens: 8192,
+      temperature: 0.5,
     });
 
     const item = data.illustrations.find((it) => it.sceneId === s.id) ?? data.illustrations[0];

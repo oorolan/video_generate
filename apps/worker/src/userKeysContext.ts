@@ -2,11 +2,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { decryptSecret } from "@video-gen/shared/crypto";
 import { workerEnv } from "./env.js";
 import { getSupabaseAdmin } from "./supabase.js";
+import { discoverGeminiModels } from "./agents/geminiModelDiscovery.js";
 
 export interface ActiveUserKeys {
   geminiApiKey: string;
   geminiModel: string;
   geminiImageModel: string;
+  geminiAvailableModels: string[];
   openaiApiKey: string;
   elevenlabsApiKey: string;
   pexelsApiKey: string;
@@ -23,6 +25,7 @@ function defaultWorkerKeys(): ActiveUserKeys {
     geminiApiKey: allowShared ? workerEnv.geminiApiKey : "",
     geminiModel: workerEnv.geminiModel,
     geminiImageModel: workerEnv.geminiImageModel,
+    geminiAvailableModels: [],
     openaiApiKey: allowShared ? workerEnv.openaiApiKey : "",
     elevenlabsApiKey: allowShared ? workerEnv.elevenlabsApiKey : "",
     pexelsApiKey: allowShared ? workerEnv.pexelsApiKey : "",
@@ -67,10 +70,13 @@ export async function loadUserKeysForJob(userId: string): Promise<ActiveUserKeys
     }
 
     const row = data as Record<string, string | null | undefined>;
+    const geminiApiKey = tryDecrypt(row.encrypted_gemini_api_key) || defaults.geminiApiKey;
+    const geminiAvailableModels = await discoverGeminiModels(geminiApiKey);
     return {
-      geminiApiKey: tryDecrypt(row.encrypted_gemini_api_key) || defaults.geminiApiKey,
+      geminiApiKey,
       geminiModel: row.gemini_model?.trim() || defaults.geminiModel,
       geminiImageModel: row.gemini_image_model?.trim() || defaults.geminiImageModel,
+      geminiAvailableModels,
       openaiApiKey: tryDecrypt(row.encrypted_openai_api_key) || defaults.openaiApiKey,
       elevenlabsApiKey: tryDecrypt(row.encrypted_elevenlabs_api_key) || defaults.elevenlabsApiKey,
       pexelsApiKey: tryDecrypt(row.encrypted_pexels_api_key) || defaults.pexelsApiKey,

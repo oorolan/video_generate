@@ -2,6 +2,7 @@ import { GoogleGenAI } from "@google/genai";
 import { parseStructuredJsonResponse } from "@video-gen/shared";
 import type { z } from "zod";
 import { getActiveUserKeys } from "../userKeysContext.js";
+import { discoverGeminiModels } from "./geminiModelDiscovery.js";
 
 const clientCache = new Map<string, GoogleGenAI>();
 
@@ -76,8 +77,11 @@ function summarizeSchemaError(err: unknown): string {
   return String(err).slice(0, 300);
 }
 
-export function buildGeminiCandidateModels(primaryModel?: string): string[] {
-  return Array.from(
+export function buildGeminiCandidateModels(
+  primaryModel?: string,
+  availableModels?: string[],
+): string[] {
+  const base = Array.from(
     new Set([
       ...(primaryModel ? [primaryModel] : []),
       "gemini-2.5-flash",
@@ -90,6 +94,10 @@ export function buildGeminiCandidateModels(primaryModel?: string): string[] {
       "gemini-flash-latest",
     ]),
   );
+  if (!availableModels || availableModels.length === 0) return base;
+  const avail = new Set(availableModels);
+  const filtered = base.filter((m) => avail.has(m) || m === primaryModel);
+  return filtered.length > 0 ? filtered : base;
 }
 
 export async function generateStructuredJson<T>(params: {
@@ -99,11 +107,18 @@ export async function generateStructuredJson<T>(params: {
   model?: string;
   useSearchGrounding?: boolean;
   timeoutMs?: number;
+  maxOutputTokens?: number;
+  temperature?: number;
   preprocess?: (raw: unknown) => unknown;
 }): Promise<{ data: T; groundingSources: Array<{ title: string; url?: string }> }> {
   const ai = getGeminiClient();
-  const primaryModel = params.model || getActiveUserKeys().geminiModel;
-  const allCandidates = buildGeminiCandidateModels(primaryModel);
+  const activeKeys = getActiveUserKeys();
+  if (!activeKeys.geminiAvailableModels || activeKeys.geminiAvailableModels.length === 0) {
+    const discovered = await discoverGeminiModels(activeKeys.geminiApiKey);
+    if (discovered.length > 0) activeKeys.geminiAvailableModels = discovered;
+  }
+  const primaryModel = params.model || activeKeys.geminiModel;
+  const allCandidates = buildGeminiCandidateModels(primaryModel, activeKeys.geminiAvailableModels);
 
   let allowGrounding = Boolean(params.useSearchGrounding);
   let jsonParseError: unknown = null;
@@ -151,7 +166,8 @@ export async function generateStructuredJson<T>(params: {
           systemInstruction: params.systemPrompt,
           responseMimeType: allowGrounding ? undefined : "application/json",
           tools: allowGrounding ? [{ googleSearch: {} }] : undefined,
-          temperature: jsonParseError ? 0.2 : 0.65,
+          temperature: jsonParseError ? 0.2 : (params.temperature ?? 0.65),
+          ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
         },
       });
     } catch (apiErr) {

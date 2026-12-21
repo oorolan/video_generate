@@ -117,6 +117,8 @@ export default function SettingsPage() {
   const [geminiImageModel, setGeminiImageModel] = useState(
     () => cachedKeys?.ids.geminiImageModel ?? "",
   );
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [detectingModels, setDetectingModels] = useState(false);
   const [googleClientId, setGoogleClientId] = useState(() => cachedKeys?.ids.googleClientId ?? "");
   const [googleRedirectUri, setGoogleRedirectUri] = useState(
     () => cachedKeys?.ids.googleRedirectUri ?? "",
@@ -306,6 +308,33 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleDetectModels() {
+    setDetectingModels(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/settings/gemini-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey: geminiApiKey || undefined }),
+      });
+      const json = (await res.json()) as { models?: string[]; bestModel?: string; error?: string };
+      if (!res.ok) throw new Error(json.error || "No se pudieron detectar modelos");
+      const models = json.models ?? [];
+      setAvailableModels(models);
+      if (models.length > 0 && !geminiModel.trim()) {
+        setGeminiModel(json.bestModel || models[0]);
+      }
+      setFeedback({
+        type: "ok",
+        text: `${models.length} modelos disponibles detectados para tu clave.`,
+      });
+    } catch (err) {
+      setFeedback({ type: "err", text: (err as Error).message });
+    } finally {
+      setDetectingModels(false);
+    }
+  }
+
   const suggestedCallback = `${originUrl}/api/oauth/youtube/callback`;
 
   return (
@@ -455,6 +484,24 @@ export default function SettingsPage() {
                   <ChevronDown className="h-3.5 w-3.5" />
                   Cambiar modelos de Gemini (opcional)
                 </summary>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleDetectModels()}
+                    disabled={detectingModels}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-60"
+                  >
+                    {detectingModels ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : null}
+                    {detectingModels ? "Detectando..." : "Detectar modelos disponibles"}
+                  </button>
+                  {availableModels.length > 0 && (
+                    <span className="text-xs text-gray-500">
+                      {availableModels.length} modelos para tu clave
+                    </span>
+                  )}
+                </div>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div>
                     <label
@@ -473,12 +520,19 @@ export default function SettingsPage() {
                       className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
                     />
                     <datalist id="gemini-text-models">
-                      <option value="gemini-3.1-flash-lite" />
-                      <option value="gemini-2.5-flash" />
-                      <option value="gemini-2.5-flash-lite" />
-                      <option value="gemini-3.5-flash-lite" />
-                      <option value="gemini-flash-lite-latest" />
-                      <option value="gemini-flash-latest" />
+                      {(availableModels.length > 0
+                        ? availableModels
+                        : [
+                            "gemini-3.1-flash-lite",
+                            "gemini-2.5-flash",
+                            "gemini-2.5-flash-lite",
+                            "gemini-3.5-flash-lite",
+                            "gemini-flash-lite-latest",
+                            "gemini-flash-latest",
+                          ]
+                      ).map((m) => (
+                        <option key={m} value={m} />
+                      ))}
                     </datalist>
                   </div>
                   <div>
