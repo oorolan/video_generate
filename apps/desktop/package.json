@@ -10,7 +10,7 @@
     "icons": "node scripts/make-icons.mjs",
     "dev": "electron .",
     "pack:dir": "npm run icons && npm run stage && electron-builder --win --x64 --dir",
-    "build:win": "npm run icons && npm run stage && electron-builder --win --x64",
+    "build:win": "npm run icons && npm run stage && electron-builder --win --x64 --publish never",
     "publish:win": "npm run icons && npm run stage && electron-builder --win --x64 --publish always"
   },
   "dependencies": {
