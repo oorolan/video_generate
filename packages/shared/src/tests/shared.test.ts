@@ -9,8 +9,10 @@ import {
   ProjectConfigSchema,
   RemotionVideoPropsSchema,
   ResearchStageOutputSchema,
+  STAGE_ORDER,
   ScenesStageOutputSchema,
   analyzeTextLength,
+  buildSpokenSentenceWindows,
   detectExplicitVerbatimIntent,
   extractUrlsFromText,
   findCuratedVoice,
@@ -19,6 +21,7 @@ import {
   isDisallowedIp,
   parseStructuredJsonResponse,
   parseYoutubeVideoId,
+  resolvePhraseTriggerFrame,
   sanitizeSourceTextForPrompt,
   sanitizeVectorSvg,
   splitScriptIntoContinuousParts,
@@ -55,9 +58,21 @@ test("CreateBatchInputSchema clamps batch size to 2-5", () => {
   assert.equal(ok.count, 4);
 });
 
-test("getDownstreamStages returns dependent stages", () => {
-  const downstream = getDownstreamStages("script");
-  assert.deepEqual(downstream, ["scenes", "assets", "voice_subtitles", "render", "copy_qa"]);
+test("getDownstreamStages reflects Voice-before-Scenes order", () => {
+  assert.ok(STAGE_ORDER.indexOf("voice_subtitles") < STAGE_ORDER.indexOf("scenes"));
+  assert.deepEqual(getDownstreamStages("script"), [
+    "voice_subtitles",
+    "scenes",
+    "assets",
+    "render",
+    "copy_qa",
+  ]);
+  assert.deepEqual(getDownstreamStages("voice_subtitles"), [
+    "scenes",
+    "assets",
+    "render",
+    "copy_qa",
+  ]);
 });
 
 test("sanitizeVectorSvg strips scripts/events and preserves clean shapes", () => {
@@ -368,4 +383,124 @@ test("ScenesStageOutputSchema and ProjectConfigSchema support animated_v2 emotio
   assert.equal(plan.scenes[0]!.animation?.emotion, "fear");
   assert.equal(plan.scenes[0]!.animation?.actionBeats?.[0]?.pose, "running");
   assert.equal(plan.scenes[0]!.animation?.motionGraphic?.kind, "planet_rotation");
+});
+
+test("buildSpokenSentenceWindows segments real words into contiguous spoken scenes", () => {
+  const words = [
+    { word: "La", startMs: 100, endMs: 260 },
+    { word: "Tierra", startMs: 280, endMs: 700 },
+    { word: "gira", startMs: 720, endMs: 1100 },
+    { word: "rápido.", startMs: 1120, endMs: 1800 },
+    { word: "Luego", startMs: 2400, endMs: 2800 },
+    { word: "llegó", startMs: 2820, endMs: 3200 },
+    { word: "el", startMs: 3220, endMs: 3380 },
+    { word: "silencio!", startMs: 3400, endMs: 4100 },
+    { word: "Nadie", startMs: 4700, endMs: 5100 },
+    { word: "supo", startMs: 5120, endMs: 5450 },
+    { word: "por", startMs: 5470, endMs: 5700 },
+    { word: "qué.", startMs: 5720, endMs: 6200 },
+  ];
+
+  const windows = buildSpokenSentenceWindows(words, 3, 6.8);
+  assert.equal(windows.length, 3);
+  assert.equal(windows[0]!.startSec, 0);
+  assert.equal(windows[0]!.endSec, 2.1); // midpoint between 1800ms and 2400ms
+  assert.equal(windows[1]!.startSec, windows[0]!.endSec);
+  assert.equal(windows[2]!.startSec, windows[1]!.endSec);
+  assert.equal(windows[2]!.endSec, 6.8);
+  assert.equal(windows[0]!.spokenText, "La Tierra gira rápido.");
+  assert.equal(windows[1]!.spokenText, "Luego llegó el silencio!");
+  assert.equal(windows[2]!.spokenText, "Nadie supo por qué.");
+
+  // Merging down to 2 scenes preserves every spoken word
+  const merged = buildSpokenSentenceWindows(words, 2, 6.8);
+  assert.equal(merged.length, 2);
+  assert.equal(
+    merged.map((w) => w.spokenText).join(" "),
+    "La Tierra gira rápido. Luego llegó el silencio! Nadie supo por qué.",
+  );
+
+  // Splitting 1 long sentence without punctuation into 2 scenes
+  const singleLong = Array.from({ length: 12 }, (_, idx) => ({
+    word: `palabra${idx + 1}`,
+    startMs: idx * 350,
+    endMs: idx * 350 + 300,
+  }));
+  const split = buildSpokenSentenceWindows(singleLong, 2, 4.5);
+  assert.equal(split.length, 2);
+  assert.equal(split[0]!.words.length + split[1]!.words.length, 12);
+});
+
+test("resolvePhraseTriggerFrame aligns spoken keywords with accents and numbers to exact local frame", () => {
+  const words = [
+    { word: "A", startMs: 2450, endMs: 2600 },
+    { word: "casi", startMs: 2620, endMs: 2950 },
+    { word: "¡1,670", startMs: 3600, endMs: 3920 },
+    { word: "kilómetros", startMs: 3950, endMs: 4450 },
+    { word: "por", startMs: 4470, endMs: 4650 },
+    { word: "hora!", startMs: 4670, endMs: 5100 },
+  ];
+
+  assert.equal(
+    resolvePhraseTriggerFrame({
+      words,
+      sceneStartMs: 2400,
+      sceneEndMs: 5400,
+      triggerPhrase: "1670 km",
+      fps: 30,
+      defaultDelayFrames: 6,
+    }),
+    36,
+  );
+
+  assert.equal(
+    resolvePhraseTriggerFrame({
+      words,
+      sceneStartMs: 2400,
+      sceneEndMs: 5400,
+      triggerPhrase: "kilometros",
+      fps: 30,
+      defaultDelayFrames: 6,
+    }),
+    47,
+  );
+
+  assert.equal(
+    resolvePhraseTriggerFrame({
+      words,
+      sceneStartMs: 2400,
+      sceneEndMs: 5400,
+      triggerPhrase: "no existe",
+      fps: 30,
+      defaultDelayFrames: 6,
+    }),
+    6,
+  );
+});
+
+test("ScenePlanItemSchema preserves spokenText and triggerPhrase", () => {
+  const parsed = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "dramatic",
+    scenes: [
+      {
+        id: "s1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 3.4,
+        spokenText: "El planeta gira a 1,670 kilómetros por hora.",
+        visualType: "ai_image",
+        searchQuery: "earth rotation speed",
+        imagePrompt: "Earth spinning cleanly",
+        animation: {
+          visualStyle: "flat_vector",
+          calloutBadge: "1,670 km/h",
+          triggerPhrase: "1670 kilometros",
+        },
+      },
+    ],
+  });
+
+  assert.equal(parsed.scenes[0]!.spokenText, "El planeta gira a 1,670 kilómetros por hora.");
+  assert.equal(parsed.scenes[0]!.animation?.triggerPhrase, "1670 kilometros");
 });

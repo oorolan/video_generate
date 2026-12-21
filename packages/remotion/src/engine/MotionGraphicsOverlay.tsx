@@ -6,12 +6,45 @@ import { clamp, lerp } from "./math.js";
 export interface MotionGraphicsOverlayProps {
   localFrame: number;
   durationInFrames: number;
+  triggerOffsetFrames?: number;
   spec?: MotionGraphicSpec;
   sceneProp?: StorySceneProp;
   propText?: string;
   accentColor: string;
   viewportWidth: number;
   viewportHeight: number;
+}
+
+function wrapQuoteLines(text: string, maxCharsPerLine = 32, maxLines = 3): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let current = "";
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]!;
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length <= maxCharsPerLine) {
+      current = candidate;
+    } else {
+      if (current) {
+        lines.push(current);
+      } else {
+        lines.push(word.slice(0, maxCharsPerLine - 1) + "…");
+      }
+      if (lines.length >= maxLines) {
+        const lastIdx = lines.length - 1;
+        if (!lines[lastIdx]!.endsWith("…")) {
+          lines[lastIdx] = `${lines[lastIdx]!.slice(0, maxCharsPerLine - 1)}…`;
+        }
+        return lines;
+      }
+      current = candidate.length > maxCharsPerLine && current ? word : "";
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  return lines;
 }
 
 /**
@@ -21,6 +54,7 @@ export interface MotionGraphicsOverlayProps {
 export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
   localFrame,
   durationInFrames,
+  triggerOffsetFrames = 0,
   spec,
   sceneProp = "none",
   propText,
@@ -29,14 +63,19 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
   viewportHeight,
 }) => {
   const { fps } = useVideoConfig();
+  const animFrame = localFrame - triggerOffsetFrames;
+  if (animFrame < 0) {
+    return null;
+  }
+  const animDuration = Math.max(10, durationInFrames - triggerOffsetFrames);
   const enter = spring({
-    frame: localFrame,
+    frame: animFrame,
     fps,
     config: { damping: 14, stiffness: 150, mass: 0.75 },
   });
   const fadeOut = interpolate(
     localFrame,
-    [Math.max(10, durationInFrames - 8), durationInFrames],
+    [Math.max(triggerOffsetFrames + 8, durationInFrames - 8), durationInFrames],
     [1, 0],
     { extrapolateLeft: "clamp", extrapolateRight: "clamp" },
   );
@@ -49,8 +88,8 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
 
   const renderMotionGraphic = () => {
     if (kind === "planet_rotation") {
-      const rot = localFrame * 1.6;
-      const slowFactor = Math.max(0.15, 1 - localFrame / Math.max(30, durationInFrames));
+      const rot = animFrame * 1.6;
+      const slowFactor = Math.max(0.15, 1 - animFrame / Math.max(30, animDuration));
       return (
         <g transform={`translate(${cx} ${cy}) scale(${0.72 + 0.28 * enter})`} opacity={opacity}>
           <circle cx={0} cy={0} r={165} fill="none" stroke={accentColor} strokeWidth={4} strokeDasharray="16 12" opacity={0.45} transform={`rotate(${rot * 0.5})`} />
@@ -60,7 +99,7 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
             <clipPath id="mg-planet">
               <circle cx={0} cy={0} r={117} />
             </clipPath>
-            <g clipPath="url(#mg-planet)" transform={`translate(${((localFrame * 3.5 * slowFactor) % 240) - 120} 0)`}>
+            <g clipPath="url(#mg-planet)" transform={`translate(${((animFrame * 3.5 * slowFactor) % 240) - 120} 0)`}>
               <path d="M -90 -50 C -60 -70, -10 -40, 10 -10 C 30 20, -20 65, -70 40 Z" fill="#22c55e" opacity={0.9} />
               <path d="M 70 -70 C 110 -50, 130 10, 95 45 C 65 55, 45 -20, 70 -70 Z" fill="#4ade80" opacity={0.85} />
             </g>
@@ -93,7 +132,7 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
           <line x1={-totalW / 2 - 20} y1={110} x2={totalW / 2 + 20} y2={110} stroke="#ffffff" strokeWidth={5} strokeLinecap="round" />
           {items.map((it, idx) => {
             const prog = spring({
-              frame: Math.max(0, localFrame - idx * 5),
+              frame: Math.max(0, animFrame - idx * 5),
               fps,
               config: { damping: 14, stiffness: 120 },
             });
@@ -136,7 +175,7 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
 
     if (kind === "comparison" && spec?.items && spec.items.length >= 2) {
       const [a, b] = spec.items;
-      const tilt = Math.sin(localFrame * 0.08) * 4;
+      const tilt = Math.sin(animFrame * 0.08) * 4;
       return (
         <g transform={`translate(${cx} ${cy}) scale(${0.78 + 0.22 * enter})`} opacity={opacity}>
           {spec.title && (
@@ -160,7 +199,7 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
     }
 
     if (kind === "timeline_arc" || kind === "map_route") {
-      const prog = clamp(localFrame / Math.max(20, durationInFrames * 0.75));
+      const prog = clamp(animFrame / Math.max(16, animDuration * 0.75));
       const bx = lerp(-210, 210, prog);
       const by = -Math.sin(prog * Math.PI) * 90;
       return (
@@ -182,17 +221,34 @@ export const MotionGraphicsOverlay: React.FC<MotionGraphicsOverlayProps> = ({
 
   const renderProp = () => {
     if (sceneProp === "quote_scroll" && propText) {
+      const lines = wrapQuoteLines(propText, 30, 3);
+      const lineHeight = 34;
+      const boxHeight = Math.max(120, 54 + lines.length * lineHeight);
+      const startY = -((lines.length - 1) * lineHeight) / 2 + 8;
       return (
         <g transform={`translate(${cx} ${cy - 30}) scale(${0.78 + 0.22 * enter})`} opacity={opacity}>
-          <rect x={-290} y={-74} width={580} height={148} rx={22} fill="#fef3c7" stroke="#78350f" strokeWidth={6} />
-          <text x={0} y={8} textAnchor="middle" fill="#451a03" fontSize={28} fontWeight={800}>
-            {propText.slice(0, 48)}
+          <rect
+            x={-300}
+            y={-boxHeight / 2}
+            width={600}
+            height={boxHeight}
+            rx={22}
+            fill="#fef3c7"
+            stroke="#78350f"
+            strokeWidth={6}
+          />
+          <text textAnchor="middle" fill="#451a03" fontSize={26} fontWeight={800}>
+            {lines.map((line, idx) => (
+              <tspan key={idx} x={0} y={startY + idx * lineHeight}>
+                {line}
+              </tspan>
+            ))}
           </text>
         </g>
       );
     }
     if (sceneProp === "hourglass") {
-      const tilt = Math.sin(localFrame * 0.12) * 8;
+      const tilt = Math.sin(animFrame * 0.12) * 8;
       return (
         <g transform={`translate(${viewportWidth * 0.8} ${cy}) rotate(${tilt}) scale(${0.7 + 0.3 * enter})`} opacity={opacity}>
           <polygon points="-44,-66 44,-66 0,0" fill="#bae6fd" stroke="#0f172a" strokeWidth={5} />

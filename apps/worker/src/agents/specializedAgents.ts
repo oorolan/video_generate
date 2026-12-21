@@ -2,10 +2,13 @@ import { z } from "zod";
 import {
   CopyQaStageOutputSchema,
   ResearchStageOutputSchema,
+  SceneAnimationSpecSchema,
   ScenePlanItemSchema,
   ScenesStageOutputSchema,
   ScriptStageOutputSchema,
   TemplateIdSchema,
+  buildSpokenSentenceWindows,
+  extractAnchorPhraseFromText,
   sanitizeVectorSvg,
   type AssetsStageOutput,
   type CopyQaStageOutput,
@@ -18,6 +21,7 @@ import {
   type TemplateId,
   type VideoAspectRatio,
   type VisualBible,
+  type VoiceSubtitlesStageOutput,
 } from "@video-gen/shared";
 import { resolveBackgroundMusicUrl } from "../media/musicFinder.js";
 import { getSupabaseAdmin } from "../supabase.js";
@@ -41,6 +45,97 @@ export function clampScenePlanCount(
     endSec: Math.max(clamped[clamped.length - 1].endSec, lastTargetEnd),
   };
   return clamped;
+}
+
+/**
+ * Aligns planned scenes deterministically to measured TTS `WordTiming[]` windows so every
+ * scene's `startSec`, `endSec`, `spokenText`, and `triggerPhrase` match real spoken audio.
+ */
+export function alignScenesToSpokenWindows(
+  scenes: ScenesStageOutput["scenes"],
+  voice?: VoiceSubtitlesStageOutput | null,
+): ScenesStageOutput["scenes"] {
+  if (scenes.length === 0) return scenes;
+  const words = voice?.words ?? [];
+  if (words.length === 0) {
+    return scenes.map((s) => {
+      const anchor =
+        s.animation?.triggerPhrase?.trim() ||
+        (s.spokenText ? extractAnchorPhraseFromText(s.spokenText) : undefined);
+      if (!anchor || s.animation?.triggerPhrase) return s;
+      return {
+        ...s,
+        animation: s.animation
+          ? { ...s.animation, triggerPhrase: anchor }
+          : SceneAnimationSpecSchema.parse({ triggerPhrase: anchor }),
+      };
+    });
+  }
+
+  const windows = buildSpokenSentenceWindows(words, scenes.length, voice?.audioDurationSec);
+  if (windows.length === 0) return scenes;
+
+  const matchedCount = Math.min(scenes.length, windows.length);
+  const aligned: ScenesStageOutput["scenes"] = [];
+  for (let i = 0; i < matchedCount; i += 1) {
+    const s = scenes[i]!;
+    const w = windows[i]!;
+    const isLast = i === matchedCount - 1;
+    const endSec = isLast ? windows[windows.length - 1]!.endSec : w.endSec;
+    const spokenText = isLast && windows.length > matchedCount
+      ? windows.slice(i).map((tail) => tail.spokenText).join(" ")
+      : w.spokenText;
+    const anchor = s.animation?.triggerPhrase?.trim() || extractAnchorPhraseFromText(spokenText);
+
+    aligned.push({
+      ...s,
+      startSec: w.startSec,
+      endSec: Math.max(w.startSec + 0.05, endSec),
+      spokenText,
+      animation: s.animation
+        ? { ...s.animation, triggerPhrase: anchor }
+        : anchor
+          ? SceneAnimationSpecSchema.parse({ triggerPhrase: anchor })
+          : undefined,
+    });
+  }
+  return aligned;
+}
+
+/**
+ * Resolves style-specific SVG art direction instructions matching `MotionVisualStyle`.
+ */
+export function buildSvgStyleDirective(
+  visualStyle: string = "flat_vector",
+  customVisualStyle?: string,
+): string {
+  let base: string;
+  switch (visualStyle) {
+    case "isometric":
+      base =
+        "ESTILO ISOMÉTRICO 3D (isometric): Proyección axonométrica uniforme a 30°/150° con volumen geométrico claro: cara superior más luminosa, cara izquierda tono medio y cara derecha sombreada; arquitectura, plataformas y objetos técnicos con líneas limpias y perspectiva 3D coherente.";
+      break;
+    case "line_art":
+      base =
+        "ESTILO LINE-ART LUMINOSO (line_art): Trazo editorial continuo y estilizado sobre fondo nocturno profundo (#070b1a-#0f172a), siluetas definidas por líneas nítidas brillantes (stroke='#38bdf8' / '#facc15' / '#f8fafc', fill='none' o rellenos translúcidos sutiles), alto contraste y minimalismo dramático.";
+      break;
+    case "whiteboard":
+      base =
+        "ESTILO PIZARRA / CÓMIC EDITORIAL (whiteboard): Papel claro o pizarra cálida (#fffbeb / #fef3c7) en sceneBackgroundSvg, ilustraciones estilo boceto con trazo de marcador oscuro (#1e293b, stroke-linecap='round', stroke-linejoin='round'), sombreados rayados o punteados y acentos selectivos de color rotulador.";
+      break;
+    case "infographics":
+      base =
+        "ESTILO INFOGRAFÍA VECTORIAL (infographics): Composición limpia editorial de datos, iconos esquemáticos nítidos, flechas vectoriales y jerarquía clara sobre fondo contrastado.";
+      break;
+    case "flat_vector":
+    default:
+      base =
+        "ESTILO VECTORIAL 2D CEL-SHADED (flat_vector): Ilustración editorial moderna tipo Kurzgesagt/Vox, formas geométricas limpias, gradientes suaves, contornos oscuros definidos y cel-shading multicapa con luz y sombra bien marcadas.";
+      break;
+  }
+  return customVisualStyle?.trim()
+    ? `${base}\nINDICACIÓN PERSONALIZADA DEL USUARIO (PRIORIDAD): ${customVisualStyle.trim()}`
+    : base;
 }
 
 const BatchIdeationSchema = z.object({
@@ -266,18 +361,32 @@ export async function scenePlannerAgent(params: {
   templateId: TemplateId;
   script: ScriptStageOutput;
   config: ProjectConfig;
+  voice?: VoiceSubtitlesStageOutput | null;
   feedbackPrompt?: string;
 }): Promise<ScenesStageOutput> {
   const isSvgStory =
     params.templateId === "animated_story" || params.templateId === "narrative_scenes";
   const isPixel = params.templateId === "gameplay_pixelated";
 
-  const paceGuide =
+  const actualDurationSec = params.voice?.audioDurationSec ?? params.script.estimatedDurationSec;
+  const desiredWindowCount =
     params.config.editingPace === "dynamic"
-      ? "10 a 14 escenas ágiles (~2.0s a 3.5s c/u)"
+      ? Math.max(6, Math.min(14, Math.round(actualDurationSec / 2.8)))
       : params.config.editingPace === "slow"
-        ? "6 a 9 escenas pausadas (~4.5s a 7.0s c/u)"
-        : "8 a 12 escenas equilibradas (~3.0s a 5.0s c/u)";
+        ? Math.max(4, Math.min(10, Math.round(actualDurationSec / 5.5)))
+        : Math.max(5, Math.min(12, Math.round(actualDurationSec / 3.8)));
+  const spokenWindows = params.voice?.words?.length
+    ? buildSpokenSentenceWindows(params.voice.words, desiredWindowCount, actualDurationSec)
+    : [];
+
+  const paceGuide =
+    spokenWindows.length > 0
+      ? `EXACTAMENTE ${spokenWindows.length} escenas sincronizadas a las ventanas reales de audio adjuntas (total ${actualDurationSec.toFixed(2)}s)`
+      : params.config.editingPace === "dynamic"
+        ? "10 a 14 escenas ágiles (~2.0s a 3.5s c/u)"
+        : params.config.editingPace === "slow"
+          ? "6 a 9 escenas pausadas (~4.5s a 7.0s c/u)"
+          : "8 a 12 escenas equilibradas (~3.0s a 5.0s c/u)";
   const customStyleRule = params.config.customVisualStyle
     ? `- INDICACIÓN VISUAL PERSONALIZADA DEL USUARIO (OBLIGATORIA): "${params.config.customVisualStyle}". Aplícala en visualBible.artStyle y en cada imagePrompt.`
     : "";
@@ -285,6 +394,9 @@ export async function scenePlannerAgent(params: {
     params.config.aspectRatio && params.config.aspectRatio !== "9:16"
       ? `- Relación de aspecto objetivo: ${params.config.aspectRatio}.`
       : "";
+  const dominantStyleHint = params.config.dominantStyle
+    ? `- Estilo dominante preferido por el usuario: "${params.config.dominantStyle}".`
+    : "";
 
   const runPlannerCall = async (extraFeedback?: string) => {
     const combinedFeedback = [params.feedbackPrompt, extraFeedback].filter(Boolean).join(" | ");
@@ -294,6 +406,7 @@ Tu trabajo es planificar escenas 100% ilustradas en SVG multicapa (4 capas de pr
 PROHIBIDO inventar un presentador genérico o personaje fijo ajeno al guion (NO uses "alex", NO pongas muñecos genéricos ni presentadores mirando a cámara).
 Dibuja ÚNICAMENTE los personajes reales, criaturas, objetos, épocas y escenarios concretos que narra el guion.
 Plantilla activa: ${params.templateId}.
+${dominantStyleHint}
 ${customStyleRule}
 ${aspectNote}
 
@@ -310,12 +423,13 @@ Reglas ESTRICTAS:
    - "palette": 4 a 5 colores hex armonizados.
    - "characters": lista de TODOS los personajes/seres recurrentes mencionados en el guion con su apariencia fija (ropa, edad, cabello, rasgos, colores) para que luzcan iguales en todas las escenas. Si no hay personajes humanos, deja [].
 2. Idioma obligatorio de textos en pantalla ("calloutBadge", "infographicTitle", "infographicData[].label", "propText"): "${params.config.language}".
-3. Divide el guion completo en ${paceGuide}, cubriendo de principio a fin los ${params.script.estimatedDurationSec}s sin saltarte personajes ni escenarios de la parte media.
-4. En cada escena escribe "imagePrompt" (EN INGLÉS, 28-48 palabras) describiendo explícitamente las capas a ilustrar en SVG:
+3. Divide el guion completo en ${paceGuide}, cubriendo de principio a fin los ${actualDurationSec.toFixed(1)}s sin saltarte personajes ni escenarios de la parte media. Si recibes "Ventanas reales medidas de la locución", respeta exactamente sus tiempos (startSec, endSec) y copia en cada escena su "spokenText".
+4. En cada escena escribe "imagePrompt" (EN INGLÉS, 28-48 palabras) describiendo explícitamente las capas a ilustrar en SVG correspondientes EXACTAMENTE a su "spokenText":
    - Fondo lejano/cielo/luz, escenario medio concreto del guion, personajes exactos con su apariencia de visualBible y acción exacta de esa frase, y detalle frontal si aporta profundidad.
 5. "searchQuery": 2–4 palabras en inglés describiendo la escena.
 6. En CADA escena incluye "animation":
    - visualStyle: "flat_vector" | "isometric" | "line_art" | "whiteboard" | "infographics" (usa "infographics" ÚNICAMENTE si esa frase tiene cifras reales en infographicData)
+   - triggerPhrase: 1 a 3 palabras EXACTAS sacadas literalmente de "spokenText" de esa escena (una cifra, sustantivo o verbo clave) donde debe dispararse el gráfico, badge o acento visual en pantalla.
    - actors: [] (siempre vacío; los personajes se ilustran en las capas SVG propias del guion)
    - narratorVisible: false
    - character: "none"
@@ -332,9 +446,10 @@ Reglas ESTRICTAS:
    - sfxCue: "whoosh" | "whip" | "ding" | "vineBoom" | "uiSwitch" | "none"
    - visualFx: "light_burst" | "speed_lines" | "floating_embers" | "shockwave_ring" | "lightning" | "none"
 - Si es "gameplay_pixelated": visualType = "gameplay_loop" o "pixel_art", pixelEffect = true.
-Devuelve JSON con: templateId, dominantStyle, musicMood, visualBible, pixelIntensity, crtEffect, scenes (id como string ej. "scene-1", beatId como string exacto del beat, startSec, endSec, visualType estrictamente "ai_image" | "stock_video" | "pixel_art" | "gameplay_loop" —usa "ai_image" para escenas SVG—, searchQuery, imagePrompt, transition estrictamente "cut" | "fade" | "zoom_in" | "zoom_out" | "slide", pixelEffect, animation).`,
+Devuelve JSON con: templateId, dominantStyle, musicMood, visualBible, pixelIntensity, crtEffect, scenes (id como string ej. "scene-1", beatId como string exacto del beat, startSec, endSec, spokenText, visualType estrictamente "ai_image" | "stock_video" | "pixel_art" | "gameplay_loop" —usa "ai_image" para escenas SVG—, searchQuery, imagePrompt, transition estrictamente "cut" | "fade" | "zoom_in" | "zoom_out" | "slide", pixelEffect, animation).`,
       userPrompt: `Título: ${params.script.title}
 Guion completo: ${summarizeLongTextForPrompt(params.script.fullNarration, 11000)}
+${spokenWindows.length > 0 ? `Ventanas reales medidas de la locución (${spokenWindows.length} escenas, ${actualDurationSec.toFixed(2)}s reales — respeta 1 escena por ventana):\n${JSON.stringify(spokenWindows.map((w) => ({ sceneIndex: w.index + 1, startSec: w.startSec, endSec: w.endSec, spokenText: w.spokenText })), null, 2)}` : ""}
 Beats:
 ${JSON.stringify(params.script.beats, null, 2)}
 ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
@@ -369,7 +484,9 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     );
   }
 
-  const enrichedScenes = data.scenes.map((s) => {
+  const speechAlignedScenes = alignScenesToSpokenWindows(data.scenes, params.voice);
+
+  const enrichedScenes = speechAlignedScenes.map((s) => {
     const existingSvg = s.animation?.svgMarkup ? sanitizeVectorSvg(s.animation.svgMarkup) : null;
     const existingBgSvg = s.animation?.sceneBackgroundSvg
       ? sanitizeVectorSvg(s.animation.sceneBackgroundSvg)
@@ -417,6 +534,7 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
             mood: s.animation?.mood ?? "dramatic",
             accentColor: s.animation?.accentColor ?? "#FACC15",
             calloutBadge: s.animation?.calloutBadge?.trim() || undefined,
+            triggerPhrase: s.animation?.triggerPhrase?.trim() || undefined,
             cameraMove: s.animation?.cameraMove ?? "parallax_float",
             sfxCue: s.animation?.sfxCue ?? "whoosh",
             visualFx: s.animation?.visualFx ?? "none",
@@ -441,6 +559,7 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
       params.script,
       data.visualBible,
       params.config.aspectRatio,
+      params.config.customVisualStyle,
     )
     : enrichedScenes;
 
@@ -479,7 +598,7 @@ Deja actors=[], character="none", define svgMotion, cameraMove, weather, visualF
 Devuelve el objeto JSON completo de esa única escena (ScenePlanItem).`,
     userPrompt: `Título del video: ${params.script.title}
 Biblia visual del video: ${JSON.stringify(params.existingPlan.visualBible ?? {})}
-Beat narrado (${target.startSec}s–${target.endSec}s): ${beat?.text ?? target.imagePrompt}
+Frase narrada (${target.startSec}s–${target.endSec}s): ${target.spokenText ?? beat?.text ?? target.imagePrompt}
 Escena actual (sin SVGs): ${JSON.stringify({ ...target, animation: { ...target.animation, svgMarkup: undefined, sceneBackgroundSvg: undefined, midgroundSvg: undefined, foregroundSvg: undefined } })}
 Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "Hazla más fiel al guion, con personajes y escenario detallados."}`,
     schema: ScenePlanItemSchema,
@@ -491,6 +610,7 @@ Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "H
     beatId: target.beatId,
     startSec: target.startSec,
     endSec: target.endSec,
+    spokenText: data.spokenText?.trim() || target.spokenText,
     pixelEffect: params.templateId === "gameplay_pixelated" ? data.pixelEffect : false,
     overlayText: undefined,
     animation: data.animation
@@ -499,6 +619,7 @@ Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "H
         narratorVisible: false,
         character: "none",
         actors: [],
+        triggerPhrase: data.animation.triggerPhrase ?? target.animation?.triggerPhrase,
         svgMarkup: undefined,
         sceneBackgroundSvg: undefined,
         midgroundSvg: undefined,
@@ -512,6 +633,7 @@ Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "H
     params.script,
     params.existingPlan.visualBible,
     params.config.aspectRatio,
+    params.config.customVisualStyle,
   );
 
   return {
@@ -538,7 +660,11 @@ function resolveAspectViewBox(aspectRatio: VideoAspectRatio = "9:16"): string {
   return "0 0 1080 1920";
 }
 
-function splitLayerPromptText(script: ScriptStageOutput, scene: ScenesStageOutput["scenes"][number]): string {
+export function resolveSceneIllustratorPromptText(
+  script: ScriptStageOutput,
+  scene: ScenesStageOutput["scenes"][number],
+): string {
+  if (scene.spokenText?.trim()) return scene.spokenText.trim();
   const beat = script.beats.find((b) => String(b.id) === String(scene.beatId));
   if (beat?.text) return beat.text;
   const totalSec = Math.max(1, script.estimatedDurationSec);
@@ -559,6 +685,7 @@ export async function enrichScenesWithMultiLayerSvgArt(
   script: ScriptStageOutput,
   visualBible?: VisualBible,
   aspectRatio: VideoAspectRatio = "9:16",
+  customVisualStyle?: string,
 ): Promise<ScenesStageOutput["scenes"]> {
   const targets = scenes.filter(
     (s) =>
@@ -578,10 +705,13 @@ export async function enrichScenesWithMultiLayerSvgArt(
     s: ScenesStageOutput["scenes"][number],
     extraHint?: string,
   ) => {
+    const visualStyle = s.animation?.visualStyle ?? "flat_vector";
+    const styleDirective = buildSvgStyleDirective(visualStyle, customVisualStyle);
     const brief = {
       sceneId: s.id,
-      spokenScriptSlice: splitLayerPromptText(script, s),
+      spokenScriptSlice: resolveSceneIllustratorPromptText(script, s),
       description: s.imagePrompt,
+      visualStyle,
       shotType: s.animation?.shotType ?? "medium_shot",
       mood: s.animation?.mood ?? "dramatic",
       weather: s.animation?.weather ?? "clear",
@@ -589,24 +719,26 @@ export async function enrichScenesWithMultiLayerSvgArt(
     };
 
     const { data } = await generateStructuredJson({
-      model: "gemini-3-flash-preview",
-      systemPrompt: `Eres un Ilustrador Editorial y Director de Arte Vectorial SVG Senior (estilo Kurzgesagt, Vox y novela gráfica cel-shaded).
+      systemPrompt: `Eres un Ilustrador Editorial y Director de Arte Vectorial SVG Senior.
 Debes ilustrar LA ESCENA "${s.id}" del video "${script.title}" en 4 CAPAS SVG coordinadas usando exactamente viewBox="${viewBox}" (SIN imágenes externas, SIN <script>, SIN <text> largo).
 
+ESTILO VISUAL OBLIGATORIO PARA ESTA ESCENA:
+${styleDirective}
+
 BIBLIA VISUAL OBLIGATORIA (mantén el mismo estilo, paleta y rasgos exactos de los personajes):
-${JSON.stringify(visualBible ?? { artStyle: "rich cel-shaded editorial 2D vector illustration with crisp outlines, layered shadows, highlights and gradients", palette: ["#0f172a", "#38bdf8", "#facc15", "#f8fafc"], characters: [] })}
+${JSON.stringify(visualBible ?? { artStyle: "rich layered editorial 2D vector illustration matching visualStyle", palette: ["#0f172a", "#38bdf8", "#facc15", "#f8fafc"], characters: [] })}
 
 REQUISITOS DE CALIDAD Y DETALLE ARTÍSTICO (CRÍTICO):
 - PROHIBIDO dibujar muñecos de palitos, círculos vacíos o figuras de 3 formas simples.
-- Cada personaje u objeto principal en "svgMarkup" debe tener anatomía/diseño editorial rico (14 a 28 primitivas vectoriales): silueta del cuerpo con pliegues de ropa, cuello/cinturón/capa/botas, rostro expresivo (contorno mandibular, ojos con esclerótica+pupila+brillo, cejas, cabello/sombrero/barba por mechones), manos y props detallados, contornos oscuros (stroke="#0f172a" stroke-width="4" stroke-linejoin="round"), sombras cel-shading y brillos con <linearGradient> o <radialGradient>.
+- Cada personaje u objeto principal en "svgMarkup" debe tener anatomía/diseño editorial rico (14 a 28 primitivas vectoriales): silueta del cuerpo con pliegues de ropa, rostro expresivo (ojos, cejas, cabello/sombrero), manos y props acordes a "spokenScriptSlice" y a "${visualStyle}", aplicando contornos limpios y luces/sombras con <linearGradient> o <radialGradient>.
 - Deja libre el 18% superior del lienzo para subtítulos y encuadra al protagonista entre el 24% y el 86% vertical.
 ${extraHint ? `- CORRECCIÓN SOLICITADA: ${extraHint}` : ""}
 
 LAS 4 CAPAS (todas viewBox="${viewBox}"):
-1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano, 6-12 primitivas): <defs> con gradientes ricos, cielo, astro/rayos/nubes/nebulosa y horizonte montañoso o lejano cubriendo todo el viewBox.
-2. "midgroundSvg" (Capa 2 - Escenario concreto del guion, 8-16 primitivas, FONDO TRANSPARENTE): arquitectura, templo, barco con mástil/velas, laboratorio, árboles detallados, olas o habitación acorde a "spokenScriptSlice". NO pongas rectángulos opacos cubriendo el cielo.
-3. "svgMarkup" (Capa 3 - Personajes y acción exacta del guion, 14-28 primitivas, FONDO TRANSPARENTE): los personajes descritos en "visualBible" y "description" ejecutando la acción exacta. Sin recuadro ni marco alrededor.
-4. "foregroundSvg" (Capa 4 - Primer plano, 3-8 primitivas, FONDO TRANSPARENTE): ramas, rocas, barandales, olas frontales o partículas en bordes inferiores para dar profundidad 2.5D (puede ser "" si no aporta).
+1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano, 6-12 primitivas): <defs> con gradientes ricos acordes a "${visualStyle}" cubriendo todo el viewBox.
+2. "midgroundSvg" (Capa 2 - Escenario concreto de "spokenScriptSlice", 8-16 primitivas, FONDO TRANSPARENTE): arquitectura, paisaje u objetos concretos del guion. NO pongas rectángulos opacos cubriendo el fondo.
+3. "svgMarkup" (Capa 3 - Sujetos y acción exacta de "spokenScriptSlice", 14-28 primitivas, FONDO TRANSPARENTE): personajes u objetos ejecutando la acción exacta sin recuadro ni marco.
+4. "foregroundSvg" (Capa 4 - Primer plano, 3-8 primitivas, FONDO TRANSPARENTE): detalles en bordes inferiores para dar profundidad 2.5D (puede ser "" si no aporta).
 
 Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "midgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "svgMarkup": "<svg viewBox=\\"${viewBox}\\">...</svg>", "foregroundSvg": "..." }].`,
       userPrompt: JSON.stringify(brief),
@@ -646,27 +778,32 @@ Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg
     });
   };
 
-  for (let i = 0; i < targets.length; i++) {
-    const sc = targets[i]!;
-    if (i > 0) {
-      await new Promise((r) => setTimeout(r, 450));
+  const CONCURRENCY = 2;
+  for (let start = 0; start < targets.length; start += CONCURRENCY) {
+    if (start > 0) {
+      await new Promise((r) => setTimeout(r, 250));
     }
-    try {
-      await requestSvgSingle(sc);
-      const got = svgMap.get(sc.id);
-      if (!got?.bg || !got?.subject || countSvgShapes(got.subject) < 8) {
-        await new Promise((r) => setTimeout(r, 450));
-        await requestSvgSingle(
-          sc,
-          "Tu svgMarkup anterior quedó demasiado simple. Dibuja al menos 15 formas detalladas con ropa, rostro con ojos/cejas, cabello, sombras y escenario rico.",
-        );
-      }
-    } catch (err) {
-      console.warn(
-        `[multiLayerSvg] Error en escena ${sc.id}:`,
-        err instanceof Error ? err.message : String(err),
-      );
-    }
+    const batch = targets.slice(start, start + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (sc) => {
+        try {
+          await requestSvgSingle(sc);
+          const got = svgMap.get(sc.id);
+          if (!got?.bg || !got?.subject || countSvgShapes(got.subject) < 8) {
+            await new Promise((r) => setTimeout(r, 300));
+            await requestSvgSingle(
+              sc,
+              "Tu svgMarkup anterior quedó demasiado simple. Dibuja al menos 15 formas detalladas con ropa, rostro con ojos/cejas, cabello, sombras y escenario rico respetando visualStyle.",
+            );
+          }
+        } catch (err) {
+          console.warn(
+            `[multiLayerSvg] Error en escena ${sc.id}:`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }),
+    );
   }
 
   return scenes.map((s) => {

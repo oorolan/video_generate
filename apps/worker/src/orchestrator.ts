@@ -97,14 +97,24 @@ export function buildRemotionProps(params: {
   );
   const scaleFactor = durationSec / plannedTotalSec;
 
+  const totalScenes = params.scenesPlan.scenes.length;
+  const minPerScene = Math.min(
+    15,
+    Math.max(1, Math.floor(durationInFrames / Math.max(1, totalScenes))),
+  );
+  let cursorFrame = 0;
+
   const remotionScenes = params.scenesPlan.scenes.map((scene, idx) => {
     const resolved = params.assets.sceneAssets.find((a) => a.sceneId === scene.id);
-    const startFrame = Math.round(scene.startSec * scaleFactor * fps);
+    const startFrame = idx === 0 ? 0 : cursorFrame;
+    const remainingScenes = totalScenes - 1 - idx;
+    const maxAllowedEnd = Math.max(startFrame + minPerScene, durationInFrames - remainingScenes * minPerScene);
     const rawEnd = Math.round(scene.endSec * scaleFactor * fps);
     const endFrame =
-      idx === params.scenesPlan.scenes.length - 1
+      idx === totalScenes - 1
         ? durationInFrames
-        : Math.max(startFrame + 15, Math.min(durationInFrames, rawEnd));
+        : Math.max(startFrame + minPerScene, Math.min(maxAllowedEnd, rawEnd));
+    cursorFrame = endFrame;
 
     return {
       id: scene.id,
@@ -116,6 +126,7 @@ export function buildRemotionProps(params: {
       transition: scene.transition,
       pixelEffect: params.templateId === "gameplay_pixelated" ? scene.pixelEffect : false,
       overlayText: params.templateId === "animated_story" ? undefined : scene.overlayText,
+      spokenText: scene.spokenText,
       animation: scene.animation,
     };
   });
@@ -656,6 +667,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     } else if (stageName === "scenes") {
       const script = await getStageOutput<ScriptStageOutput>(project.id, "script");
       if (!script) throw new Error("Necesitas generar el guion primero");
+      const voice = await getStageOutput<VoiceSubtitlesStageOutput>(project.id, "voice_subtitles");
       const existingPlan = sceneId ? await getStageOutput<ScenesStageOutput>(project.id, "scenes") : null;
       const out =
         sceneId && existingPlan
@@ -671,6 +683,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
               templateId: project.template_id,
               script,
               config,
+              voice,
               feedbackPrompt,
             });
       await upsertStage({
@@ -882,6 +895,29 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     await throwIfJobCancelled(job.id);
     await supabase
       .from("projects")
+      .update({ status: "generating_audio", current_stage: "voice_subtitles" })
+      .eq("id", project.id);
+    await upsertStage({
+      projectId: project.id,
+      userId: project.user_id,
+      stageName: "voice_subtitles",
+      status: "running",
+      agentName: "Voice & Alignment Engine",
+    });
+    await logJob(job.id, 32, "Agente de Voz generando locución TTS y tiempos por palabra...");
+    const voiceOut = await runVoiceStage({ project, config, script: scriptOut });
+    await upsertStage({
+      projectId: project.id,
+      userId: project.user_id,
+      stageName: "voice_subtitles",
+      status: "completed",
+      agentName: "Voice & Alignment Engine",
+      output: voiceOut as unknown as Record<string, unknown>,
+    });
+
+    await throwIfJobCancelled(job.id);
+    await supabase
+      .from("projects")
       .update({ status: "planning_scenes", current_stage: "scenes" })
       .eq("id", project.id);
     await upsertStage({
@@ -891,11 +927,12 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "running",
       agentName: "Visual & Scene Planner",
     });
-    await logJob(job.id, 34, "Agente 3 diseñando escenas SVG multicapa y efectos...");
+    await logJob(job.id, 44, "Agente 3 diseñando escenas SVG multicapa sincronizadas a la voz...");
     const scenesOut = await scenePlannerAgent({
       templateId: project.template_id,
       script: scriptOut,
       config,
+      voice: voiceOut,
     });
     await upsertStage({
       projectId: project.id,
@@ -918,7 +955,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "running",
       agentName: "Asset Director",
     });
-    await logJob(job.id, 46, "Agente 4 resolviendo música y composición audiovisual...");
+    await logJob(job.id, 56, "Agente 4 resolviendo música y composición audiovisual...");
     const assetsOut = await assetDirectorAgent({
       userId: project.user_id,
       projectId: project.id,
@@ -932,29 +969,6 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "completed",
       agentName: "Asset Director",
       output: assetsOut as unknown as Record<string, unknown>,
-    });
-
-    await throwIfJobCancelled(job.id);
-    await supabase
-      .from("projects")
-      .update({ status: "generating_audio", current_stage: "voice_subtitles" })
-      .eq("id", project.id);
-    await upsertStage({
-      projectId: project.id,
-      userId: project.user_id,
-      stageName: "voice_subtitles",
-      status: "running",
-      agentName: "Voice & Alignment Engine",
-    });
-    await logJob(job.id, 56, "Generando locución TTS y subtítulos por palabra...");
-    const voiceOut = await runVoiceStage({ project, config, script: scriptOut });
-    await upsertStage({
-      projectId: project.id,
-      userId: project.user_id,
-      stageName: "voice_subtitles",
-      status: "completed",
-      agentName: "Voice & Alignment Engine",
-      output: voiceOut as unknown as Record<string, unknown>,
     });
 
     await throwIfJobCancelled(job.id);

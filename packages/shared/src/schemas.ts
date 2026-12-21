@@ -309,6 +309,7 @@ export const SceneAnimationSpecSchema = z.object({
   mood: SceneMoodSchema.default("dramatic"),
   accentColor: z.string().default("#FACC15"),
   calloutBadge: z.string().optional(),
+  triggerPhrase: z.string().optional(),
   cameraMove: CameraMoveSchema.default("parallax_float"),
   sfxCue: SfxCueSchema.default("whoosh"),
   visualFx: VisualFxSchema.default("none"),
@@ -469,6 +470,7 @@ export const ScenePlanItemSchema = z.object({
   beatId: coerceStringId,
   startSec: z.number().min(0),
   endSec: z.number().positive(),
+  spokenText: z.string().optional(),
   visualType: z.preprocess(normalizeVisualType, z.enum(VALID_VISUAL_TYPES)),
   searchQuery: z.string(),
   imagePrompt: z.string(),
@@ -543,6 +545,7 @@ export const RemotionScenePropSchema = z.object({
   transition: z.enum(["cut", "fade", "zoom_in", "zoom_out", "slide"]).default("zoom_in"),
   pixelEffect: z.boolean().default(false),
   overlayText: z.string().optional(),
+  spokenText: z.string().optional(),
   animation: SceneAnimationSpecSchema.optional(),
 });
 export type RemotionSceneProp = z.infer<typeof RemotionScenePropSchema>;

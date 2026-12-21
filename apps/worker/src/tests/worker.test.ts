@@ -10,9 +10,12 @@ import { buildAudioMixFilterGraph, resolveChromiumGl } from "../media/renderer.j
 import { resolveFfmpegPath } from "../media/ffmpegPath.js";
 import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
 import {
+  alignScenesToSpokenWindows,
   buildDeterministicScriptSegments,
   buildPureSvgSceneAsset,
+  buildSvgStyleDirective,
   clampScenePlanCount,
+  resolveSceneIllustratorPromptText,
 } from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
@@ -656,4 +659,140 @@ test("buildGeminiCandidateModels prioritizes primary model then stable GA fallba
   assert.equal(list[0], "gemini-3.1-flash-lite");
   assert.ok(list.indexOf("gemini-2.5-flash") < list.indexOf("gemini-3-flash-preview"));
   assert.ok(list.includes("gemini-2.5-flash-lite"));
+});
+
+test("buildRemotionProps enforces strictly contiguous scene boundaries and preserves spokenText + triggerPhrase", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "isometric",
+    musicMood: "tech",
+    scenes: [
+      {
+        id: "sc-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 0.1, // tiny scene triggers min-frame clamp; next scene must still remain contiguous
+        spokenText: "Hola planeta.",
+        visualType: "ai_image",
+        searchQuery: "planet",
+        imagePrompt: "Planet isometric view",
+        animation: { visualStyle: "isometric", triggerPhrase: "planeta" },
+      },
+      {
+        id: "sc-2",
+        beatId: "b1",
+        startSec: 0.1,
+        endSec: 2.5,
+        spokenText: "El motor gira a 1,670 kilómetros.",
+        visualType: "ai_image",
+        searchQuery: "motor",
+        imagePrompt: "Isometric turbine spinning",
+        animation: { visualStyle: "isometric", triggerPhrase: "1,670" },
+      },
+      {
+        id: "sc-3",
+        beatId: "b2",
+        startSec: 2.5,
+        endSec: 5.0,
+        spokenText: "Todo se detuvo al instante.",
+        visualType: "ai_image",
+        searchQuery: "stop",
+        imagePrompt: "Frozen turbine skyline",
+        animation: { visualStyle: "isometric" },
+      },
+    ],
+  });
+
+  const props = buildRemotionProps({
+    title: "Sync Check",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: { sceneAssets: [] },
+    voice: {
+      audioUrl: "https://example.com/v.mp3",
+      audioDurationSec: 5,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-DaliaNeural",
+      alignmentMethod: "estimated",
+      words: [],
+    },
+  });
+
+  assert.equal(props.durationInFrames, 150);
+  assert.equal(props.scenes[0]!.startFrame, 0);
+  assert.equal(props.scenes[0]!.endFrame, props.scenes[1]!.startFrame);
+  assert.equal(props.scenes[1]!.endFrame, props.scenes[2]!.startFrame);
+  assert.equal(props.scenes[2]!.endFrame, 150);
+  assert.equal(props.scenes[1]!.spokenText, "El motor gira a 1,670 kilómetros.");
+  assert.equal(props.scenes[1]!.animation?.triggerPhrase, "1,670");
+});
+
+test("alignScenesToSpokenWindows binds scene timings/spokenText to measured words and resolveSceneIllustratorPromptText avoids repeated beat text", () => {
+  const script = {
+    title: "Test",
+    hook: "Hook",
+    beats: [
+      { id: "b1", label: "hook" as const, text: "MACRO BEAT UNICO QUE NO DEBE REPETIRSE EN TODAS LAS ESCENAS.", durationSec: 6, visualCue: "earth" },
+      { id: "b2", label: "body" as const, text: "Segundo beat.", durationSec: 3, visualCue: "sun" },
+    ],
+    fullNarration: "La Tierra gira rápido. A casi 1,670 kilómetros hoy. Nadie lo nota.",
+    estimatedDurationSec: 9,
+    cta: "Suscribete",
+  };
+  const words = [
+    { word: "La", startMs: 0, endMs: 250 },
+    { word: "Tierra", startMs: 270, endMs: 700 },
+    { word: "gira", startMs: 720, endMs: 1100 },
+    { word: "rápido.", startMs: 1120, endMs: 1700 },
+    { word: "A", startMs: 2100, endMs: 2250 },
+    { word: "casi", startMs: 2270, endMs: 2600 },
+    { word: "1,670", startMs: 2620, endMs: 3100 },
+    { word: "kilómetros", startMs: 3120, endMs: 3650 },
+    { word: "hoy.", startMs: 3670, endMs: 4100 },
+    { word: "Nadie", startMs: 4500, endMs: 4900 },
+    { word: "lo", startMs: 4920, endMs: 5150 },
+    { word: "nota.", startMs: 5170, endMs: 5600 },
+  ];
+  const initialScenes = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "tech",
+    scenes: [
+      { id: "s1", beatId: "b1", startSec: 0, endSec: 3, visualType: "ai_image", searchQuery: "earth", imagePrompt: "Earth spinning" },
+      { id: "s2", beatId: "b1", startSec: 3, endSec: 6, visualType: "ai_image", searchQuery: "speed", imagePrompt: "Speed lines" },
+      { id: "s3", beatId: "b1", startSec: 6, endSec: 9, visualType: "ai_image", searchQuery: "people", imagePrompt: "People standing" },
+    ],
+  }).scenes;
+
+  const aligned = alignScenesToSpokenWindows(initialScenes, {
+    audioUrl: "https://example.com/a.mp3",
+    audioDurationSec: 6.0,
+    ttsProvider: "edge_tts",
+    voiceId: "es-MX-DaliaNeural",
+    alignmentMethod: "estimated",
+    words,
+  });
+
+  assert.equal(aligned.length, 3);
+  assert.equal(aligned[0]!.spokenText, "La Tierra gira rápido.");
+  assert.equal(aligned[1]!.spokenText, "A casi 1,670 kilómetros hoy.");
+  assert.equal(aligned[2]!.spokenText, "Nadie lo nota.");
+  assert.equal(aligned[0]!.endSec, aligned[1]!.startSec);
+  assert.equal(aligned[2]!.endSec, 6.0);
+  assert.equal(aligned[1]!.animation?.triggerPhrase, "1,670");
+
+  assert.equal(resolveSceneIllustratorPromptText(script, aligned[0]!), "La Tierra gira rápido.");
+  assert.equal(resolveSceneIllustratorPromptText(script, aligned[1]!), "A casi 1,670 kilómetros hoy.");
+});
+
+test("buildSvgStyleDirective emits distinct visual aesthetics per MotionVisualStyle", () => {
+  const iso = buildSvgStyleDirective("isometric");
+  const line = buildSvgStyleDirective("line_art");
+  const board = buildSvgStyleDirective("whiteboard");
+  const flat = buildSvgStyleDirective("flat_vector");
+  assert.ok(/isom[eé]tric/i.test(iso));
+  assert.ok(/line-?art|trazo continuo/i.test(line));
+  assert.ok(/pizarra|whiteboard|#fffbeb/i.test(board));
+  assert.ok(/cel-shaded|flat_vector/i.test(flat));
 });

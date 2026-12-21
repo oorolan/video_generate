@@ -17,6 +17,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import {
+  resolvePhraseTriggerFrame,
   sanitizeVectorSvg,
   type RemotionSceneProp,
   type RemotionVideoProps,
@@ -79,7 +80,6 @@ const StorySceneV2: React.FC<{
   const duration = Math.max(1, scene.endFrame - scene.startFrame);
   const ratio = clamp(frame / duration);
   const globalFrame = scene.startFrame + frame;
-  void words;
 
   const anim = scene.animation ?? {
     narratorVisible: false,
@@ -170,8 +170,22 @@ const StorySceneV2: React.FC<{
         ? (1 - frame / 10) * 0.35
         : 0;
 
+  const minEntryFrame = sceneIndex > 0 ? Math.min(8, Math.max(2, Math.floor(duration * 0.1))) : 0;
   const badgeText = activeBeat?.callout || anim.calloutBadge;
-  const badgePop = spring({ frame, fps, config: { damping: 14, stiffness: 180 } });
+  const phraseTriggerFrame = resolvePhraseTriggerFrame({
+    words,
+    sceneStartMs: (scene.startFrame / fps) * 1000,
+    sceneEndMs: (scene.endFrame / fps) * 1000,
+    triggerPhrase: anim.triggerPhrase || badgeText || anim.motionGraphic?.title,
+    fps,
+    defaultDelayFrames: minEntryFrame,
+    minFrame: minEntryFrame,
+  });
+  const badgeActiveFrame = frame - phraseTriggerFrame;
+  const badgePop =
+    badgeActiveFrame < 0
+      ? 0
+      : spring({ frame: badgeActiveFrame, fps, config: { damping: 14, stiffness: 180 } });
 
   const hasExternalMedia = Boolean(
     scene.assetUrl &&
@@ -253,6 +267,7 @@ const StorySceneV2: React.FC<{
         <MotionGraphicsOverlay
           localFrame={frame}
           durationInFrames={duration}
+          triggerOffsetFrames={phraseTriggerFrame}
           spec={anim.motionGraphic}
           sceneProp={anim.sceneProp}
           propText={anim.propText}
@@ -261,7 +276,7 @@ const StorySceneV2: React.FC<{
           viewportHeight={height}
         />
 
-        {badgeText && (
+        {badgeText && badgePop > 0.01 && (
           <g
             transform={`translate(${width * 0.5} ${Math.round(captionsAtTop ? height * 0.19 : height * 0.08)}) scale(${0.75 + 0.25 * badgePop})`}
             opacity={badgePop}

@@ -12,9 +12,9 @@ export interface StageDefinition {
 export const STAGE_ORDER: StageName[] = [
   "research",
   "script",
+  "voice_subtitles",
   "scenes",
   "assets",
-  "voice_subtitles",
   "render",
   "copy_qa",
   "publish",
@@ -27,7 +27,7 @@ export const STAGE_DEFINITIONS: Record<StageName, StageDefinition> = {
     agent: "Researcher & Hook Strategist",
     description: "Investiga el tema, ángulos virales y hechos clave para el gancho inicial.",
     editable: true,
-    downstream: ["script", "scenes", "assets", "voice_subtitles", "render", "copy_qa"],
+    downstream: ["script", "voice_subtitles", "scenes", "assets", "render", "copy_qa"],
   },
   script: {
     name: "script",
@@ -35,7 +35,7 @@ export const STAGE_DEFINITIONS: Record<StageName, StageDefinition> = {
     agent: "Scriptwriter Agent",
     description: "Estructura hook, desarrollo y CTA optimizado para retención corta.",
     editable: true,
-    downstream: ["scenes", "assets", "voice_subtitles", "render", "copy_qa"],
+    downstream: ["voice_subtitles", "scenes", "assets", "render", "copy_qa"],
   },
   scenes: {
     name: "scenes",
@@ -59,7 +59,7 @@ export const STAGE_DEFINITIONS: Record<StageName, StageDefinition> = {
     agent: "Voice & Alignment Engine",
     description: "Genera el audio TTS y sincroniza los subtítulos palabra por palabra.",
     editable: true,
-    downstream: ["render"],
+    downstream: ["scenes", "assets", "render", "copy_qa"],
   },
   render: {
     name: "render",
