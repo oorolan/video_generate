@@ -197,7 +197,8 @@ export async function renderAndPostProcessVideo(params: {
         outputLocation: rawVideoPath,
         inputProps: renderProps as unknown as Record<string, unknown>,
         browserExecutable,
-        concurrency: Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2) || 2)),
+        offthreadVideoCacheSizeInBytes: 512 * 1024 * 1024,
+        concurrency: Math.max(2, Math.min(6, Math.floor(os.cpus().length / 2) || 2)),
         chromiumOptions: {
           gl: resolveChromiumGl(),
         },

@@ -26,7 +26,9 @@ import {
   type ChapterMarker,
 } from "./agents/webBrollDirectorAgent.js";
 import {
+  buildCleanedTrimmedMedia,
   buildMasterAudioFromClips,
+  detectSpokenSegmentsWithFfmpeg,
   extractAudioChunksForStt,
   probeMediaFileWithFfmpeg,
   transcribeAudioChunksToWords,
@@ -63,6 +65,7 @@ interface ProbedVisualItem {
   absPath: string;
   durationSec: number;
   hasAudio: boolean;
+  wasSilenceTrimmed?: boolean;
   width?: number;
   height?: number;
 }
@@ -130,6 +133,7 @@ function buildVisualTimelineFromMedia(params: {
           trimEndSec:
             v.item.kind === "video" ? Number((localOffset + segDur).toFixed(3)) : undefined,
           preserveVideoAudio: false,
+          jumpCutZoom: v.wasSilenceTrimmed && sceneIdx % 2 === 1 ? 1.05 : undefined,
           fallbackColors: PALETTES[sceneIdx % PALETTES.length]!,
         });
         cursorSec = endSec;
@@ -188,6 +192,7 @@ function buildVisualTimelineFromMedia(params: {
           trimEndSec:
             v.item.kind === "video" ? Number((localOffset + segDur).toFixed(3)) : undefined,
           preserveVideoAudio: false,
+          jumpCutZoom: v.wasSilenceTrimmed && sceneIdx % 2 === 1 ? 1.05 : undefined,
           fallbackColors: PALETTES[sceneIdx % PALETTES.length]!,
         });
         cursorSec = endSec;
@@ -294,6 +299,114 @@ export async function runCustomMediaPipeline(params: {
       effectiveAudioMode = probedAudios.length > 0 ? "uploaded_audio" : "ai_tts";
     }
 
+    // Silence cutting, audio noise cleanup (highpass + afftdn), and >1080p proxy optimization
+    let totalSavedSilenceSec = 0;
+    const targetMaxDim = config.resolution === "720p" ? 1280 : 1920;
+
+    if (
+      config.silenceTrimMode !== "off" ||
+      config.denoiseAudio ||
+      config.optimizeHeavyClips
+    ) {
+      for (let idx = 0; idx < probedVisuals.length; idx++) {
+        const v = probedVisuals[idx]!;
+        if (v.item.kind !== "video") continue;
+        const canTrimThisClip =
+          config.silenceTrimMode !== "off" &&
+          v.hasAudio &&
+          effectiveAudioMode === "original_video_audio";
+
+        const sil = canTrimThisClip
+          ? await detectSpokenSegmentsWithFfmpeg({
+              absPath: v.absPath,
+              durationSec: v.durationSec,
+              mode: config.silenceTrimMode,
+            })
+          : {
+              keepSegments: [{ startSec: 0, endSec: v.durationSec }],
+              originalSec: v.durationSec,
+              keptSec: v.durationSec,
+              savedSec: 0,
+            };
+
+        const outClipPath = path.join(workDir, `clean-vid-${idx}.mp4`);
+        const cleaned = await buildCleanedTrimmedMedia({
+          absPath: v.absPath,
+          durationSec: v.durationSec,
+          width: v.width,
+          height: v.height,
+          hasAudio: v.hasAudio,
+          hasVideo: true,
+          keepSegments: sil.keepSegments,
+          targetMaxDim,
+          denoiseAudio: config.denoiseAudio && v.hasAudio,
+          optimizeHeavyClips: config.optimizeHeavyClips,
+          workDir,
+          outPath: outClipPath,
+        });
+
+        if (cleaned.modified) {
+          const savedLocal = await saveRenderAssetLocally({
+            userId: project.user_id,
+            projectId: project.id,
+            filename: `optimized-${idx}.mp4`,
+            srcPath: cleaned.outPath,
+          });
+          v.absPath = cleaned.outPath;
+          v.item = { ...v.item, localUri: savedLocal.localUri };
+          v.durationSec = cleaned.finalDurationSec;
+          if (sil.savedSec > 0.35) {
+            v.wasSilenceTrimmed = true;
+            totalSavedSilenceSec += sil.savedSec;
+          }
+        }
+      }
+
+      if (effectiveAudioMode === "uploaded_audio") {
+        for (let idx = 0; idx < probedAudios.length; idx++) {
+          const a = probedAudios[idx]!;
+          const sil =
+            config.silenceTrimMode !== "off"
+              ? await detectSpokenSegmentsWithFfmpeg({
+                  absPath: a.absPath,
+                  durationSec: a.durationSec,
+                  mode: config.silenceTrimMode,
+                })
+              : {
+                  keepSegments: [{ startSec: 0, endSec: a.durationSec }],
+                  originalSec: a.durationSec,
+                  keptSec: a.durationSec,
+                  savedSec: 0,
+                };
+          const outAudPath = path.join(workDir, `clean-aud-${idx}.mp3`);
+          const cleaned = await buildCleanedTrimmedMedia({
+            absPath: a.absPath,
+            durationSec: a.durationSec,
+            hasAudio: true,
+            hasVideo: false,
+            keepSegments: sil.keepSegments,
+            denoiseAudio: config.denoiseAudio,
+            optimizeHeavyClips: false,
+            workDir,
+            outPath: outAudPath,
+          });
+          if (cleaned.modified) {
+            a.absPath = cleaned.outPath;
+            a.durationSec = cleaned.finalDurationSec;
+            if (sil.savedSec > 0.35) totalSavedSilenceSec += sil.savedSec;
+          }
+        }
+      }
+
+      if (totalSavedSilenceSec > 0.4) {
+        await logJob(
+          job.id,
+          15,
+          `Silencios recortados: ${totalSavedSilenceSec.toFixed(1)}s de pausas eliminadas automáticamente.`,
+        );
+      }
+    }
+
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,
@@ -305,6 +418,7 @@ export async function runCustomMediaPipeline(params: {
         audioCount: probedAudios.length,
         hasLogo: Boolean(config.brandLogo),
         effectiveAudioMode,
+        savedSilenceSec: Number(totalSavedSilenceSec.toFixed(1)),
       },
     });
 

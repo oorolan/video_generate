@@ -21,6 +21,7 @@ import {
   toBrowserLocalMediaUrl,
   type AudioSourceMode,
   type LogoPosition,
+  type SilenceTrimMode,
   type UploadedMediaItem,
   type UploadedMediaKind,
   type VideoAspectRatio,
@@ -152,6 +153,9 @@ export function CustomVideoComposer({
   const [visualEnrichmentMode, setVisualEnrichmentMode] =
     useState<VisualEnrichmentMode>("smart_mix");
   const [audioSourceMode, setAudioSourceMode] = useState<AudioSourceMode>("auto");
+  const [silenceTrimMode, setSilenceTrimMode] = useState<SilenceTrimMode>("natural");
+  const [denoiseAudio, setDenoiseAudio] = useState(true);
+  const [optimizeHeavyClips, setOptimizeHeavyClips] = useState(true);
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
   const [subtitlePosition, setSubtitlePosition] = useState<"top" | "bottom">("bottom");
   const [includeBackgroundMusic, setIncludeBackgroundMusic] = useState(true);
@@ -304,6 +308,9 @@ export function CustomVideoComposer({
             visualEnrichmentMode,
             aspectRatio,
             audioSourceMode,
+            silenceTrimMode,
+            denoiseAudio,
+            optimizeHeavyClips,
             subtitlesEnabled,
             subtitleStyle: {
               position: subtitlePosition,
@@ -693,6 +700,32 @@ export function CustomVideoComposer({
               </button>
             ))}
           </div>
+
+          <p className="mt-2.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+            Cortar silencios
+          </p>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {(
+              [
+                { id: "natural", label: "Natural (>0.8s)" },
+                { id: "dynamic", label: "Dinámico (>0.5s)" },
+                { id: "off", label: "No" },
+              ] as const
+            ).map((sil) => (
+              <button
+                key={sil.id}
+                type="button"
+                onClick={() => setSilenceTrimMode(sil.id)}
+                className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                  silenceTrimMode === sil.id
+                    ? "border-zinc-900 bg-zinc-900 text-white"
+                    : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"
+                }`}
+              >
+                {sil.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-col justify-between gap-1.5">
@@ -751,6 +784,26 @@ export function CustomVideoComposer({
               className="accent-blue-600"
             />
             <span>Capítulos en pantalla / YouTube</span>
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={denoiseAudio}
+              onChange={(e) => setDenoiseAudio(e.target.checked)}
+              className="accent-blue-600"
+            />
+            <span>Limpiar ruido de micrófono</span>
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={optimizeHeavyClips}
+              onChange={(e) => setOptimizeHeavyClips(e.target.checked)}
+              className="accent-blue-600"
+            />
+            <span>Optimizar clips 4K automáticamente</span>
           </label>
 
           {logoItem ? (

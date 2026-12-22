@@ -5,7 +5,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ProjectConfigSchema, ScenesStageOutputSchema, buildLocalAssetUri, validateSemanticScenePlan } from "@video-gen/shared";
 import { buildRemotionProps } from "../orchestrator.js";
-import { startLocalMediaBridgeForProps } from "../media/localMediaProcessor.js";
+import {
+  buildCleanedTrimmedMedia,
+  detectSpokenSegmentsWithFfmpeg,
+  parseSilenceIntervalsFromFfmpeg,
+  probeMediaFileWithFfmpeg,
+  startLocalMediaBridgeForProps,
+} from "../media/localMediaProcessor.js";
 import { buildTimelineFromNarrationOnly, enrichCustomMediaScenes } from "../agents/webBrollDirectorAgent.js";
 import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
@@ -1459,5 +1465,106 @@ test("buildTimelineFromNarrationOnly, pipCard bridge rewriting, and chapterTitle
     if (prevRoot === undefined) delete process.env.VIDEOFORGE_LOCAL_MEDIA_DIR;
     else process.env.VIDEOFORGE_LOCAL_MEDIA_DIR = prevRoot;
     rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("parseSilenceIntervalsFromFfmpeg and FFmpeg silence trimming cut dead air accurately", async () => {
+  const sampleStderr = [
+    "[silencedetect @ 000] silence_start: 2.0",
+    "[silencedetect @ 000] silence_end: 4.5 | silence_duration: 2.5",
+    "[silencedetect @ 000] silence_start: 8.5",
+  ].join("\n");
+
+  const parsed = parseSilenceIntervalsFromFfmpeg(sampleStderr, 10, 0.14);
+  assert.equal(parsed.keepSegments.length, 2);
+  assert.deepEqual(parsed.keepSegments[0], { startSec: 0, endSec: 2.14 });
+  assert.deepEqual(parsed.keepSegments[1], { startSec: 4.36, endSec: 8.64 });
+  assert.ok(parsed.savedSec > 3.4);
+
+  // Full silence safety guard returns the full duration instead of dropping all footage
+  const allSilent = parseSilenceIntervalsFromFfmpeg(
+    "[silencedetect @ 000] silence_start: 0\n[silencedetect @ 000] silence_end: 10",
+    10,
+    0.1,
+  );
+  assert.equal(allSilent.keepSegments.length, 1);
+  assert.equal(allSilent.keepSegments[0]!.endSec, 10);
+
+  // Real FFmpeg test: 6s video with 2.5s silent gap in the middle -> cut down cleanly
+  const ffmpeg = resolveFfmpegPath();
+  if (ffmpeg) {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "vf-sil-test-"));
+    try {
+      const { execFile } = await import("node:child_process");
+      const { promisify } = await import("node:util");
+      const execAsync = promisify(execFile);
+      const srcMp4 = path.join(tmpDir, "src.mp4");
+      const outMp4 = path.join(tmpDir, "trimmed.mp4");
+
+      await execAsync(ffmpeg, [
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=640x360:rate=30:duration=6",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=48000:duration=1.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo:d=2.5",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=520:sample_rate=48000:duration=2.0",
+        "-filter_complex",
+        "[1:a][2:a][3:a]concat=n=3:v=0:a=1[aout]",
+        "-map",
+        "0:v",
+        "-map",
+        "[aout]",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        srcMp4,
+      ]);
+
+      const sil = await detectSpokenSegmentsWithFfmpeg({
+        absPath: srcMp4,
+        durationSec: 6,
+        mode: "natural",
+      });
+      assert.ok(sil.keepSegments.length >= 2);
+      assert.ok(sil.savedSec > 1.8);
+
+      const trimmed = await buildCleanedTrimmedMedia({
+        absPath: srcMp4,
+        durationSec: 6,
+        width: 640,
+        height: 360,
+        hasAudio: true,
+        hasVideo: true,
+        keepSegments: sil.keepSegments,
+        denoiseAudio: true,
+        optimizeHeavyClips: true,
+        workDir: tmpDir,
+        outPath: outMp4,
+      });
+      assert.equal(trimmed.modified, true);
+      assert.ok(trimmed.finalDurationSec < 4.5);
+
+      const probedOut = await probeMediaFileWithFfmpeg(outMp4);
+      assert.equal(probedOut.hasVideo, true);
+      assert.equal(probedOut.hasAudio, true);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   }
 });

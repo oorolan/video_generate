@@ -589,6 +589,9 @@ export const ScriptStageOutputSchema = z.object({
 });
 export type ScriptStageOutput = z.infer<typeof ScriptStageOutputSchema>;
 
+export const SilenceTrimModeSchema = z.enum(["off", "natural", "dynamic"]);
+export type SilenceTrimMode = z.infer<typeof SilenceTrimModeSchema>;
+
 export const VisualEnrichmentModeSchema = z.enum([
   "none",
   "smart_mix",
@@ -644,6 +647,7 @@ export const ResolvedSceneAssetSchema = z.object({
   trimStartSec: z.number().min(0).optional(),
   trimEndSec: z.number().min(0).optional(),
   preserveVideoAudio: z.boolean().optional(),
+  jumpCutZoom: z.number().min(1).max(1.25).optional(),
   pipCard: ScenePipCardSchema.optional(),
   fallbackColors: z.tuple([z.string(), z.string()]).default(["#0f172a", "#312e81"]),
 });
@@ -742,6 +746,7 @@ export const RemotionScenePropSchema = z.object({
   trimEndSec: z.number().min(0).optional(),
   preserveVideoAudio: z.boolean().optional(),
   videoVolume: z.number().min(0).max(1.5).optional(),
+  jumpCutZoom: z.number().min(1).max(1.25).optional(),
   pipCard: ScenePipCardSchema.optional(),
   animation: SceneAnimationSpecSchema.optional(),
 });
@@ -774,6 +779,9 @@ export const ProjectConfigSchema = z.object({
   productionMode: ProductionModeSchema.default("short_auto"),
   visualEnrichmentMode: VisualEnrichmentModeSchema.default("none"),
   audioSourceMode: AudioSourceModeSchema.default("auto"),
+  silenceTrimMode: SilenceTrimModeSchema.default("off"),
+  denoiseAudio: z.boolean().default(false),
+  optimizeHeavyClips: z.boolean().default(true),
   subtitlesEnabled: z.boolean().default(true),
   includeBackgroundMusic: z.boolean().default(true),
   generateChapters: z.boolean().default(true),

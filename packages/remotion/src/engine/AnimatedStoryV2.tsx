@@ -328,7 +328,7 @@ const StorySceneV2: React.FC<{
   );
   const externalScale =
     scene.assetType === "video"
-      ? 1
+      ? (scene.jumpCutZoom ?? 1)
       : scene.assetType === "image"
         ? interpolate(ratio, [0, 1], [1.0, 1.07], { easing: easeInOut })
         : zoom;

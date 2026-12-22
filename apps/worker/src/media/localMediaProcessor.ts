@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createReadStream, existsSync } from "node:fs";
-import { mkdir, readdir, readFile, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -9,6 +9,7 @@ import {
   isLocalAssetUri,
   parseStructuredJsonResponse,
   type RemotionVideoProps,
+  type SilenceTrimMode,
   type WordTiming,
 } from "@video-gen/shared";
 import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
@@ -33,6 +34,292 @@ export interface SttAudioChunk {
   path: string;
   durationSec: number;
   offsetSec: number;
+}
+
+export interface KeepSegment {
+  startSec: number;
+  endSec: number;
+}
+
+export interface SilenceAnalysisResult {
+  keepSegments: KeepSegment[];
+  originalSec: number;
+  keptSec: number;
+  savedSec: number;
+}
+
+/**
+ * Parses FFmpeg `silencedetect` stderr lines into contiguous spoken segments,
+ * expanding slightly around each cut (`paddingSec`) so speech transitions feel natural.
+ */
+export function parseSilenceIntervalsFromFfmpeg(
+  stderr: string,
+  totalDurationSec: number,
+  paddingSec = 0.14,
+): SilenceAnalysisResult {
+  const safeTotal = Math.max(0.5, totalDurationSec);
+  const silences: Array<{ start: number; end: number }> = [];
+  let pendingStart: number | null = null;
+
+  for (const line of stderr.split(/\r?\n/)) {
+    const startM = line.match(/silence_start:\s*([\d.]+)/);
+    if (startM) {
+      pendingStart = Math.max(0, Math.min(safeTotal, Number(startM[1])));
+      continue;
+    }
+    const endM = line.match(/silence_end:\s*([\d.]+)/);
+    if (endM) {
+      const endVal = Math.max(0, Math.min(safeTotal, Number(endM[1])));
+      const s = pendingStart !== null ? Math.min(pendingStart, endVal) : 0;
+      silences.push({ start: s, end: endVal });
+      pendingStart = null;
+    }
+  }
+  if (pendingStart !== null && pendingStart < safeTotal) {
+    silences.push({ start: pendingStart, end: safeTotal });
+  }
+
+  if (silences.length === 0) {
+    return {
+      keepSegments: [{ startSec: 0, endSec: Number(safeTotal.toFixed(3)) }],
+      originalSec: safeTotal,
+      keptSec: safeTotal,
+      savedSec: 0,
+    };
+  }
+
+  const rawKept: KeepSegment[] = [];
+  let cursor = 0;
+  for (const sil of silences) {
+    if (sil.start > cursor + 0.05) {
+      rawKept.push({ startSec: cursor, endSec: sil.start });
+    }
+    cursor = Math.max(cursor, sil.end);
+  }
+  if (cursor < safeTotal - 0.05) {
+    rawKept.push({ startSec: cursor, endSec: safeTotal });
+  }
+
+  const padded = rawKept
+    .map((seg) => ({
+      startSec: Number(Math.max(0, seg.startSec - paddingSec).toFixed(3)),
+      endSec: Number(Math.min(safeTotal, seg.endSec + paddingSec).toFixed(3)),
+    }))
+    .filter((seg) => seg.endSec - seg.startSec >= 0.25);
+
+  const merged: KeepSegment[] = [];
+  for (const seg of padded) {
+    const last = merged[merged.length - 1];
+    if (last && seg.startSec <= last.endSec + 0.08) {
+      last.endSec = Math.max(last.endSec, seg.endSec);
+    } else {
+      merged.push({ ...seg });
+    }
+  }
+
+  const keptSec = merged.reduce((sum, s) => sum + (s.endSec - s.startSec), 0);
+  if (merged.length === 0 || keptSec < Math.min(1.0, safeTotal * 0.08)) {
+    return {
+      keepSegments: [{ startSec: 0, endSec: Number(safeTotal.toFixed(3)) }],
+      originalSec: safeTotal,
+      keptSec: safeTotal,
+      savedSec: 0,
+    };
+  }
+
+  return {
+    keepSegments: merged,
+    originalSec: safeTotal,
+    keptSec: Number(keptSec.toFixed(3)),
+    savedSec: Number(Math.max(0, safeTotal - keptSec).toFixed(3)),
+  };
+}
+
+export async function detectSpokenSegmentsWithFfmpeg(params: {
+  absPath: string;
+  durationSec: number;
+  mode: SilenceTrimMode;
+}): Promise<SilenceAnalysisResult> {
+  if (params.mode === "off") {
+    return {
+      keepSegments: [{ startSec: 0, endSec: Number(params.durationSec.toFixed(3)) }],
+      originalSec: params.durationSec,
+      keptSec: params.durationSec,
+      savedSec: 0,
+    };
+  }
+  const ffmpegPath = resolveFfmpegPath();
+  if (!ffmpegPath) {
+    return {
+      keepSegments: [{ startSec: 0, endSec: Number(params.durationSec.toFixed(3)) }],
+      originalSec: params.durationSec,
+      keptSec: params.durationSec,
+      savedSec: 0,
+    };
+  }
+
+  const noiseDb = params.mode === "dynamic" ? -30 : -32;
+  const minSilenceSec = params.mode === "dynamic" ? 0.5 : 0.8;
+  const paddingSec = params.mode === "dynamic" ? 0.1 : 0.14;
+
+  let stderr = "";
+  try {
+    const res = await execFileAsync(ffmpegPath, [
+      "-v",
+      "info",
+      "-i",
+      params.absPath,
+      "-af",
+      `silencedetect=noise=${noiseDb}dB:d=${minSilenceSec}`,
+      "-vn",
+      "-f",
+      "null",
+      "-",
+    ]);
+    stderr = res.stderr || "";
+  } catch (err) {
+    stderr = String((err as { stderr?: string }).stderr || "");
+  }
+
+  return parseSilenceIntervalsFromFfmpeg(stderr, params.durationSec, paddingSec);
+}
+
+/**
+ * Trims silence intervals, optionally denoises mic audio (`highpass` + `afftdn`),
+ * and downscales >1080p/VFR video to clean 30fps H.264 proxies in batched passes
+ * so Chromium/OffthreadVideo renders long 15-30 min timelines cleanly and fast.
+ */
+export async function buildCleanedTrimmedMedia(params: {
+  absPath: string;
+  durationSec: number;
+  width?: number;
+  height?: number;
+  hasAudio: boolean;
+  hasVideo: boolean;
+  keepSegments: KeepSegment[];
+  targetMaxDim?: number;
+  denoiseAudio: boolean;
+  optimizeHeavyClips: boolean;
+  workDir: string;
+  outPath: string;
+}): Promise<{ outPath: string; modified: boolean; finalDurationSec: number }> {
+  const ffmpegPath = resolveFfmpegPath();
+  if (!ffmpegPath || params.keepSegments.length === 0) {
+    return { outPath: params.absPath, modified: false, finalDurationSec: params.durationSec };
+  }
+
+  const first = params.keepSegments[0]!;
+  const last = params.keepSegments[params.keepSegments.length - 1]!;
+  const hasSilenceCuts =
+    params.keepSegments.length > 1 ||
+    first.startSec > 0.25 ||
+    params.durationSec - last.endSec > 0.25;
+
+  const maxDim = params.targetMaxDim ?? 1920;
+  const needsProxyScale =
+    params.optimizeHeavyClips &&
+    params.hasVideo &&
+    ((params.width ?? 0) > maxDim || (params.height ?? 0) > maxDim);
+
+  const shouldProcess =
+    hasSilenceCuts || needsProxyScale || (params.denoiseAudio && params.hasAudio);
+
+  if (!shouldProcess) {
+    return { outPath: params.absPath, modified: false, finalDurationSec: params.durationSec };
+  }
+
+  const encodeBatch = async (batch: KeepSegment[], destPath: string) => {
+    const filterParts: string[] = [];
+    const concatInputs: string[] = [];
+    const audioCleanChain = params.denoiseAudio
+      ? "highpass=f=85,afftdn=nf=-25,"
+      : "";
+    const videoScale = needsProxyScale
+      ? `scale='if(gt(iw,ih),min(iw,${maxDim}),-2)':'if(gt(iw,ih),-2,min(ih,${maxDim}))':flags=lanczos,`
+      : "";
+
+    for (let i = 0; i < batch.length; i++) {
+      const seg = batch[i]!;
+      const segDur = Math.max(0.15, seg.endSec - seg.startSec);
+      const fadeOutStart = Math.max(0.02, Number((segDur - 0.018).toFixed(3)));
+      if (params.hasVideo) {
+        filterParts.push(
+          `[0:v]trim=start=${seg.startSec.toFixed(3)}:end=${seg.endSec.toFixed(3)},setpts=PTS-STARTPTS,${videoScale}scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30,format=yuv420p[v${i}]`,
+        );
+        concatInputs.push(`[v${i}]`);
+      }
+      if (params.hasAudio) {
+        filterParts.push(
+          `[0:a]atrim=start=${seg.startSec.toFixed(3)}:end=${seg.endSec.toFixed(3)},asetpts=PTS-STARTPTS,${audioCleanChain}aresample=48000,aformat=channel_layouts=stereo,afade=t=in:st=0:d=0.015,afade=t=out:st=${fadeOutStart}:d=0.015[a${i}]`,
+        );
+        concatInputs.push(`[a${i}]`);
+      }
+    }
+
+    const vFlag = params.hasVideo ? 1 : 0;
+    const aFlag = params.hasAudio ? 1 : 0;
+    const mapOutputs = `${vFlag ? "[vout]" : ""}${aFlag ? "[aout]" : ""}`;
+    filterParts.push(`${concatInputs.join("")}concat=n=${batch.length}:v=${vFlag}:a=${aFlag}${mapOutputs}`);
+
+    const args = ["-y", "-i", params.absPath, "-filter_complex", filterParts.join(";")];
+    if (params.hasVideo) {
+      args.push("-map", "[vout]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p");
+    }
+    if (params.hasAudio) {
+      args.push("-map", "[aout]");
+      if (params.hasVideo) {
+        args.push("-c:a", "aac", "-b:a", "192k");
+      } else {
+        args.push("-c:a", "libmp3lame", "-b:a", "192k");
+      }
+    }
+    if (params.hasVideo) {
+      args.push("-movflags", "+faststart");
+    }
+    args.push(destPath);
+    await execFileAsync(ffmpegPath, args);
+  };
+
+  const BATCH_SIZE = 14;
+  if (params.keepSegments.length <= BATCH_SIZE) {
+    await encodeBatch(params.keepSegments, params.outPath);
+  } else {
+    const ext = params.hasVideo ? ".mp4" : ".mp3";
+    const batchFiles: string[] = [];
+    for (let start = 0; start < params.keepSegments.length; start += BATCH_SIZE) {
+      const slice = params.keepSegments.slice(start, start + BATCH_SIZE);
+      const partOut = path.join(params.workDir, `trim-part-${String(batchFiles.length).padStart(3, "0")}${ext}`);
+      await encodeBatch(slice, partOut);
+      batchFiles.push(partOut);
+    }
+    const listFile = path.join(params.workDir, `trim-concat-${Date.now()}.txt`);
+    await writeFile(
+      listFile,
+      batchFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"),
+      "utf8",
+    );
+    await execFileAsync(ffmpegPath, [
+      "-y",
+      "-f",
+      "concat",
+      "-safe",
+      "0",
+      "-i",
+      listFile,
+      "-c",
+      "copy",
+      params.outPath,
+    ]);
+  }
+
+  const finalDur = await measureAudioDurationSec(params.outPath).catch(() =>
+    params.keepSegments.reduce((s, seg) => s + (seg.endSec - seg.startSec), 0),
+  );
+  return {
+    outPath: params.outPath,
+    modified: true,
+    finalDurationSec: Math.max(0.5, finalDur),
+  };
 }
 
 const GeminiTranscriptionChunkSchema = z.object({

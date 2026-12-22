@@ -132,6 +132,7 @@ export function buildRemotionProps(params: {
       trimStartSec: resolved?.trimStartSec,
       trimEndSec: resolved?.trimEndSec,
       preserveVideoAudio: resolved?.preserveVideoAudio,
+      jumpCutZoom: resolved?.jumpCutZoom,
       pipCard: resolved?.pipCard ?? scene.pipCard,
       animation: scene.animation,
     };
