@@ -27,6 +27,12 @@ export function RemotionPreview({ props }: { props: RemotionVideoProps }) {
       scenes: (props.scenes ?? []).map((s) => ({
         ...s,
         assetUrl: toBrowserLocalMediaUrl(s.assetUrl) || s.assetUrl,
+        pipCard: s.pipCard
+          ? {
+              ...s.pipCard,
+              mediaUrl: s.pipCard.mediaUrl ? toBrowserLocalMediaUrl(s.pipCard.mediaUrl) : undefined,
+            }
+          : undefined,
       })),
     };
   }, [props]);

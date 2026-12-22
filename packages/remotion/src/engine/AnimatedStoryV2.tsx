@@ -19,6 +19,7 @@ import {
 import {
   regionToXPercent,
   resolvePhraseTriggerFrame,
+  sanitizeVectorSvg,
   type CharacterArchetype,
   type CharacterEmotion,
   type CharacterPose,
@@ -567,6 +568,149 @@ const StorySceneV2: React.FC<{
           idPrefix={`sc-${scene.id}-${sceneIndex}`}
         />
       </svg>
+
+      {scene.pipCard && (scene.pipCard.mediaUrl || scene.pipCard.svgMarkup) && (() => {
+        const pipPop = spring({
+          frame: Math.max(0, frame - 6),
+          fps,
+          config: { damping: 16, stiffness: 170 },
+        });
+        const pipExit =
+          duration > 30 && frame > duration - 12
+            ? interpolate(frame, [duration - 12, duration], [1, 0], {
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+              })
+            : 1;
+        const pipOpacity = pipPop * pipExit;
+        const cardW = isWide ? Math.round(width * 0.35) : Math.round(width * 0.46);
+        const cardH = Math.round(cardW * 0.64);
+        const sidePos = scene.pipCard.position === "left" ? { left: Math.round(width * 0.04) } : { right: Math.round(width * 0.04) };
+        const cleanPipSvg =
+          scene.pipCard.kind === "svg" && scene.pipCard.svgMarkup
+            ? sanitizeVectorSvg(scene.pipCard.svgMarkup, {
+                defaultViewBox: "0 0 640 420",
+                idPrefix: `pipcard-${scene.id}`,
+              })
+            : null;
+        return (
+          <div
+            style={{
+              position: "absolute",
+              ...sidePos,
+              top: captionsAtTop
+                ? isWide
+                  ? Math.round(height * 0.25)
+                  : Math.round(height * 0.26)
+                : isWide
+                  ? Math.round(height * 0.17)
+                  : Math.round(height * 0.14),
+              width: cardW,
+              borderRadius: 20,
+              overflow: "hidden",
+              backgroundColor: "rgba(9, 13, 30, 0.92)",
+              border: `2px solid ${anim.accentColor || "#38bdf8"}`,
+              boxShadow: "0 20px 48px rgba(0, 0, 0, 0.52)",
+              transform: `translateY(${Math.round((1 - pipPop) * 26)}px) scale(${0.92 + 0.08 * pipPop})`,
+              opacity: pipOpacity,
+              zIndex: 32,
+              pointerEvents: "none",
+            }}
+          >
+            <div style={{ width: "100%", height: cardH, backgroundColor: "#0b1120", overflow: "hidden" }}>
+              {scene.pipCard.kind === "video" && scene.pipCard.mediaUrl ? (
+                <OffthreadVideo
+                  src={scene.pipCard.mediaUrl}
+                  muted
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              ) : scene.pipCard.kind === "image" && scene.pipCard.mediaUrl ? (
+                <Img
+                  src={scene.pipCard.mediaUrl}
+                  style={{
+                    width: "100%",
+                    height: "100%",
+                    objectFit: "cover",
+                    transform: `scale(${interpolate(ratio, [0, 1], [1.0, 1.07]).toFixed(4)})`,
+                  }}
+                />
+              ) : cleanPipSvg ? (
+                <div
+                  style={{ width: "100%", height: "100%" }}
+                  dangerouslySetInnerHTML={{ __html: cleanPipSvg }}
+                />
+              ) : null}
+            </div>
+            {(scene.pipCard.title || scene.pipCard.caption) && (
+              <div
+                style={{
+                  padding: "10px 14px",
+                  background: "linear-gradient(180deg, rgba(15,23,42,0.96), rgba(9,13,30,0.98))",
+                  borderTop: "1px solid rgba(255,255,255,0.12)",
+                }}
+              >
+                {scene.pipCard.title && (
+                  <p style={{ margin: 0, color: "#ffffff", fontSize: 16, fontWeight: 700, lineHeight: 1.25 }}>
+                    {scene.pipCard.title}
+                  </p>
+                )}
+                {scene.pipCard.caption && (
+                  <p style={{ margin: "3px 0 0", color: "#94a3b8", fontSize: 13, fontWeight: 500 }}>
+                    {scene.pipCard.caption}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {scene.chapterTitle && (() => {
+        const chapEndFrame = Math.min(duration, Math.round(fps * 4.5));
+        if (frame > chapEndFrame) return null;
+        const enter = spring({ frame, fps, config: { damping: 18, stiffness: 190 } });
+        const exit =
+          frame > chapEndFrame - 12
+            ? interpolate(frame, [chapEndFrame - 12, chapEndFrame], [1, 0], {
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+              })
+            : 1;
+        return (
+          <div
+            style={{
+              position: "absolute",
+              left: Math.round(width * 0.04),
+              ...(captionsAtTop
+                ? { bottom: Math.round(height * 0.075) }
+                : { top: Math.round(height * 0.055) }),
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "9px 16px",
+              borderRadius: 12,
+              backgroundColor: "rgba(9, 13, 30, 0.86)",
+              borderLeft: `5px solid ${anim.accentColor || "#facc15"}`,
+              boxShadow: "0 10px 26px rgba(0,0,0,0.38)",
+              transform: `translateX(${Math.round((1 - enter) * -32)}px)`,
+              opacity: enter * exit,
+              zIndex: 35,
+              pointerEvents: "none",
+            }}
+          >
+            <span
+              style={{
+                color: "#ffffff",
+                fontSize: isWide ? 22 : 20,
+                fontWeight: 700,
+                letterSpacing: "-0.01em",
+              }}
+            >
+              {scene.chapterTitle}
+            </span>
+          </div>
+        );
+      })()}
     </AbsoluteFill>
   );
 };

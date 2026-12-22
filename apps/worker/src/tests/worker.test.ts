@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { ProjectConfigSchema, ScenesStageOutputSchema, buildLocalAssetUri, validateSemanticScenePlan } from "@video-gen/shared";
 import { buildRemotionProps } from "../orchestrator.js";
 import { startLocalMediaBridgeForProps } from "../media/localMediaProcessor.js";
+import { buildTimelineFromNarrationOnly, enrichCustomMediaScenes } from "../agents/webBrollDirectorAgent.js";
 import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
 import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
@@ -1348,6 +1349,109 @@ test("buildRemotionProps preserves custom_media trim ranges and startLocalMediaB
       const res = await fetch(rewrittenUrl, { headers: { Range: "bytes=2-5" } });
       assert.equal(res.status, 206);
       assert.equal(await res.text(), "2345");
+    } finally {
+      await bridge.close();
+    }
+  } finally {
+    if (prevRoot === undefined) delete process.env.VIDEOFORGE_LOCAL_MEDIA_DIR;
+    else process.env.VIDEOFORGE_LOCAL_MEDIA_DIR = prevRoot;
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test("buildTimelineFromNarrationOnly, pipCard bridge rewriting, and chapterTitle pass-through work cleanly", async () => {
+  const prevRoot = process.env.VIDEOFORGE_LOCAL_MEDIA_DIR;
+  const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "vf-pip-test-"));
+  process.env.VIDEOFORGE_LOCAL_MEDIA_DIR = tmpRoot;
+
+  try {
+    const imgPath = path.join(tmpRoot, "u1", "wiki-thumb.jpg");
+    const fs = await import("node:fs/promises");
+    await fs.mkdir(path.dirname(imgPath), { recursive: true });
+    writeFileSync(imgPath, Buffer.from("JPEGDATA"));
+    const pipImgUri = buildLocalAssetUri("u1/wiki-thumb.jpg");
+
+    const narration =
+      "Primero explicamos el contexto del blog. Después comparamos resultados reales y finalmente vemos las conclusiones.";
+    const words = estimateWordTimings(narration, 45);
+    const blogBase = buildTimelineFromNarrationOnly({
+      templateId: "narrative_scenes",
+      words,
+      durationSec: 45,
+      narrationText: narration,
+    });
+    assert.ok(blogBase.scenes.length >= 4);
+
+    // Enrichment with visualEnrichmentMode=none returns cleanly unchanged
+    const unchanged = await enrichCustomMediaScenes({
+      userId: "u1",
+      projectId: "p1",
+      topic: "Blog Tech",
+      narrationText: narration,
+      words,
+      durationSec: 45,
+      config: ProjectConfigSchema.parse({ visualEnrichmentMode: "none" }),
+      scenes: blogBase.scenes,
+      sceneAssets: blogBase.sceneAssets,
+      hasUserVisuals: true,
+    });
+    assert.equal(unchanged.scenes.length, blogBase.scenes.length);
+
+    // Forward chapterTitle and pipCard.mediaUrl through buildRemotionProps + local bridge
+    const cfg = ProjectConfigSchema.parse({
+      productionMode: "custom_media",
+      visualEnrichmentMode: "pip_overlay",
+      aspectRatio: "16:9",
+    });
+    const plan = ScenesStageOutputSchema.parse({
+      templateId: "narrative_scenes",
+      musicMood: "calm",
+      scenes: [
+        {
+          id: "pip-1",
+          beatId: "pip-1",
+          startSec: 0,
+          endSec: 8,
+          chapterTitle: "1. Arquitectura del Blog",
+          visualType: "video",
+          searchQuery: "camera clip",
+          imagePrompt: "camera clip",
+          transition: "cut",
+          pipCard: {
+            kind: "image",
+            mediaUrl: pipImgUri,
+            title: "Dato de Internet",
+            caption: "Wikipedia Commons",
+            position: "right",
+          },
+        },
+      ],
+    });
+    const props = buildRemotionProps({
+      title: "Pip & Chapters",
+      templateId: "narrative_scenes",
+      config: cfg,
+      scenesPlan: plan,
+      assets: { sceneAssets: [] },
+      voice: {
+        audioUrl: pipImgUri,
+        audioDurationSec: 8,
+        ttsProvider: "edge_tts",
+        voiceId: "ai_tts",
+        alignmentMethod: "estimated",
+        words: [],
+      },
+    });
+    assert.equal(props.scenes[0]!.chapterTitle, "1. Arquitectura del Blog");
+    assert.equal(props.scenes[0]!.pipCard?.mediaUrl, pipImgUri);
+
+    const bridge = await startLocalMediaBridgeForProps(props);
+    try {
+      const pipHttp = bridge.rewrittenProps.scenes[0]!.pipCard?.mediaUrl;
+      assert.ok(pipHttp?.startsWith("http://127.0.0.1:"));
+      const res = await fetch(pipHttp!);
+      assert.equal(res.status, 200);
+      assert.equal(await res.text(), "JPEGDATA");
     } finally {
       await bridge.close();
     }

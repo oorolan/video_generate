@@ -174,24 +174,40 @@ async function fetchSafeWebSummary(rawUrl: string): Promise<string | null> {
     const ct = res.headers.get("content-type") || "";
     if (!ct.includes("text/html") && !ct.includes("text/plain")) return null;
 
-    const text = (await res.text()).slice(0, 200_000);
+    const text = (await res.text()).slice(0, 350_000);
     const titleMatch = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
     const metaDescMatch = text.match(
       /<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i,
     );
-    const cleanBody = text
+    const headings: string[] = [];
+    for (const hMatch of text.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi)) {
+      const cleanHeading = hMatch[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (cleanHeading && cleanHeading.length <= 140) {
+        headings.push(cleanHeading);
+      }
+      if (headings.length >= 16) break;
+    }
+
+    const articleMatch =
+      text.match(/<article[^>]*>([\s\S]*?)<\/article>/i) ??
+      text.match(/<main[^>]*>([\s\S]*?)<\/main>/i);
+    const bodySource = articleMatch?.[1] || text;
+    const cleanBody = bodySource
       .replace(/<script[\s\S]*?<\/script>/gi, " ")
       .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<nav[\s\S]*?<\/nav>/gi, " ")
+      .replace(/<footer[\s\S]*?<\/footer>/gi, " ")
       .replace(/<[^>]+>/g, " ")
       .replace(/\s+/g, " ")
       .trim()
-      .slice(0, 700);
+      .slice(0, 9000);
 
     return [
-      `Página web referenciada (${parsed.hostname}):`,
+      `Artículo / Página web referenciada (${parsed.hostname}):`,
       titleMatch?.[1] ? `Título: ${titleMatch[1].trim()}` : "",
       metaDescMatch?.[1] ? `Resumen: ${metaDescMatch[1].trim()}` : "",
-      cleanBody ? `Extracto: ${cleanBody}` : "",
+      headings.length > 0 ? `Secciones del blog: ${headings.join(" | ")}` : "",
+      cleanBody ? `Contenido del artículo: ${cleanBody}` : "",
     ]
       .filter(Boolean)
       .join("\n");

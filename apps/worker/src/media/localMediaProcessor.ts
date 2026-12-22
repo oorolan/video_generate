@@ -449,6 +449,7 @@ export async function startLocalMediaBridgeForProps(props: RemotionVideoProps): 
   registerUri(props.brandLogo?.localUri);
   for (const s of props.scenes) {
     registerUri(s.assetUrl);
+    registerUri(s.pipCard?.mediaUrl);
   }
 
   if (pathByToken.size === 0) {
@@ -539,6 +540,12 @@ export async function startLocalMediaBridgeForProps(props: RemotionVideoProps): 
     scenes: props.scenes.map((s) => ({
       ...s,
       assetUrl: toHttp(s.assetUrl) || s.assetUrl,
+      pipCard: s.pipCard
+        ? {
+            ...s.pipCard,
+            mediaUrl: s.pipCard.mediaUrl ? toHttp(s.pipCard.mediaUrl) : undefined,
+          }
+        : undefined,
     })),
   };
 

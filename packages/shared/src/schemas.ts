@@ -589,18 +589,37 @@ export const ScriptStageOutputSchema = z.object({
 });
 export type ScriptStageOutput = z.infer<typeof ScriptStageOutputSchema>;
 
+export const VisualEnrichmentModeSchema = z.enum([
+  "none",
+  "smart_mix",
+  "pip_overlay",
+]);
+export type VisualEnrichmentMode = z.infer<typeof VisualEnrichmentModeSchema>;
+
+export const ScenePipCardSchema = z.object({
+  kind: z.enum(["image", "video", "svg"]),
+  mediaUrl: z.string().optional(),
+  svgMarkup: z.string().optional(),
+  title: z.string().optional(),
+  caption: z.string().optional(),
+  position: z.enum(["right", "left", "center"]).default("right"),
+});
+export type ScenePipCard = z.infer<typeof ScenePipCardSchema>;
+
 export const ScenePlanItemSchema = z.object({
   id: coerceStringId,
   beatId: coerceStringId,
   startSec: z.number().min(0),
   endSec: z.number().positive(),
   spokenText: z.string().optional(),
+  chapterTitle: z.string().optional(),
   visualType: z.preprocess(normalizeVisualType, z.enum(VALID_VISUAL_TYPES)),
   searchQuery: z.string(),
   imagePrompt: z.string(),
   transition: z.preprocess(normalizeTransition, z.enum(VALID_TRANSITIONS)).default("zoom_in"),
   pixelEffect: z.boolean().default(false),
   overlayText: z.string().optional(),
+  pipCard: ScenePipCardSchema.optional(),
   animation: SceneAnimationSpecSchema.optional(),
 });
 export type ScenePlanItem = z.infer<typeof ScenePlanItemSchema>;
@@ -620,11 +639,12 @@ export const ResolvedSceneAssetSchema = z.object({
   sceneId: z.string(),
   assetType: z.enum(["video", "image", "gradient"]),
   url: z.string(),
-  source: z.enum(["library", "pexels", "pixabay", "gemini_imagen", "pollinations", "openverse", "fallback"]),
+  source: z.enum(["library", "pexels", "pixabay", "wikimedia", "gemini_imagen", "pollinations", "openverse", "fallback"]),
   assetId: z.string().optional(),
   trimStartSec: z.number().min(0).optional(),
   trimEndSec: z.number().min(0).optional(),
   preserveVideoAudio: z.boolean().optional(),
+  pipCard: ScenePipCardSchema.optional(),
   fallbackColors: z.tuple([z.string(), z.string()]).default(["#0f172a", "#312e81"]),
 });
 export type ResolvedSceneAsset = z.infer<typeof ResolvedSceneAssetSchema>;
@@ -717,10 +737,12 @@ export const RemotionScenePropSchema = z.object({
   pixelEffect: z.boolean().default(false),
   overlayText: z.string().optional(),
   spokenText: z.string().optional(),
+  chapterTitle: z.string().optional(),
   trimStartSec: z.number().min(0).optional(),
   trimEndSec: z.number().min(0).optional(),
   preserveVideoAudio: z.boolean().optional(),
   videoVolume: z.number().min(0).max(1.5).optional(),
+  pipCard: ScenePipCardSchema.optional(),
   animation: SceneAnimationSpecSchema.optional(),
 });
 export type RemotionSceneProp = z.infer<typeof RemotionScenePropSchema>;
@@ -750,8 +772,11 @@ export type RemotionVideoProps = z.infer<typeof RemotionVideoPropsSchema>;
 
 export const ProjectConfigSchema = z.object({
   productionMode: ProductionModeSchema.default("short_auto"),
+  visualEnrichmentMode: VisualEnrichmentModeSchema.default("none"),
   audioSourceMode: AudioSourceModeSchema.default("auto"),
   subtitlesEnabled: z.boolean().default(true),
+  includeBackgroundMusic: z.boolean().default(true),
+  generateChapters: z.boolean().default(true),
   uploadedMedia: z.array(UploadedMediaItemSchema).default([]),
   brandLogo: BrandLogoOverlaySchema.optional(),
   language: z.string().default("es"),

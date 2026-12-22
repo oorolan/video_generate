@@ -24,6 +24,7 @@ import {
   type UploadedMediaItem,
   type UploadedMediaKind,
   type VideoAspectRatio,
+  type VisualEnrichmentMode,
 } from "@video-gen/shared";
 
 interface CustomVideoComposerProps {
@@ -148,8 +149,13 @@ export function CustomVideoComposer({
   const [title, setTitle] = useState("");
   const [instruction, setInstruction] = useState("");
   const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>("16:9");
+  const [visualEnrichmentMode, setVisualEnrichmentMode] =
+    useState<VisualEnrichmentMode>("smart_mix");
   const [audioSourceMode, setAudioSourceMode] = useState<AudioSourceMode>("auto");
   const [subtitlesEnabled, setSubtitlesEnabled] = useState(true);
+  const [subtitlePosition, setSubtitlePosition] = useState<"top" | "bottom">("bottom");
+  const [includeBackgroundMusic, setIncludeBackgroundMusic] = useState(true);
+  const [generateChapters, setGenerateChapters] = useState(true);
   const [targetDurationSec, setTargetDurationSec] = useState<number>(0);
   const [logoPosition, setLogoPosition] = useState<LogoPosition>("top_right");
 
@@ -170,6 +176,7 @@ export function CustomVideoComposer({
     );
     const audioDur = audioItems.reduce((acc, it) => acc + (it.durationSec ?? 0), 0);
     if (targetDurationSec > 0) return targetDurationSec;
+    if (items.length === 0) return 180;
     return Math.max(15, Math.min(1800, Math.round(Math.max(sumVideo, audioDur))));
   })();
 
@@ -294,9 +301,16 @@ export function CustomVideoComposer({
           targetPlatforms: ["youtube"],
           config: {
             productionMode: "custom_media",
+            visualEnrichmentMode,
             aspectRatio,
             audioSourceMode,
             subtitlesEnabled,
+            subtitleStyle: {
+              position: subtitlePosition,
+            },
+            includeBackgroundMusic,
+            generateChapters,
+            narratorInstructions: instruction.trim().slice(0, 550) || undefined,
             targetDurationSec: estimatedTotalSec,
             uploadedMedia: items,
             ...(logoItem
@@ -391,7 +405,7 @@ export function CustomVideoComposer({
 
       <div>
         <label htmlFor="custom-video-prompt" className="block text-xs font-semibold text-gray-700">
-          Indicaciones de edición o guion (opcional)
+          Enlace de blog, guion o indicaciones de edición (opcional)
         </label>
         <textarea
           id="custom-video-prompt"
@@ -399,7 +413,7 @@ export function CustomVideoComposer({
           maxLength={4000}
           value={instruction}
           onChange={(e) => setInstruction(e.target.value)}
-          placeholder="Ej. Une mis videos en orden, extrae los subtítulos de lo que hablo, pon mi logo arriba a la derecha y música suave de fondo..."
+          placeholder="Pega la URL de tu blog (https://...), pega un guion o indica qué resaltar de tus clips (buscaremos fotos reales de internet y crearemos SVGs según lo que hables)..."
           className="mt-1 w-full rounded-xl border border-gray-300 bg-gray-50/60 px-3.5 py-2 text-sm text-gray-900 placeholder-gray-500 focus:border-blue-600 focus:bg-white"
         />
       </div>
@@ -594,7 +608,35 @@ export function CustomVideoComposer({
       )}
 
       {/* Opciones simples sin saturar */}
-      <div className="grid gap-3 rounded-xl border border-gray-200 bg-gray-50/70 p-3 sm:grid-cols-3">
+      <div className="grid gap-3 rounded-xl border border-gray-200 bg-gray-50/70 p-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
+            Apoyo visual (Web + SVG)
+          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: "smart_mix", label: "B-Roll web + SVG" },
+                { id: "pip_overlay", label: "Tarjetas PiP (Vlog)" },
+                { id: "none", label: "Solo mis archivos" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setVisualEnrichmentMode(opt.id)}
+                className={`rounded-lg border px-2 py-1 text-xs font-semibold transition ${
+                  visualEnrichmentMode === opt.id
+                    ? "border-blue-600 bg-blue-600 text-white"
+                    : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500">
             Formato de salida
@@ -653,39 +695,81 @@ export function CustomVideoComposer({
           </div>
         </div>
 
-        <div className="flex flex-col justify-between gap-2">
-          <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-800">
+        <div className="flex flex-col justify-between gap-1.5">
+          <div className="space-y-1.5">
+            <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-gray-800">
+              <input
+                type="checkbox"
+                checked={subtitlesEnabled}
+                onChange={(e) => setSubtitlesEnabled(e.target.checked)}
+                className="accent-blue-600"
+              />
+              <Subtitles className="h-3.5 w-3.5 text-blue-600" />
+              <span>Subtítulos automáticos</span>
+            </label>
+            {subtitlesEnabled && (
+              <div className="flex items-center gap-1.5 pl-5">
+                <span className="text-[11px] font-medium text-gray-500">Posición:</span>
+                {(
+                  [
+                    { id: "top", label: "Arriba" },
+                    { id: "bottom", label: "Abajo" },
+                  ] as const
+                ).map((pos) => (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => setSubtitlePosition(pos.id)}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+                      subtitlePosition === pos.id
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"
+                    }`}
+                  >
+                    {pos.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700">
             <input
               type="checkbox"
-              checked={subtitlesEnabled}
-              onChange={(e) => setSubtitlesEnabled(e.target.checked)}
+              checked={includeBackgroundMusic}
+              onChange={(e) => setIncludeBackgroundMusic(e.target.checked)}
               className="accent-blue-600"
             />
-            <Subtitles className="h-3.5 w-3.5 text-blue-600" />
-            <span>Subtítulos automáticos según audio</span>
+            <span>Música de fondo suave</span>
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-gray-700">
+            <input
+              type="checkbox"
+              checked={generateChapters}
+              onChange={(e) => setGenerateChapters(e.target.checked)}
+              className="accent-blue-600"
+            />
+            <span>Capítulos en pantalla / YouTube</span>
           </label>
 
           {logoItem ? (
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 pt-0.5">
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-gray-600">
-                <ImageIcon className="h-3 w-3" /> Posición logo:
+                <ImageIcon className="h-3 w-3" /> Logo:
               </span>
               <select
                 value={logoPosition}
                 onChange={(e) => setLogoPosition(e.target.value as LogoPosition)}
-                className="rounded-lg border border-gray-200 bg-white px-2 py-1 text-xs font-medium text-gray-800"
+                className="rounded-lg border border-gray-200 bg-white px-2 py-0.5 text-xs font-medium text-gray-800"
               >
-                <option value="top_right">Arriba derecha</option>
-                <option value="top_left">Arriba izquierda</option>
-                <option value="bottom_right">Abajo derecha</option>
-                <option value="bottom_left">Abajo izquierda</option>
+                <option value="top_right">Arriba der.</option>
+                <option value="top_left">Arriba izq.</option>
+                <option value="bottom_right">Abajo der.</option>
+                <option value="bottom_left">Abajo izq.</option>
               </select>
             </div>
-          ) : (
-            <span className="text-[11px] text-gray-500">
-              Logo opcional: si agregas uno aparecerá como marca de agua.
-            </span>
-          )}
+          ) : null}
         </div>
       </div>
 

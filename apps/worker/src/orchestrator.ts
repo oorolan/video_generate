@@ -128,9 +128,11 @@ export function buildRemotionProps(params: {
       pixelEffect: params.templateId === "gameplay_pixelated" ? scene.pixelEffect : false,
       overlayText: params.templateId === "animated_story" ? undefined : scene.overlayText,
       spokenText: scene.spokenText,
+      chapterTitle: scene.chapterTitle,
       trimStartSec: resolved?.trimStartSec,
       trimEndSec: resolved?.trimEndSec,
       preserveVideoAudio: resolved?.preserveVideoAudio,
+      pipCard: resolved?.pipCard ?? scene.pipCard,
       animation: scene.animation,
     };
   });
@@ -597,6 +599,12 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         : "rgba(4, 6, 12, 0.24)",
   };
 
+  const projectCfg = (project.config || {}) as Record<string, unknown>;
+  const projectSubOverride =
+    projectCfg.subtitleStyle && typeof projectCfg.subtitleStyle === "object"
+      ? (projectCfg.subtitleStyle as Record<string, unknown>)
+      : {};
+
   const config = ProjectConfigSchema.parse({
     language: prefs?.default_language ?? "es",
     tone: resolvedTone,
@@ -608,7 +616,6 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     voiceStyle: studio.voiceStyle,
     pixelIntensity: 0,
     crtEffect: false,
-    subtitleStyle: defaultSubStyle,
     aspectRatio: studio.aspectRatio,
     resolution: studio.resolution,
     targetDurationSec: studio.targetDurationSec,
@@ -620,7 +627,11 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     musicDb: studio.musicDb,
     sfxVolume: studio.sfxVolume,
     preferenceMode: studio.preferenceMode,
-    ...(project.config || {}),
+    ...projectCfg,
+    subtitleStyle: {
+      ...defaultSubStyle,
+      ...projectSubOverride,
+    },
   });
 
   if (job.job_type === "regenerate_stage" || job.job_type === "render_video") {

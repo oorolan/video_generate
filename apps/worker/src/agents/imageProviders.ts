@@ -1,3 +1,8 @@
+import { lookup } from "node:dns/promises";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { buildLocalAssetUri, isDisallowedIp } from "@video-gen/shared";
+import { resolveLocalMediaRoot } from "@video-gen/shared/localMediaNode";
 import { generateImageWithGemini } from "./geminiClient.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
@@ -229,4 +234,199 @@ export async function searchStockMediaFallback(
   }
 
   return null;
+}
+
+export async function searchWikipediaAndWikimediaImages(
+  query: string,
+  excludeUrls?: Set<string>,
+): Promise<{ url: string; source: "wikimedia" } | null> {
+  const ua = { "User-Agent": "VideoForgeAI/1.0 (https://github.com/oorolan/video_generate)" };
+  const cleanQ = query.trim();
+  if (!cleanQ) return null;
+
+  // 1. Wikipedia encyclopedic page images (en + es) — great for historical/specific topics
+  for (const lang of ["en", "es"]) {
+    try {
+      const wpUrl = new URL(`https://${lang}.wikipedia.org/w/api.php`);
+      wpUrl.searchParams.set("action", "query");
+      wpUrl.searchParams.set("format", "json");
+      wpUrl.searchParams.set("generator", "search");
+      wpUrl.searchParams.set("gsrsearch", cleanQ);
+      wpUrl.searchParams.set("gsrlimit", "5");
+      wpUrl.searchParams.set("prop", "pageimages");
+      wpUrl.searchParams.set("piprop", "thumbnail|original");
+      wpUrl.searchParams.set("pithumbsize", "1280");
+      wpUrl.searchParams.set("origin", "*");
+
+      const res = await fetch(wpUrl.toString(), {
+        headers: ua,
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!res.ok) continue;
+      const json = (await res.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              thumbnail?: { source?: string; width?: number; height?: number };
+              original?: { source?: string; width?: number; height?: number };
+            }
+          >;
+        };
+      };
+      const pages = Object.values(json.query?.pages ?? {});
+      for (const page of pages) {
+        const candidate = page.thumbnail?.source || page.original?.source;
+        if (
+          candidate &&
+          !excludeUrls?.has(candidate) &&
+          !/\.svg(\?|$)/i.test(candidate) &&
+          (!page.thumbnail?.width || page.thumbnail.width >= 480)
+        ) {
+          return { url: candidate, source: "wikimedia" };
+        }
+      }
+    } catch {
+      // Try next wiki endpoint
+    }
+  }
+
+  // 2. Wikimedia Commons File search fallback
+  try {
+    const cmUrl = new URL("https://commons.wikimedia.org/w/api.php");
+    cmUrl.searchParams.set("action", "query");
+    cmUrl.searchParams.set("format", "json");
+    cmUrl.searchParams.set("generator", "search");
+    cmUrl.searchParams.set("gsrnamespace", "6");
+    cmUrl.searchParams.set("gsrsearch", cleanQ);
+    cmUrl.searchParams.set("gsrlimit", "6");
+    cmUrl.searchParams.set("prop", "imageinfo");
+    cmUrl.searchParams.set("iiprop", "url|size|mime");
+    cmUrl.searchParams.set("origin", "*");
+
+    const res = await fetch(cmUrl.toString(), {
+      headers: ua,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as {
+      query?: {
+        pages?: Record<
+          string,
+          {
+            imageinfo?: Array<{ url?: string; width?: number; mime?: string }>;
+          }
+        >;
+      };
+    };
+    const pages = Object.values(json.query?.pages ?? {});
+    for (const page of pages) {
+      const info = page.imageinfo?.[0];
+      if (!info?.url || excludeUrls?.has(info.url)) continue;
+      const validMime =
+        info.mime === "image/jpeg" || info.mime === "image/png" || info.mime === "image/webp";
+      if (validMime && (!info.width || info.width >= 500)) {
+        return { url: info.url, source: "wikimedia" };
+      }
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Searches real internet images/videos across Wikipedia/Wikimedia, Openverse,
+ * Pexels, and Pixabay WITHOUT calling AI image generators.
+ */
+export async function searchInternetMediaForCue(params: {
+  query: string;
+  preferVideo?: boolean;
+  preferEditorial?: boolean;
+  aspectRatio?: ImageAspectRatio;
+  excludeUrls?: Set<string>;
+}): Promise<{
+  url: string;
+  assetType: "video" | "image";
+  source: "pexels" | "pixabay" | "openverse" | "wikimedia";
+} | null> {
+  const aspectRatio = params.aspectRatio ?? "16:9";
+
+  if (params.preferEditorial) {
+    const wikiHit = await searchWikipediaAndWikimediaImages(params.query, params.excludeUrls);
+    if (wikiHit) return { ...wikiHit, assetType: "image" };
+    const openverseUrl = await searchOpenverseImage(params.query, aspectRatio);
+    if (openverseUrl && !params.excludeUrls?.has(openverseUrl)) {
+      return { url: openverseUrl, assetType: "image", source: "openverse" };
+    }
+    const stock = await searchStockMediaFallback(params.query, Boolean(params.preferVideo), aspectRatio, false);
+    if (stock && !params.excludeUrls?.has(stock.url)) return stock;
+    return null;
+  }
+
+  const stock = await searchStockMediaFallback(params.query, Boolean(params.preferVideo), aspectRatio, true);
+  if (stock && !params.excludeUrls?.has(stock.url)) return stock;
+
+  if (params.preferVideo) {
+    const photoFallback = await searchStockMediaFallback(params.query, false, aspectRatio, true);
+    if (photoFallback && !params.excludeUrls?.has(photoFallback.url)) return photoFallback;
+  }
+
+  const wikiFallback = await searchWikipediaAndWikimediaImages(params.query, params.excludeUrls);
+  if (wikiFallback) return { ...wikiFallback, assetType: "image" };
+  return null;
+}
+
+/**
+ * Downloads a verified internet image/video into local desktop storage so
+ * Remotion/FFmpeg reads it cleanly without remote hotlink or timeout failures.
+ */
+export async function downloadInternetMediaLocally(params: {
+  url: string;
+  userId: string;
+  projectId: string;
+  assetType: "image" | "video";
+  slug: string;
+}): Promise<string | null> {
+  try {
+    const parsed = new URL(params.url);
+    if (!["http:", "https:"].includes(parsed.protocol)) return null;
+    const addrs = await lookup(parsed.hostname, { all: true }).catch(() => []);
+    if (addrs.some((a) => isDisallowedIp(a.address))) return null;
+
+    const res = await fetch(parsed.toString(), {
+      headers: { "User-Agent": "VideoForgeAI/1.0" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return null;
+    const ct = (res.headers.get("content-type") || "").toLowerCase();
+    const isValidType =
+      params.assetType === "video" ? ct.includes("video/") : ct.includes("image/");
+    if (!isValidType) return null;
+
+    const buf = Buffer.from(await res.arrayBuffer());
+    const minBytes = params.assetType === "video" ? 16_000 : 4_000;
+    const maxBytes = 80 * 1024 * 1024;
+    if (buf.byteLength < minBytes || buf.byteLength > maxBytes) return null;
+
+    const ext =
+      params.assetType === "video"
+        ? ct.includes("webm")
+          ? ".webm"
+          : ".mp4"
+        : ct.includes("png")
+          ? ".png"
+          : ct.includes("webp")
+            ? ".webp"
+            : ".jpg";
+    const safeSlug = params.slug.replace(/[^\w-]+/g, "_").slice(0, 32) || "media";
+    const relPosix = `${params.userId}/web-broll/${params.projectId}-${safeSlug}-${Date.now()}${ext}`;
+    const dest = path.join(resolveLocalMediaRoot(), ...relPosix.split("/"));
+    await mkdir(path.dirname(dest), { recursive: true });
+    await writeFile(dest, buf);
+    return buildLocalAssetUri(relPosix);
+  } catch {
+    return null;
+  }
 }

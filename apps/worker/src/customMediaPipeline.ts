@@ -17,17 +17,21 @@ import {
 } from "@video-gen/shared";
 import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
 import {
-  assetDirectorAgent,
   copywriterQaAgent,
-  scenePlannerAgent,
   scriptwriterAgent,
 } from "./agents/specializedAgents.js";
+import {
+  buildTimelineFromNarrationOnly,
+  enrichCustomMediaScenes,
+  type ChapterMarker,
+} from "./agents/webBrollDirectorAgent.js";
 import {
   buildMasterAudioFromClips,
   extractAudioChunksForStt,
   probeMediaFileWithFfmpeg,
   transcribeAudioChunksToWords,
 } from "./media/localMediaProcessor.js";
+import { resolveBackgroundMusicUrl } from "./media/musicFinder.js";
 import type { MediaQaInspection } from "./media/qaValidator.js";
 import { synthesizeVoice } from "./media/tts.js";
 import { alignAudioSubtitles, measureAudioDurationSec } from "./media/whisper.js";
@@ -501,6 +505,7 @@ export async function runCustomMediaPipeline(params: {
 
     let scenesOut: ScenesStageOutput;
     let assetsOut: AssetsStageOutput;
+    let chapters: ChapterMarker[] = [];
 
     if (probedVisuals.length > 0) {
       const timeline = buildVisualTimelineFromMedia({
@@ -522,19 +527,63 @@ export async function runCustomMediaPipeline(params: {
         sceneAssets: timeline.sceneAssets,
       };
     } else {
-      // No visual uploads (only audio + optional logo): generate rich multi-layer SVG scenes
-      scenesOut = await scenePlannerAgent({
+      await logJob(
+        job.id,
+        48,
+        "Sin clips visuales subidos: preparando línea de tiempo para imágenes de internet y SVGs...",
+      );
+      const baseNarration = buildTimelineFromNarrationOnly({
         templateId: project.template_id,
-        script: scriptOut,
-        config,
-        voice: voiceOut,
+        words: voiceOut.words,
+        durationSec: voiceOut.audioDurationSec,
+        narrationText: scriptOut.fullNarration,
       });
-      assetsOut = await assetDirectorAgent({
+      scenesOut = {
+        templateId: project.template_id,
+        dominantStyle: "flat_vector",
+        musicMood: "documentary",
+        pixelIntensity: 0,
+        crtEffect: false,
+        scenes: baseNarration.scenes,
+      };
+      assetsOut = {
+        musicUrl: undefined,
+        sceneAssets: baseNarration.sceneAssets,
+      };
+    }
+
+    if (probedVisuals.length === 0 || config.visualEnrichmentMode !== "none") {
+      await logJob(
+        job.id,
+        52,
+        `Agente buscando imágenes reales de internet y creando SVGs (${config.visualEnrichmentMode})...`,
+      );
+      const enriched = await enrichCustomMediaScenes({
         userId: project.user_id,
         projectId: project.id,
-        scenesPlan: scenesOut,
+        topic: scriptOut.title || project.topic,
+        narrationText: scriptOut.fullNarration,
+        words: voiceOut.words,
+        durationSec: voiceOut.audioDurationSec,
         config,
+        scenes: scenesOut.scenes,
+        sceneAssets: assetsOut.sceneAssets,
+        hasUserVisuals: probedVisuals.length > 0,
       });
+      scenesOut = { ...scenesOut, scenes: enriched.scenes };
+      assetsOut = { ...assetsOut, sceneAssets: enriched.sceneAssets };
+      chapters = enriched.chapters;
+    }
+
+    if (config.includeBackgroundMusic && config.musicEnabled) {
+      const musicRes = await resolveBackgroundMusicUrl({
+        userId: project.user_id,
+        projectId: project.id,
+        mood: scenesOut.musicMood || "documentary",
+      }).catch(() => ({ url: undefined }));
+      if (musicRes.url) {
+        assetsOut = { ...assetsOut, musicUrl: musicRes.url };
+      }
     }
 
     await upsertStage({
@@ -649,6 +698,28 @@ export async function runCustomMediaPipeline(params: {
           qaWarnings: [],
           isCompliant: true,
         })),
+      };
+    }
+
+    if (chapters.length >= 2) {
+      const fmtStamp = (sec: number) => {
+        const whole = Math.max(0, Math.floor(sec));
+        const m = Math.floor(whole / 60);
+        const s = whole % 60;
+        return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      };
+      const chapterLines = [
+        chapters[0]!.startSec > 2 ? `00:00 Introducción` : null,
+        ...chapters.map((c) => `${fmtStamp(c.startSec)} ${c.title}`),
+      ]
+        .filter(Boolean)
+        .join("\n");
+      copyOut = {
+        platforms: copyOut.platforms.map((p) =>
+          p.platform === "youtube"
+            ? { ...p, caption: `${p.caption}\n\nCapítulos:\n${chapterLines}` }
+            : p,
+        ),
       };
     }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { CreateProjectInputSchema } from "@video-gen/shared";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { extractReferenceContextFromPrompt } from "@/lib/urlContext";
 import { getUserResolvedKeys } from "@/lib/userApiKeys";
 
 export async function GET() {
@@ -125,6 +126,19 @@ export async function POST(req: Request) {
   }
 
   const input = parsed.data;
+  let mergedConfig: Record<string, unknown> = { ...(input.config ?? {}) };
+  if (!mergedConfig.referenceContext && /https?:\/\//i.test(input.userInstruction)) {
+    const extracted = await extractReferenceContextFromPrompt(input.userInstruction, user.id).catch(
+      () => ({ urls: [], referenceContext: "" }),
+    );
+    if (extracted.referenceContext) {
+      mergedConfig = {
+        ...mergedConfig,
+        referenceContext: extracted.referenceContext,
+      };
+    }
+  }
+
   const { data: project, error: insertErr } = await supabase
     .from("projects")
     .insert({
@@ -136,7 +150,7 @@ export async function POST(req: Request) {
       publish_mode: input.publishMode,
       scheduled_for: input.scheduledFor ?? null,
       target_platforms: input.targetPlatforms,
-      config: input.config ?? {},
+      config: mergedConfig,
       status: "draft",
       current_stage: "research",
     })
