@@ -494,7 +494,9 @@ export async function extractAudioChunksForStt(params: {
   const ffmpegPath = resolveFfmpegPath();
   if (!ffmpegPath) return [];
   await mkdir(params.outDir, { recursive: true });
-  const chunkSec = params.chunkSec ?? 480;
+  const activeKeys = getActiveUserKeys();
+  const hasOpenAi = Boolean(activeKeys.openaiApiKey || workerEnv.openaiApiKey);
+  const chunkSec = params.chunkSec ?? (hasOpenAi ? 420 : 45);
   const pattern = path.join(params.outDir, "chunk-%03d.mp3");
 
   await execFileAsync(ffmpegPath, [
@@ -598,13 +600,14 @@ async function transcribeChunkWithGemini(
                 },
               },
               {
-                text: `Transcribe literalmente todo lo hablado en este audio (idioma esperado: ${language}). Si hay música o silencio sin voz, devuelve segmentos vacíos. Devuelve segmentos cortos (3 a 8 segundos) con startSec, endSec exactos dentro del clip (0 a ${chunk.durationSec.toFixed(1)}s) y text.`,
+                text: `Transcribe literalmente todo lo hablado en este tramo de ${chunk.durationSec.toFixed(1)}s (idioma esperado: ${language}). Si hay silencio o ruido sin voz, devuelve segmentos vacíos. Divide la transcripción en frases cortas de 1.5 a 3.5 segundos con "startSec" y "endSec" precisos respecto al instante en que se dice la primera y última palabra de cada frase (no incluyas pausas largas dentro del rango).`,
               },
             ],
           },
         ],
         config: {
           temperature: 0.1,
+          maxOutputTokens: 8192,
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -686,19 +689,35 @@ export async function transcribeAudioChunksToWords(params: {
   const allWords: WordTiming[] = [];
   let usedOpenAi = false;
 
-  for (const chunk of params.chunks) {
-    let chunkResult: { text: string; words: WordTiming[] } | null = null;
-    if (openaiKey) {
-      chunkResult = await transcribeChunkWithOpenAi(chunk, params.language, openaiKey);
-      if (chunkResult) usedOpenAi = true;
-    }
-    if (!chunkResult) {
-      chunkResult = await transcribeChunkWithGemini(chunk, params.language);
-    }
-    if (chunkResult) {
-      if (chunkResult.text) fullTexts.push(chunkResult.text);
-      allWords.push(...chunkResult.words);
-    }
+  const results: Array<{ text: string; words: WordTiming[]; usedOpenAi: boolean } | null> =
+    new Array(params.chunks.length).fill(null);
+
+  const CONCURRENCY = openaiKey ? 2 : 3;
+  for (let start = 0; start < params.chunks.length; start += CONCURRENCY) {
+    const slice = params.chunks.slice(start, start + CONCURRENCY);
+    await Promise.all(
+      slice.map(async (chunk, idx) => {
+        const slot = start + idx;
+        if (openaiKey) {
+          const oa = await transcribeChunkWithOpenAi(chunk, params.language, openaiKey);
+          if (oa) {
+            results[slot] = { ...oa, usedOpenAi: true };
+            return;
+          }
+        }
+        const gm = await transcribeChunkWithGemini(chunk, params.language);
+        if (gm) {
+          results[slot] = { ...gm, usedOpenAi: false };
+        }
+      }),
+    );
+  }
+
+  for (const r of results) {
+    if (!r) continue;
+    if (r.usedOpenAi) usedOpenAi = true;
+    if (r.text) fullTexts.push(r.text);
+    allWords.push(...r.words);
   }
 
   return {

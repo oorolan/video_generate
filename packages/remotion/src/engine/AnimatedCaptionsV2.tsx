@@ -54,17 +54,21 @@ export const AnimatedCaptionsV2: React.FC<{
   const active = phrases.find((p) => currentMs >= p.startMs - 80 && currentMs <= p.endMs);
   if (!active) return null;
 
-  const baseSize = Math.round(
-    Math.min(width, height) * (width > height ? 0.062 : 0.072),
-  );
-  const fontSize = Math.max(40, Math.min(88, style.fontSize || baseSize));
-  const strokePx = Math.max(6, Math.round(fontSize * 0.12));
+  const isWide = width > height;
+  const baseSize = Math.round(height * (isWide ? 0.044 : 0.042));
+  const scaledStyleSize = style.fontSize
+    ? Math.round(style.fontSize * (isWide ? Math.min(0.75, height / 1450) : 1))
+    : baseSize;
+  const fontSize = isWide
+    ? Math.max(28, Math.min(54, scaledStyleSize))
+    : Math.max(38, Math.min(84, style.fontSize || baseSize));
+  const strokePx = Math.max(4, Math.round(fontSize * 0.11));
   const topPx =
     style.position === "top"
-      ? Math.round(height * 0.11)
+      ? Math.round(height * (isWide ? 0.075 : 0.11))
       : style.position === "center"
         ? Math.round(height * 0.46)
-        : Math.round(height * 0.77);
+        : Math.round(height * (isWide ? 0.80 : 0.77));
 
   return (
     <div

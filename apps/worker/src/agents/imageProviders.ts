@@ -130,6 +130,29 @@ export async function generateCinematicSceneImage(
   return null;
 }
 
+const WATERMARK_OR_BAD_URL_PATTERNS =
+  /watermark|alamy|shutterstock|gettyimages|istockphoto|123rf|depositphotos|dreamstime|feredjian|flag_of|coat_of_arms|escudo|svg|commons-logo/i;
+
+function isCleanPhotoUrl(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
+  if (/\.(svg|gif|ico)(\?|$)/i.test(url)) return false;
+  if (WATERMARK_OR_BAD_URL_PATTERNS.test(url)) return false;
+  return true;
+}
+
+function significantQueryTokens(query: string): string[] {
+  const stop = new Set([
+    "the", "and", "for", "with", "from", "into", "that", "this", "what", "how",
+    "para", "como", "entre", "sobre", "desde", "todo", "esta", "este", "unos", "unas", "pero", "donde",
+  ]);
+  return query
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !stop.has(t));
+}
+
 export async function searchOpenverseImage(
   query: string,
   aspectRatio: ImageAspectRatio = "9:16",
@@ -139,7 +162,8 @@ export async function searchOpenverseImage(
     const url = new URL("https://api.openverse.org/v1/images/");
     url.searchParams.set("q", query);
     url.searchParams.set("aspect_ratio", cfg.openverse);
-    url.searchParams.set("page_size", "5");
+    url.searchParams.set("license_type", "commercial,modification");
+    url.searchParams.set("page_size", "8");
 
     const res = await fetch(url.toString(), {
       headers: { "User-Agent": "VideoForgeAI/1.0" },
@@ -147,11 +171,15 @@ export async function searchOpenverseImage(
     });
     if (!res.ok) return null;
     const json = (await res.json()) as {
-      results?: Array<{ url?: string; width?: number; height?: number }>;
+      results?: Array<{ url?: string; title?: string; width?: number; height?: number }>;
     };
-    const hit = (json.results ?? []).find(
-      (r) => r.url && /^https?:\/\//i.test(r.url) && (!r.width || r.width >= 400),
-    );
+    const hit = (json.results ?? []).find((r) => {
+      if (!r.url || !isCleanPhotoUrl(r.url)) return false;
+      if (r.width && r.width < 600) return false;
+      if (aspectRatio === "16:9" && r.width && r.height && r.width < r.height) return false;
+      if (r.title && WATERMARK_OR_BAD_URL_PATTERNS.test(r.title)) return false;
+      return true;
+    });
     return hit?.url ?? null;
   } catch {
     return null;
@@ -242,9 +270,10 @@ export async function searchWikipediaAndWikimediaImages(
 ): Promise<{ url: string; source: "wikimedia" } | null> {
   const ua = { "User-Agent": "VideoForgeAI/1.0 (https://github.com/oorolan/video_generate)" };
   const cleanQ = query.trim();
-  if (!cleanQ) return null;
+  const tokens = significantQueryTokens(cleanQ);
+  if (!cleanQ || tokens.length === 0) return null;
 
-  // 1. Wikipedia encyclopedic page images (en + es) — great for historical/specific topics
+  // Wikipedia encyclopedic page images with title relevance verification
   for (const lang of ["en", "es"]) {
     try {
       const wpUrl = new URL(`https://${lang}.wikipedia.org/w/api.php`);
@@ -268,6 +297,7 @@ export async function searchWikipediaAndWikimediaImages(
           pages?: Record<
             string,
             {
+              title?: string;
               thumbnail?: { source?: string; width?: number; height?: number };
               original?: { source?: string; width?: number; height?: number };
             }
@@ -276,12 +306,20 @@ export async function searchWikipediaAndWikimediaImages(
       };
       const pages = Object.values(json.query?.pages ?? {});
       for (const page of pages) {
+        const titleNorm = (page.title || "")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        const matchedTokens = tokens.filter((t) => titleNorm.includes(t));
+        const requiredMatches = tokens.length >= 2 ? 2 : 1;
+        if (matchedTokens.length < requiredMatches) continue;
+
         const candidate = page.thumbnail?.source || page.original?.source;
         if (
           candidate &&
           !excludeUrls?.has(candidate) &&
-          !/\.svg(\?|$)/i.test(candidate) &&
-          (!page.thumbnail?.width || page.thumbnail.width >= 480)
+          isCleanPhotoUrl(candidate) &&
+          (!page.thumbnail?.width || page.thumbnail.width >= 500)
         ) {
           return { url: candidate, source: "wikimedia" };
         }
@@ -289,48 +327,6 @@ export async function searchWikipediaAndWikimediaImages(
     } catch {
       // Try next wiki endpoint
     }
-  }
-
-  // 2. Wikimedia Commons File search fallback
-  try {
-    const cmUrl = new URL("https://commons.wikimedia.org/w/api.php");
-    cmUrl.searchParams.set("action", "query");
-    cmUrl.searchParams.set("format", "json");
-    cmUrl.searchParams.set("generator", "search");
-    cmUrl.searchParams.set("gsrnamespace", "6");
-    cmUrl.searchParams.set("gsrsearch", cleanQ);
-    cmUrl.searchParams.set("gsrlimit", "6");
-    cmUrl.searchParams.set("prop", "imageinfo");
-    cmUrl.searchParams.set("iiprop", "url|size|mime");
-    cmUrl.searchParams.set("origin", "*");
-
-    const res = await fetch(cmUrl.toString(), {
-      headers: ua,
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!res.ok) return null;
-    const json = (await res.json()) as {
-      query?: {
-        pages?: Record<
-          string,
-          {
-            imageinfo?: Array<{ url?: string; width?: number; mime?: string }>;
-          }
-        >;
-      };
-    };
-    const pages = Object.values(json.query?.pages ?? {});
-    for (const page of pages) {
-      const info = page.imageinfo?.[0];
-      if (!info?.url || excludeUrls?.has(info.url)) continue;
-      const validMime =
-        info.mime === "image/jpeg" || info.mime === "image/png" || info.mime === "image/webp";
-      if (validMime && (!info.width || info.width >= 500)) {
-        return { url: info.url, source: "wikimedia" };
-      }
-    }
-  } catch {
-    return null;
   }
 
   return null;

@@ -2,11 +2,9 @@ import {
   SceneAnimationSpecSchema,
   buildSpokenSentenceWindows,
   sanitizeVectorSvg,
-  type AssetsStageOutput,
   type ProjectConfig,
   type ResolvedSceneAsset,
   type ScenePlanItem,
-  type ScenesStageOutput,
   type TemplateId,
   type VisualEnrichmentMode,
   type WordTiming,
@@ -25,17 +23,20 @@ const BrollSlotDecisionSchema = z.object({
     .array(
       z.object({
         slotIndex: z.number().int().min(0),
-        chapterTitle: z.string().max(80).optional(),
-        action: z.enum(["keep_as_is", "web_image", "web_video", "animated_svg"]),
+        chapterTitle: z.string().max(60).optional(),
+        action: z.enum(["keep_as_is", "web_image", "web_video", "topic_card", "stat_card"]),
+        displayMode: z.enum(["pip", "cutaway"]).default("pip"),
         searchQuery: z.string().max(120).default(""),
         preferEditorial: z.boolean().default(false),
-        cardTitle: z.string().max(60).optional(),
-        cardCaption: z.string().max(90).optional(),
-        svgMarkup: z.string().optional(),
+        cardBadge: z.string().max(26).optional(),
+        cardTitle: z.string().max(64).optional(),
+        cardPoints: z.array(z.string().max(48)).max(3).default([]),
       }),
     )
     .default([]),
 });
+
+type SlotDecision = z.infer<typeof BrollSlotDecisionSchema>["slots"][number];
 
 export interface ChapterMarker {
   startSec: number;
@@ -45,43 +46,86 @@ export interface ChapterMarker {
 function collectSpokenSlice(words: WordTiming[], startSec: number, endSec: number): string {
   const startMs = startSec * 1000;
   const endMs = endSec * 1000;
-  const slice = words
+  return words
     .filter((w) => w.endMs >= startMs && w.startMs <= endMs)
     .map((w) => w.word)
     .join(" ")
     .trim();
-  return slice;
 }
 
-function buildFallbackSvgCard(title: string, caption: string, accent = "#38bdf8"): string {
-  const escTitle = title.replace(/[<>&"]/g, "").slice(0, 34) || "Concepto clave";
-  const escCap = caption.replace(/[<>&"]/g, "").slice(0, 48);
+function escapeXml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/**
+ * Generates clean, high-craft animated SVG editorial/stat cards from structured
+ * director fields (zero chopped transcript fragments and zero raw SVG hallucinations).
+ */
+export function buildEditorialVectorCard(params: {
+  kind: "topic_card" | "stat_card";
+  badge?: string;
+  title: string;
+  points?: string[];
+  accent?: string;
+}): string {
+  const accent = params.accent || "#38bdf8";
+  const badge = escapeXml((params.badge || (params.kind === "stat_card" ? "DATO CLAVE" : "TEMA")).toUpperCase().slice(0, 22));
+  const titleWords = (params.title || "Idea clave").trim().split(/\s+/);
+  let line1 = "";
+  let line2 = "";
+  for (const w of titleWords) {
+    if ((line1 + " " + w).trim().length <= 24) {
+      line1 = (line1 + " " + w).trim();
+    } else if ((line2 + " " + w).trim().length <= 26) {
+      line2 = (line2 + " " + w).trim();
+    }
+  }
+
+  const pts = (params.points ?? []).slice(0, 3).map((p) => escapeXml(p.trim().slice(0, 40)));
+  const isBars = params.kind === "stat_card" && pts.length === 0;
+
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" width="640" height="420">
   <defs>
-    <linearGradient id="bgCard" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="100%" stop-color="#1e293b"/>
+    <linearGradient id="edBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="100%" stop-color="#172554"/>
     </linearGradient>
-    <linearGradient id="barGrad" x1="0" y1="0" x2="1" y2="0">
+    <linearGradient id="edAcc" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="${accent}"/>
       <stop offset="100%" stop-color="#facc15"/>
     </linearGradient>
   </defs>
-  <rect width="640" height="420" rx="28" fill="url(#bgCard)"/>
-  <circle cx="540" cy="80" r="110" fill="${accent}" opacity="0.12">
-    <animate attributeName="r" values="95;120;95" dur="4s" repeatCount="indefinite"/>
+  <rect width="640" height="420" rx="26" fill="url(#edBg)"/>
+  <circle cx="565" cy="65" r="95" fill="${accent}" opacity="0.12">
+    <animate attributeName="r" values="82;104;82" dur="4s" repeatCount="indefinite"/>
   </circle>
-  <rect x="44" y="48" width="96" height="8" rx="4" fill="url(#barGrad)"/>
-  <g transform="translate(320 210)">
-    <circle cx="0" cy="-18" r="68" fill="none" stroke="${accent}" stroke-width="5" stroke-dasharray="14 8">
-      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="14s" repeatCount="indefinite"/>
-    </circle>
-    <polygon points="-14,-36 28,-18 -14,0" fill="#facc15">
-      <animateTransform attributeName="transform" type="scale" values="1;1.1;1" dur="2.2s" repeatCount="indefinite"/>
-    </polygon>
-  </g>
-  <text x="44" y="330" fill="#ffffff" font-family="Inter, sans-serif" font-size="30" font-weight="700">${escTitle}</text>
-  <text x="44" y="370" fill="#cbd5e1" font-family="Inter, sans-serif" font-size="20" font-weight="500">${escCap}</text>
+  <rect x="40" y="38" width="${Math.max(120, Math.min(260, badge.length * 14 + 34))}" height="34" rx="17" fill="${accent}" fill-opacity="0.18" stroke="${accent}" stroke-width="1.5"/>
+  <text x="58" y="61" fill="#facc15" font-family="Inter, sans-serif" font-size="16" font-weight="800" letter-spacing="1">${badge}</text>
+  <rect x="40" y="88" width="90" height="5" rx="2.5" fill="url(#edAcc)"/>
+  <text x="40" y="138" fill="#ffffff" font-family="Inter, sans-serif" font-size="33" font-weight="800">${escapeXml(line1)}</text>
+  ${line2 ? `<text x="40" y="178" fill="#e2e8f0" font-family="Inter, sans-serif" font-size="31" font-weight="700">${escapeXml(line2)}</text>` : ""}
+  ${
+    isBars
+      ? `<g transform="translate(40 218)">
+      <rect x="0" y="110" width="96" height="52" rx="10" fill="#38bdf8"><animate attributeName="height" values="18;52;52" dur="1.2s" fill="freeze"/><animate attributeName="y" values="144;110;110" dur="1.2s" fill="freeze"/></rect>
+      <rect x="132" y="72" width="96" height="90" rx="10" fill="#818cf8"><animate attributeName="height" values="20;90;90" dur="1.4s" fill="freeze"/><animate attributeName="y" values="142;72;72" dur="1.4s" fill="freeze"/></rect>
+      <rect x="264" y="24" width="96" height="138" rx="10" fill="#facc15"><animate attributeName="height" values="20;138;138" dur="1.6s" fill="freeze"/><animate attributeName="y" values="142;24;24" dur="1.6s" fill="freeze"/></rect>
+    </g>`
+      : pts
+          .map(
+            (pt, idx) => `<g transform="translate(40 ${214 + idx * 58})">
+        <rect x="0" y="0" width="560" height="44" rx="12" fill="#0f172a" fill-opacity="0.72" stroke="#334155" stroke-width="1"/>
+        <circle cx="24" cy="22" r="10" fill="${idx === 0 ? "#facc15" : accent}"/>
+        <text x="24" y="27" text-anchor="middle" fill="#0f172a" font-family="Inter, sans-serif" font-size="13" font-weight="800">${idx + 1}</text>
+        <text x="46" y="28" fill="#f8fafc" font-family="Inter, sans-serif" font-size="19" font-weight="600">${pt}</text>
+      </g>`,
+          )
+          .join("\n")
+  }
 </svg>`;
 }
 
@@ -118,7 +162,7 @@ export function buildTimelineFromNarrationOnly(params: {
     endSec: Math.max(w.startSec + 1, w.endSec),
     spokenText: w.spokenText,
     visualType: "ai_image",
-    searchQuery: w.spokenText.slice(0, 80),
+    searchQuery: "",
     imagePrompt: w.spokenText.slice(0, 120),
     transition: "fade",
     pixelEffect: false,
@@ -136,13 +180,12 @@ export function buildTimelineFromNarrationOnly(params: {
 }
 
 /**
- * Semantic Web & SVG B-Roll Director:
- * - Reads spoken transcript + blog sections (`referenceContext`).
- * - Fetches real images/videos from Wikipedia/Wikimedia, Openverse, Pexels & Pixabay
- *   (strictly NO AI raster image generation).
- * - Creates animated SVG diagrams where data/steps belong.
- * - Attaches either full cutaway scenes (`smart_mix`) or floating PiP cards (`pip_overlay`)
- *   plus clean chapter lower-thirds.
+ * Semantic Web & Editorial Card Director:
+ * - Only searches real internet photos/videos for CONCRETE nouns, entities, gear,
+ *   places, or clear blog topics (never random conversational Spanish phrases).
+ * - Uses structured topic/Q&A/stat cards rendered cleanly in SVG without raw LLM markup.
+ * - For user camera/vlog videos, prefers non-intrusive floating PiP cards unless an
+ *   explicit cinematic B-Roll cutaway is justified.
  */
 export async function enrichCustomMediaScenes(params: {
   userId: string;
@@ -168,11 +211,11 @@ export async function enrichCustomMediaScenes(params: {
   const aspectRatio: ImageAspectRatio = params.config.aspectRatio;
   const geminiKey = getActiveUserKeys().geminiApiKey;
 
-  // Pick up to 16 evenly spaced target indices across scenes to keep long 30m renders fast
   const total = params.scenes.length;
-  const step = Math.max(1, Math.floor(total / 16));
+  const maxSlots = Math.min(18, total);
+  const step = Math.max(1, Math.floor(total / Math.max(1, maxSlots)));
   const candidateIndices: number[] = [];
-  for (let i = 0; i < total && candidateIndices.length < 16; i += step) {
+  for (let i = 0; i < total && candidateIndices.length < maxSlots; i += step) {
     candidateIndices.push(i);
   }
 
@@ -181,52 +224,47 @@ export async function enrichCustomMediaScenes(params: {
     const spoken =
       sc.spokenText ||
       collectSpokenSlice(params.words, sc.startSec, sc.endSec) ||
-      sc.searchQuery ||
       params.topic;
     return {
       slotIndex: slotIdx,
       sceneIndex: scIdx,
       startSec: Number(sc.startSec.toFixed(1)),
       endSec: Number(sc.endSec.toFixed(1)),
-      spokenSlice: spoken.slice(0, 260),
+      spokenSlice: spoken.slice(0, 340),
     };
   });
 
-  let decisions = new Map<
-    number,
-    z.infer<typeof BrollSlotDecisionSchema>["slots"][number]
-  >();
+  const decisions = new Map<number, SlotDecision>();
 
   if (geminiKey && slotBriefs.length > 0) {
     try {
-      const targetPreference =
+      const targetGuidance =
         mode === "pip_overlay"
-          ? `Usa tarjetas flotantes sobre el video ("web_image" o "animated_svg") en ~70% de los slots para ilustrar lo que se dice sin quitar al hablante.`
+          ? `El usuario aparece en cámara/clips. Pon displayMode="pip" en todos los apoyos relevantes para mostrar tarjetas o fotos flotantes a un lado SIN cortar al hablante.`
           : params.hasUserVisuals
-            ? `Alterna "keep_as_is" con insertos "web_image", "web_video" y "animated_svg" según lo que explica cada tramo.`
-            : `No hay video del usuario: asigna "web_image", "web_video" o "animated_svg" a TODOS los slots.`;
+            ? `El usuario aparece en cámara/clips. Sé MUY SELECTIVO:
+- Usa "keep_as_is" cuando solo es charla general, saludo o relleno conversacional. ¡NO inventes fotos para frases genéricas!
+- Usa "web_image" (con displayMode="pip") o "web_video" (solo si hay video stock obvio) ÚNICAMENTE cuando el tramo mencione un sustantivo visual concreto: una persona famosa, cámara/marca concreta, app, ciudad, comida, objeto o tema específico (ej. "Casey Neistat", "Canon G5X camera", "Adobe Premiere Pro", "Leonardo DiCaprio", "Mexico City subway").
+- Usa "topic_card" o "stat_card" (preferiblemente displayMode="pip") cuando haya una PREGUNTA nueva (Q&A), cambio de tema, lista de cosas o dato interesante.`
+            : `No hay video del usuario (es un video narrado / blog): asigna "web_image", "web_video", "topic_card" o "stat_card" a cada tramo según lo que se explica.`;
 
       const { data } = await generateStructuredJson({
-        systemPrompt: `Eres el Director Editorial de B-Roll Web y Diagramas SVG para videos largos de YouTube y blogs.
-REGLA CRÍTICA: Las imágenes fotográficas se buscan en INTERNET REAL (Wikipedia/Wikimedia Commons, Openverse, Pexels, Pixabay). NO inventes URLs ni pidas generación de imágenes con IA.
-${targetPreference}
-Reglas por campo:
-- searchQuery: consulta corta y precisa en inglés para buscar foto/video real en internet (ej. "Nikola Tesla historical portrait", "modern coffee desk coding laptop", "global cargo ship ocean aerial").
-- preferEditorial: true si se refiere a un personaje real/histórico, ciudad, monumento, obra de arte, empresa o hecho histórico (prioriza Wikipedia/Wikimedia Commons). false para escenas cotidianas/B-Roll general.
-- action:
-  * "web_image": foto real de internet relacionada con la frase.
-  * "web_video": clip B-Roll real de Pexels/Pixabay si encaja acción/ambiente.
-  * "animated_svg": gráfico explicativo/pasos/comparación/esquema cuando se explican cifras, conceptos abstractos o listas. Si eliges "animated_svg", incluye "svgMarkup" con un <svg viewBox="0 0 640 420" width="640" height="420"> limpio, moderno, fondo oscuro #0f172a, formas claras y >=1 <animate> o <animateTransform>.
-  * "keep_as_is": solo si es mejor dejar el clip del usuario tal cual.
-- chapterTitle: título breve de sección (máx 40 chars) SOLO en los momentos clave donde cambia de tema o sección del blog (${params.config.generateChapters ? "ACTIVADO" : "desactivado: déjalo vacío"}).
-- cardTitle / cardCaption: etiqueta corta visible en tarjeta flotante (solo si aplica).`,
+        systemPrompt: `Eres el Director Editorial de VideoForge AI para YouTube largo y Vlogs.
+PROHIBIDO buscar fotos absurdas usando palabras sueltas del habla coloquial (nunca busques "hola amigos", "poquito raro", "pero por hoy").
+${targetGuidance}
+Reglas estrictas por campo:
+- searchQuery: consulta limpia y específica en inglés o nombre propio exacto (ej. "Canon G5X camera", "Leonardo DiCaprio", "Mexico City Metro train"). Si action es "keep_as_is", "topic_card" o "stat_card", déjalo vacío "".
+- preferEditorial: true SOLO si es un nombre propio real, personaje famoso, marca/producto específico o lugar real (Wikipedia). false para B-Roll genérico (Pexels/Pixabay/Openverse).
+- cardBadge / cardTitle / cardPoints: para "topic_card", "stat_card" o "pip", redacta un título editorial LIMPIO y completo en español (ej. badge="PREGUNTA #1", cardTitle="Lo más raro grabando en la calle", cardPoints=["Entrevista sorpresa", "Momento de tensión"]), NUNCA cortes frases literales a la mitad.
+- chapterTitle: título breve de capítulo (máx 42 chars) SOLO cuando arranca un tema nuevo (${params.config.generateChapters ? "ACTIVADO" : "desactivado"}).`,
         userPrompt: `Tema: ${params.topic}
 Instrucción del creador: ${params.config.narratorInstructions || ""}
 ${params.config.referenceContext ? `Contexto/Blog extraído:\n${params.config.referenceContext.slice(0, 4500)}` : ""}
 Tramos del video:
 ${JSON.stringify(slotBriefs)}`,
         schema: BrollSlotDecisionSchema,
-        timeoutMs: 45_000,
+        timeoutMs: 60_000,
+        maxOutputTokens: 4096,
       });
 
       for (const s of data.slots) {
@@ -234,36 +272,41 @@ ${JSON.stringify(slotBriefs)}`,
       }
     } catch (err) {
       console.warn(
-        "[webBrollDirector] Fallback determinista sin Gemini:",
+        "[webBrollDirector] Gemini falló en planeación B-Roll; manteniendo clips originales sin inventar imágenes:",
         err instanceof Error ? err.message : String(err),
       );
     }
   }
 
-  // Deterministic fallback decisions when Gemini key is absent or skipped a slot
+  // SAFE FALLBACK:
+  // - If user provided clips/video (`hasUserVisuals`), NEVER invent random web photos or cut transcript text! Keep their footage cleanly (`keep_as_is`).
+  // - Only if NO user visuals exist (pure blog/audio video), create crisp topic cards cleanly derived from `topic` / section text.
   for (const brief of slotBriefs) {
     if (!decisions.has(brief.slotIndex)) {
       decisions.set(brief.slotIndex, {
         slotIndex: brief.slotIndex,
         chapterTitle:
           params.config.generateChapters && brief.slotIndex === 0
-            ? params.topic.slice(0, 40)
+            ? params.topic.slice(0, 42)
             : undefined,
-        action: brief.slotIndex % 3 === 2 ? "animated_svg" : "web_image",
-        searchQuery: brief.spokenSlice.split(/\s+/).slice(0, 5).join(" ") || params.topic,
+        action: params.hasUserVisuals ? "keep_as_is" : "topic_card",
+        displayMode: params.hasUserVisuals ? "pip" : "cutaway",
+        searchQuery: "",
         preferEditorial: false,
-        cardTitle: brief.spokenSlice.split(/\s+/).slice(0, 4).join(" "),
-        cardCaption: undefined,
+        cardBadge: params.hasUserVisuals ? undefined : `BLOQUE ${brief.slotIndex + 1}`,
+        cardTitle: params.hasUserVisuals ? undefined : params.topic.slice(0, 42),
+        cardPoints: [],
       });
     }
   }
 
   const usedExternalUrls = new Set<string>();
-  const resolvedEnrichmentBySceneIdx = new Map<
+  const resolvedBySceneIdx = new Map<
     number,
     {
       chapterTitle?: string;
-      action: "keep_as_is" | "web_image" | "web_video" | "animated_svg";
+      action: SlotDecision["action"];
+      displayMode: "pip" | "cutaway";
       downloadedUri?: string;
       downloadedType?: "image" | "video";
       source?: "pexels" | "pixabay" | "openverse" | "wikimedia";
@@ -273,7 +316,6 @@ ${JSON.stringify(slotBriefs)}`,
     }
   >();
 
-  // Resolve real internet searches & local caching in bounded batches (concurrency 3)
   const CONCURRENCY = 3;
   for (let start = 0; start < slotBriefs.length; start += CONCURRENCY) {
     const batch = slotBriefs.slice(start, start + CONCURRENCY);
@@ -282,88 +324,119 @@ ${JSON.stringify(slotBriefs)}`,
         const dec = decisions.get(brief.slotIndex);
         if (!dec || dec.action === "keep_as_is") {
           if (dec?.chapterTitle) {
-            resolvedEnrichmentBySceneIdx.set(brief.sceneIndex, {
+            resolvedBySceneIdx.set(brief.sceneIndex, {
               chapterTitle: dec.chapterTitle,
               action: "keep_as_is",
+              displayMode: "pip",
             });
           }
           return;
         }
 
-        if (dec.action === "animated_svg") {
-          const rawSvg =
-            dec.svgMarkup ||
-            buildFallbackSvgCard(
-              dec.cardTitle || brief.spokenSlice.slice(0, 32),
-              dec.cardCaption || dec.searchQuery,
-            );
-          const cleanSvg =
+        if (dec.action === "topic_card" || dec.action === "stat_card") {
+          const cleanTitle = (dec.cardTitle || dec.chapterTitle || params.topic).trim();
+          const rawSvg = buildEditorialVectorCard({
+            kind: dec.action,
+            badge: dec.cardBadge,
+            title: cleanTitle,
+            points: dec.cardPoints,
+          });
+          const scopedSvg =
             sanitizeVectorSvg(rawSvg, {
               defaultViewBox: "0 0 640 420",
-              idPrefix: `pip-${brief.sceneIndex}`,
-            }) ??
-            buildFallbackSvgCard(
-              dec.cardTitle || "Resumen visual",
-              dec.cardCaption || brief.spokenSlice.slice(0, 36),
-            );
-          resolvedEnrichmentBySceneIdx.set(brief.sceneIndex, {
+              idPrefix: `ed-${brief.sceneIndex}`,
+            }) ?? rawSvg;
+
+          resolvedBySceneIdx.set(brief.sceneIndex, {
             chapterTitle: dec.chapterTitle,
-            action: "animated_svg",
-            svgMarkup: cleanSvg,
-            cardTitle: dec.cardTitle,
-            cardCaption: dec.cardCaption,
+            action: dec.action,
+            displayMode: params.hasUserVisuals ? "pip" : dec.displayMode,
+            svgMarkup: scopedSvg,
+            cardTitle: dec.cardBadge || cleanTitle,
+            cardCaption: dec.cardPoints[0] || undefined,
           });
           return;
         }
 
-        const found = await searchInternetMediaForCue({
-          query: dec.searchQuery || params.topic,
-          preferVideo: dec.action === "web_video",
-          preferEditorial: dec.preferEditorial,
-          aspectRatio,
-          excludeUrls: usedExternalUrls,
-        });
-
-        if (found) {
-          usedExternalUrls.add(found.url);
-          const localUri = await downloadInternetMediaLocally({
-            url: found.url,
-            userId: params.userId,
-            projectId: params.projectId,
-            assetType: found.assetType,
-            slug: `sc${brief.sceneIndex}`,
+        const q = dec.searchQuery.trim();
+        if (q.length >= 3) {
+          const found = await searchInternetMediaForCue({
+            query: q,
+            preferVideo: dec.action === "web_video",
+            preferEditorial: dec.preferEditorial,
+            aspectRatio,
+            excludeUrls: usedExternalUrls,
           });
-          if (localUri) {
-            resolvedEnrichmentBySceneIdx.set(brief.sceneIndex, {
-              chapterTitle: dec.chapterTitle,
-              action: found.assetType === "video" ? "web_video" : "web_image",
-              downloadedUri: localUri,
-              downloadedType: found.assetType,
-              source: found.source,
-              cardTitle: dec.cardTitle || dec.searchQuery,
-              cardCaption: dec.cardCaption,
+
+          if (found) {
+            usedExternalUrls.add(found.url);
+            const localUri = await downloadInternetMediaLocally({
+              url: found.url,
+              userId: params.userId,
+              projectId: params.projectId,
+              assetType: found.assetType,
+              slug: `sc${brief.sceneIndex}`,
             });
-            return;
+            if (localUri) {
+              resolvedBySceneIdx.set(brief.sceneIndex, {
+                chapterTitle: dec.chapterTitle,
+                action: found.assetType === "video" ? "web_video" : "web_image",
+                displayMode: params.hasUserVisuals && found.assetType === "image" ? "pip" : dec.displayMode,
+                downloadedUri: localUri,
+                downloadedType: found.assetType,
+                source: found.source,
+                cardTitle: dec.cardTitle || q,
+                cardCaption: dec.cardBadge || (found.source === "wikimedia" ? "Referencia" : undefined),
+              });
+              return;
+            }
           }
         }
 
-        // Clean SVG fallback if no external media matched or download failed
-        const fallbackSvg = buildFallbackSvgCard(
-          dec.cardTitle || dec.searchQuery || params.topic,
-          dec.cardCaption || brief.spokenSlice.slice(0, 44),
-        );
-        resolvedEnrichmentBySceneIdx.set(brief.sceneIndex, {
+        // If web search didn't find a verified relevant asset:
+        // - If user has clips, render an editorial topic card ONLY if Gemini provided an explicit cardTitle; otherwise keep the user's clip untouched!
+        if (params.hasUserVisuals) {
+          if (dec.cardTitle && dec.cardTitle.trim().length >= 4) {
+            const cleanSvg = buildEditorialVectorCard({
+              kind: "topic_card",
+              badge: dec.cardBadge,
+              title: dec.cardTitle,
+              points: dec.cardPoints,
+            });
+            resolvedBySceneIdx.set(brief.sceneIndex, {
+              chapterTitle: dec.chapterTitle,
+              action: "topic_card",
+              displayMode: "pip",
+              svgMarkup: cleanSvg,
+              cardTitle: dec.cardTitle,
+            });
+          } else if (dec.chapterTitle) {
+            resolvedBySceneIdx.set(brief.sceneIndex, {
+              chapterTitle: dec.chapterTitle,
+              action: "keep_as_is",
+              displayMode: "pip",
+            });
+          }
+          return;
+        }
+
+        const fallbackSvg = buildEditorialVectorCard({
+          kind: "topic_card",
+          badge: dec.cardBadge || `PUNTO ${brief.slotIndex + 1}`,
+          title: dec.cardTitle || dec.chapterTitle || params.topic,
+          points: dec.cardPoints,
+        });
+        resolvedBySceneIdx.set(brief.sceneIndex, {
           chapterTitle: dec.chapterTitle,
-          action: "animated_svg",
+          action: "topic_card",
+          displayMode: "cutaway",
           svgMarkup: fallbackSvg,
-          cardTitle: dec.cardTitle || dec.searchQuery,
-          cardCaption: dec.cardCaption,
+          cardTitle: dec.cardTitle || params.topic,
         });
       }),
     );
   }
 
-  // Merge back into scenes + assets
   const nextScenes: ScenePlanItem[] = [];
   const nextAssets: ResolvedSceneAsset[] = [];
   const chapters: ChapterMarker[] = [];
@@ -371,7 +444,7 @@ ${JSON.stringify(slotBriefs)}`,
   for (let i = 0; i < params.scenes.length; i++) {
     const sc = params.scenes[i]!;
     const asset = params.sceneAssets.find((a) => a.sceneId === sc.id);
-    const enr = resolvedEnrichmentBySceneIdx.get(i);
+    const enr = resolvedBySceneIdx.get(i);
 
     if (enr?.chapterTitle && params.config.generateChapters) {
       chapters.push({ startSec: sc.startSec, title: enr.chapterTitle });
@@ -387,25 +460,25 @@ ${JSON.stringify(slotBriefs)}`,
     }
 
     const pos = i % 2 === 0 ? ("right" as const) : ("left" as const);
-    const pipCard =
-      enr.action === "animated_svg"
-        ? {
-            kind: "svg" as const,
-            svgMarkup: enr.svgMarkup,
-            title: enr.cardTitle,
-            caption: enr.cardCaption,
-            position: pos,
-          }
-        : {
-            kind: enr.downloadedType === "video" ? ("video" as const) : ("image" as const),
-            mediaUrl: enr.downloadedUri,
-            title: enr.cardTitle,
-            caption: enr.cardCaption,
-            position: pos,
-          };
+    const isCardAction = enr.action === "topic_card" || enr.action === "stat_card";
+    const pipCard = isCardAction
+      ? {
+          kind: "svg" as const,
+          svgMarkup: enr.svgMarkup,
+          title: undefined,
+          caption: undefined,
+          position: pos,
+        }
+      : {
+          kind: enr.downloadedType === "video" ? ("video" as const) : ("image" as const),
+          mediaUrl: enr.downloadedUri,
+          title: enr.cardTitle,
+          caption: enr.cardCaption,
+          position: pos,
+        };
 
-    // Case 1: PiP overlay mode (or no user visuals replaced): keep user video playing beneath floating PiP card
-    if (mode === "pip_overlay" && params.hasUserVisuals && asset) {
+    // Keep speaker/user clip visible + overlay sleek PiP card when mode is pip_overlay or decision prefers pip
+    if ((mode === "pip_overlay" || enr.displayMode === "pip") && params.hasUserVisuals && asset) {
       nextScenes.push({
         ...sc,
         chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
@@ -415,10 +488,10 @@ ${JSON.stringify(slotBriefs)}`,
       continue;
     }
 
-    // Case 2: No user visuals (pure blog/audio video): full-frame internet media or SVG scene
+    // Pure narration/blog (no user footage): full-frame visual or SVG editorial scene
     if (!params.hasUserVisuals) {
       const updatedId = sc.id;
-      if (enr.action === "animated_svg") {
+      if (isCardAction) {
         nextScenes.push({
           ...sc,
           chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
@@ -457,16 +530,14 @@ ${JSON.stringify(slotBriefs)}`,
       continue;
     }
 
-    // Case 3: smart_mix WITH user visuals -> inject non-drifting mid-scene cutaway (4-6s) when user clip is >= 10s,
-    // or insert B-Roll cleanly while keeping video trim offsets synced to master audio!
+    // Full cutaway (explicit B-Roll stock video or intentional full cutaway) inside user clip >= 12s
     const sceneDur = sc.endSec - sc.startSec;
-    if (asset && sceneDur >= 10) {
-      const cutStart = Number((sc.startSec + sceneDur * 0.28).toFixed(3));
-      const cutDur = Math.min(6, Number((sceneDur * 0.42).toFixed(3)));
+    if (asset && sceneDur >= 12) {
+      const cutStart = Number((sc.startSec + sceneDur * 0.3).toFixed(3));
+      const cutDur = Math.min(5, Number((sceneDur * 0.35).toFixed(3)));
       const cutEnd = Number((cutStart + cutDur).toFixed(3));
       const baseTrim = asset.trimStartSec ?? 0;
 
-      // Part A: user clip leading into B-Roll
       const idA = `${sc.id}-a`;
       nextScenes.push({
         ...sc,
@@ -482,27 +553,25 @@ ${JSON.stringify(slotBriefs)}`,
           asset.assetType === "video" ? Number((baseTrim + (cutStart - sc.startSec)).toFixed(3)) : undefined,
       });
 
-      // Part B: internet B-Roll or animated SVG cutaway
       const idB = `${sc.id}-broll`;
       nextScenes.push({
         ...sc,
         id: idB,
         startSec: cutStart,
         endSec: cutEnd,
-        visualType: enr.action === "animated_svg" || enr.downloadedType !== "video" ? "ai_image" : "stock_video",
+        visualType: isCardAction || enr.downloadedType !== "video" ? "ai_image" : "stock_video",
         transition: "fade",
-        animation:
-          enr.action === "animated_svg"
-            ? SceneAnimationSpecSchema.parse({
-                ...(sc.animation ?? {}),
-                visualStyle: "flat_vector",
-                sceneBackgroundSvg: `<svg viewBox="0 0 ${aspectRatio === "16:9" ? "1920 1080" : "1080 1920"}"><rect width="100%" height="100%" fill="#0b1120"/></svg>`,
-                svgMarkup: enr.svgMarkup,
-              })
-            : sc.animation,
+        animation: isCardAction
+          ? SceneAnimationSpecSchema.parse({
+              ...(sc.animation ?? {}),
+              visualStyle: "flat_vector",
+              sceneBackgroundSvg: `<svg viewBox="0 0 ${aspectRatio === "16:9" ? "1920 1080" : "1080 1920"}"><rect width="100%" height="100%" fill="#0b1120"/></svg>`,
+              svgMarkup: enr.svgMarkup,
+            })
+          : sc.animation,
       });
       nextAssets.push(
-        enr.action === "animated_svg"
+        isCardAction
           ? {
               sceneId: idB,
               assetType: "gradient",
@@ -522,7 +591,6 @@ ${JSON.stringify(slotBriefs)}`,
             },
       );
 
-      // Part C: user clip resumes at exact lip-sync timestamp `baseTrim + (cutEnd - sc.startSec)`
       const idC = `${sc.id}-c`;
       nextScenes.push({
         ...sc,
@@ -539,8 +607,7 @@ ${JSON.stringify(slotBriefs)}`,
         trimEndSec:
           asset.assetType === "video" ? Number((baseTrim + (sc.endSec - sc.startSec)).toFixed(3)) : undefined,
       });
-    } else if (asset && i > 0) {
-      // Short clip or image -> show floating PiP card so user's visual + internet B-Roll coexist
+    } else if (asset) {
       nextScenes.push({
         ...sc,
         chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
@@ -552,7 +619,6 @@ ${JSON.stringify(slotBriefs)}`,
         ...sc,
         chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
       });
-      if (asset) nextAssets.push(asset);
     }
   }
 

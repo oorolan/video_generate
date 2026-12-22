@@ -570,14 +570,16 @@ const StorySceneV2: React.FC<{
       </svg>
 
       {scene.pipCard && (scene.pipCard.mediaUrl || scene.pipCard.svgMarkup) && (() => {
+        const pipEndFrame = Math.min(duration, Math.round(fps * 7.5));
+        if (frame > pipEndFrame) return null;
         const pipPop = spring({
           frame: Math.max(0, frame - 6),
           fps,
           config: { damping: 16, stiffness: 170 },
         });
         const pipExit =
-          duration > 30 && frame > duration - 12
-            ? interpolate(frame, [duration - 12, duration], [1, 0], {
+          pipEndFrame > 30 && frame > pipEndFrame - 12
+            ? interpolate(frame, [pipEndFrame - 12, pipEndFrame], [1, 0], {
                 extrapolateLeft: "clamp",
                 extrapolateRight: "clamp",
               })

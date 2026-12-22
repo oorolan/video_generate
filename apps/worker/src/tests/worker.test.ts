@@ -12,7 +12,11 @@ import {
   probeMediaFileWithFfmpeg,
   startLocalMediaBridgeForProps,
 } from "../media/localMediaProcessor.js";
-import { buildTimelineFromNarrationOnly, enrichCustomMediaScenes } from "../agents/webBrollDirectorAgent.js";
+import {
+  buildEditorialVectorCard,
+  buildTimelineFromNarrationOnly,
+  enrichCustomMediaScenes,
+} from "../agents/webBrollDirectorAgent.js";
 import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
 import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
@@ -1566,5 +1570,69 @@ test("parseSilenceIntervalsFromFfmpeg and FFmpeg silence trimming cut dead air a
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  }
+});
+
+test("buildEditorialVectorCard renders structured badges and smart_mix keeps user clips instead of inventing random photos without Gemini", async () => {
+  const card = buildEditorialVectorCard({
+    kind: "topic_card",
+    badge: "PREGUNTA #1",
+    title: "Lo más raro grabando en la calle",
+    points: ["Entrevista inesperada", "Momento de tensión"],
+  });
+  assert.ok(card.includes("PREGUNTA #1"));
+  assert.ok(card.includes("Entrevista inesperada"));
+  assert.ok(!card.includes("undefined"));
+
+  const baseScenes = ScenesStageOutputSchema.parse({
+    templateId: "narrative_scenes",
+    musicMood: "calm",
+    scenes: [
+      {
+        id: "m1",
+        beatId: "m1",
+        startSec: 0,
+        endSec: 18,
+        spokenText: "Hola amigos sean bienvenidos a un video sin edicion.",
+        visualType: "video",
+        searchQuery: "vlog.mp4",
+        imagePrompt: "vlog.mp4",
+        transition: "cut",
+      },
+    ],
+  }).scenes;
+
+  const prevEnv = process.env.ALLOW_SHARED_SERVER_API_KEYS;
+  process.env.ALLOW_SHARED_SERVER_API_KEYS = "false";
+  try {
+    const out = await enrichCustomMediaScenes({
+      userId: "u1",
+      projectId: "p1",
+      topic: "Vlog sin edicion",
+      narrationText: "Hola amigos sean bienvenidos.",
+      words: [],
+      durationSec: 18,
+      config: ProjectConfigSchema.parse({
+        productionMode: "custom_media",
+        visualEnrichmentMode: "smart_mix",
+        aspectRatio: "16:9",
+      }),
+      scenes: baseScenes,
+      sceneAssets: [
+        {
+          sceneId: "m1",
+          assetType: "video",
+          url: "local-asset://u1/vlog.mp4",
+          source: "library",
+          fallbackColors: ["#0f172a", "#1e293b"],
+        },
+      ],
+      hasUserVisuals: true,
+    });
+    assert.equal(out.scenes.length, 1);
+    assert.equal(out.sceneAssets[0]!.url, "local-asset://u1/vlog.mp4");
+  } finally {
+    if (prevEnv === undefined) delete process.env.ALLOW_SHARED_SERVER_API_KEYS;
+    else process.env.ALLOW_SHARED_SERVER_API_KEYS = prevEnv;
   }
 });
