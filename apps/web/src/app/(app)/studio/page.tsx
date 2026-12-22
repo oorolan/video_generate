@@ -321,6 +321,10 @@ export default function StudioDashboardPage() {
     : 50;
 
   const runningCount = useMemo(() => projects.filter(isProjectRunning).length, [projects]);
+  const anyActivelyRunningJob = useMemo(
+    () => projects.some((p) => p.latestJob?.status === "running"),
+    [projects],
+  );
   const readyToUploadIds = useMemo(
     () => projects.filter((p) => isProjectReadyToUpload(p) && !isProjectRunning(p)).map((p) => p.id),
     [projects],
@@ -923,7 +927,9 @@ export default function StudioDashboardPage() {
                               (p.latestJob?.status === "queued" &&
                               pct === 0 &&
                               Date.now() - new Date(p.created_at).getTime() > 45_000
-                                ? "En cola (esperando worker encendido)"
+                                ? anyActivelyRunningJob
+                                  ? "En cola (esperando turno — otro video en proceso)"
+                                  : "En cola (esperando worker encendido)"
                                 : p.current_stage)}
                           </span>
                           <span className="font-mono font-semibold text-gray-900">{pct}%</span>

@@ -40,6 +40,7 @@ import { alignAudioSubtitles, measureAudioDurationSec } from "./media/whisper.js
 import {
   JobCancelledError,
   getSupabaseAdmin,
+  isJobCancelled,
   logJob,
   saveRenderAssetLocally,
   throwIfJobCancelled,
@@ -309,6 +310,7 @@ export async function runCustomMediaPipeline(params: {
       config.optimizeHeavyClips
     ) {
       for (let idx = 0; idx < probedVisuals.length; idx++) {
+        await throwIfJobCancelled(job.id);
         const v = probedVisuals[idx]!;
         if (v.item.kind !== "video") continue;
         const canTrimThisClip =
@@ -343,6 +345,7 @@ export async function runCustomMediaPipeline(params: {
           optimizeHeavyClips: config.optimizeHeavyClips,
           workDir,
           outPath: outClipPath,
+          shouldCancel: () => isJobCancelled(job.id),
         });
 
         if (cleaned.modified) {
@@ -389,6 +392,7 @@ export async function runCustomMediaPipeline(params: {
             optimizeHeavyClips: false,
             workDir,
             outPath: outAudPath,
+            shouldCancel: () => isJobCancelled(job.id),
           });
           if (cleaned.modified) {
             a.absPath = cleaned.outPath;
@@ -489,6 +493,7 @@ export async function runCustomMediaPipeline(params: {
         const stt = await transcribeAudioChunksToWords({
           chunks: sttChunks,
           language: config.language,
+          shouldCancel: () => isJobCancelled(job.id),
         });
         transcriptText = stt.text;
         words = stt.words;
@@ -683,6 +688,7 @@ export async function runCustomMediaPipeline(params: {
         scenes: scenesOut.scenes,
         sceneAssets: assetsOut.sceneAssets,
         hasUserVisuals: probedVisuals.length > 0,
+        shouldCancel: () => isJobCancelled(job.id),
       });
       scenesOut = { ...scenesOut, scenes: enriched.scenes };
       assetsOut = { ...assetsOut, sceneAssets: enriched.sceneAssets };
@@ -876,8 +882,8 @@ export async function runCustomMediaPipeline(params: {
         .eq("id", project.id);
     }
   } catch (err) {
-    if (err instanceof JobCancelledError) {
-      throw err;
+    if (err instanceof JobCancelledError || (err as Error)?.message === "JOB_CANCELLED_BY_USER") {
+      throw err instanceof JobCancelledError ? err : new JobCancelledError(job.id);
     }
     await supabase
       .from("projects")

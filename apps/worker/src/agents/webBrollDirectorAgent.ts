@@ -198,6 +198,7 @@ export async function enrichCustomMediaScenes(params: {
   scenes: ScenePlanItem[];
   sceneAssets: ResolvedSceneAsset[];
   hasUserVisuals: boolean;
+  shouldCancel?: () => Promise<boolean>;
 }): Promise<{
   scenes: ScenePlanItem[];
   sceneAssets: ResolvedSceneAsset[];
@@ -318,6 +319,9 @@ ${JSON.stringify(slotBriefs)}`,
 
   const CONCURRENCY = 3;
   for (let start = 0; start < slotBriefs.length; start += CONCURRENCY) {
+    if (params.shouldCancel && (await params.shouldCancel())) {
+      throw new Error("JOB_CANCELLED_BY_USER");
+    }
     const batch = slotBriefs.slice(start, start + CONCURRENCY);
     await Promise.all(
       batch.map(async (brief) => {

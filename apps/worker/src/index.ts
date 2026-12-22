@@ -1,3 +1,4 @@
+import { maxConcurrentJobs, maxConcurrentRenders } from "./concurrency.js";
 import { assertWorkerEnv, isUserSessionWorkerMode, workerEnv } from "./env.js";
 import { processWorkerJob } from "./orchestrator.js";
 import {
@@ -10,9 +11,11 @@ import {
   getSupabaseAdmin,
   requeueStaleJobs,
   touchJobLock,
+  type JobRow,
 } from "./supabase.js";
 
 let isShuttingDown = false;
+const inFlightJobs = new Map<string, Promise<void>>();
 
 async function checkDueScheduledPublishes(): Promise<void> {
   const supabase = getSupabaseAdmin();
@@ -47,9 +50,42 @@ async function checkDueScheduledPublishes(): Promise<void> {
   }
 }
 
+async function runSingleClaimedJob(job: JobRow): Promise<void> {
+  console.log(
+    `[worker] Ejecutando job ${job.id} (${job.job_type}, intento ${job.attempts}/${job.max_attempts}, activos=${inFlightJobs.size + 1}/${maxConcurrentJobs})`,
+  );
+  const heartbeat = setInterval(() => {
+    void touchJobLock(job.id, workerEnv.workerId).catch(() => undefined);
+  }, 60_000);
+  try {
+    await processWorkerJob(job);
+    await completeJob(job.id, `Job ${job.job_type} finalizado con éxito`);
+    console.log(`[worker] Job ${job.id} completado`);
+  } catch (err) {
+    if (err instanceof JobCancelledError) {
+      console.log(`[worker] Job ${job.id} cancelado por el usuario.`);
+      return;
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    const outcome = await failOrRetryJob(job, message);
+    console.error(`[worker] Error en job ${job.id} (${outcome}):`, message);
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
+function launchJobInPool(job: JobRow): void {
+  const promise = runSingleClaimedJob(job).finally(() => {
+    inFlightJobs.delete(job.id);
+  });
+  inFlightJobs.set(job.id, promise);
+}
+
 async function runLoop(): Promise<void> {
   assertWorkerEnv();
-  console.log(`[worker] Iniciado (${workerEnv.workerId}) esperando jobs en Supabase...`);
+  console.log(
+    `[worker] Pool activo (${workerEnv.workerId}, maxJobs=${maxConcurrentJobs}, maxRenders=${maxConcurrentRenders}) esperando jobs en Supabase...`,
+  );
 
   let lastScheduleCheck = 0;
   let lastStaleCheck = 0;
@@ -86,35 +122,33 @@ async function runLoop(): Promise<void> {
         }
       }
 
-      const job = await claimNextJob(workerEnv.workerId);
-      if (!job) {
-        await new Promise((r) => setTimeout(r, workerEnv.pollIntervalMs));
-        continue;
+      let claimedAny = false;
+      while (!isShuttingDown && inFlightJobs.size < maxConcurrentJobs) {
+        const job = await claimNextJob(workerEnv.workerId);
+        if (!job) break;
+        claimedAny = true;
+        launchJobInPool(job);
       }
 
-      console.log(`[worker] Ejecutando job ${job.id} (${job.job_type}, intento ${job.attempts}/${job.max_attempts})`);
-      const heartbeat = setInterval(() => {
-        void touchJobLock(job.id, workerEnv.workerId).catch(() => undefined);
-      }, 60_000);
-      try {
-        await processWorkerJob(job);
-        await completeJob(job.id, `Job ${job.job_type} finalizado con éxito`);
-        console.log(`[worker] Job ${job.id} completado`);
-      } catch (err) {
-        if (err instanceof JobCancelledError) {
-          console.log(`[worker] Job ${job.id} cancelado por el usuario.`);
-          continue;
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        const outcome = await failOrRetryJob(job, message);
-        console.error(`[worker] Error en job ${job.id} (${outcome}):`, message);
-      } finally {
-        clearInterval(heartbeat);
+      if (inFlightJobs.size >= maxConcurrentJobs) {
+        await Promise.race([
+          ...inFlightJobs.values(),
+          new Promise<void>((r) => setTimeout(r, 1500)),
+        ]);
+      } else if (!claimedAny) {
+        await new Promise((r) => setTimeout(r, workerEnv.pollIntervalMs));
       }
     } catch (loopErr) {
       console.error("[worker] Error en loop principal:", loopErr);
       await new Promise((r) => setTimeout(r, 5000));
     }
+  }
+
+  if (inFlightJobs.size > 0) {
+    await Promise.race([
+      Promise.allSettled(inFlightJobs.values()),
+      new Promise<void>((r) => setTimeout(r, 5000)),
+    ]);
   }
 }
 

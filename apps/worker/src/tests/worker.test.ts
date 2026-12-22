@@ -5,12 +5,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ProjectConfigSchema, ScenesStageOutputSchema, buildLocalAssetUri, validateSemanticScenePlan } from "@video-gen/shared";
 import { buildRemotionProps } from "../orchestrator.js";
+import { createAsyncSemaphore } from "../concurrency.js";
 import {
   buildCleanedTrimmedMedia,
   detectSpokenSegmentsWithFfmpeg,
   parseSilenceIntervalsFromFfmpeg,
   probeMediaFileWithFfmpeg,
   startLocalMediaBridgeForProps,
+  transcribeAudioChunksToWords,
 } from "../media/localMediaProcessor.js";
 import {
   buildEditorialVectorCard,
@@ -1635,4 +1637,65 @@ test("buildEditorialVectorCard renders structured badges and smart_mix keeps use
     if (prevEnv === undefined) delete process.env.ALLOW_SHARED_SERVER_API_KEYS;
     else process.env.ALLOW_SHARED_SERVER_API_KEYS = prevEnv;
   }
+});
+
+test("createAsyncSemaphore serializes heavy renders and aborts waiting cancelled jobs immediately", async () => {
+  const sem = createAsyncSemaphore(1);
+  let active = 0;
+  let peak = 0;
+  const order: string[] = [];
+
+  const rel1 = await sem.acquire();
+  active++;
+  peak = Math.max(peak, active);
+  order.push("j1-start");
+
+  // Launch j2 (will finish normally after j1) and j3 (gets cancelled while waiting)
+  const j2 = sem.acquire().then(async (rel2) => {
+    active++;
+    peak = Math.max(peak, active);
+    order.push("j2-start");
+    await new Promise((r) => setTimeout(r, 20));
+    active--;
+    rel2();
+  });
+
+  let cancelledWhileWaiting = false;
+  const j3 = sem
+    .acquire({
+      shouldCancel: async () => true,
+      pollCancelMs: 15,
+    })
+    .then((rel3) => {
+      rel3();
+    })
+    .catch((err) => {
+      if ((err as Error).message === "JOB_CANCELLED_BY_USER") {
+        cancelledWhileWaiting = true;
+      } else {
+        throw err;
+      }
+    });
+
+  await new Promise((r) => setTimeout(r, 45));
+  active--;
+  rel1();
+
+  await Promise.all([j2, j3]);
+  assert.equal(peak, 1);
+  assert.equal(cancelledWhileWaiting, true);
+  assert.deepEqual(order, ["j1-start", "j2-start"]);
+  assert.equal(sem.activeCount(), 0);
+  assert.equal(sem.waitingCount(), 0);
+
+  // Also verify transcribeAudioChunksToWords exits early when shouldCancel returns true
+  await assert.rejects(
+    () =>
+      transcribeAudioChunksToWords({
+        chunks: [{ path: "nonexistent.mp3", durationSec: 10, offsetSec: 0 }],
+        language: "es",
+        shouldCancel: async () => true,
+      }),
+    /JOB_CANCELLED_BY_USER/,
+  );
 });

@@ -30,6 +30,7 @@ import {
   scenePlannerAgent,
   scriptwriterAgent,
 } from "./agents/specializedAgents.js";
+import { renderSemaphore } from "./concurrency.js";
 import { runCustomMediaPipeline } from "./customMediaPipeline.js";
 import {
   inspectRenderedMedia,
@@ -244,7 +245,28 @@ async function runRenderStage(params: {
   }
 
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), "vf-render-"));
+  let releaseRenderSlot: (() => void) | null = null;
   try {
+    try {
+      releaseRenderSlot = await renderSemaphore.acquire({
+        onWait: async () => {
+          if (params.jobId) {
+            await logJob(
+              params.jobId,
+              63,
+              "En turno del renderizador (otro video terminando de renderizar)...",
+            );
+          }
+        },
+        shouldCancel: () => (params.jobId ? isJobCancelled(params.jobId) : Promise.resolve(false)),
+      });
+    } catch (err) {
+      if (params.jobId && (err as Error)?.message === "JOB_CANCELLED_BY_USER") {
+        throw new JobCancelledError(params.jobId);
+      }
+      throw err;
+    }
+
     let lastLoggedPct = -1;
     let rendered: { finalVideoPath: string; thumbnailPath: string };
     try {
@@ -270,6 +292,9 @@ async function runRenderStage(params: {
         throw new JobCancelledError(params.jobId);
       }
       throw err;
+    } finally {
+      releaseRenderSlot?.();
+      releaseRenderSlot = null;
     }
 
     const expectedSec = Math.max(1, params.props.durationInFrames / (params.props.fps || 30));

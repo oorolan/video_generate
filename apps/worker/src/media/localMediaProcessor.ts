@@ -202,6 +202,7 @@ export async function buildCleanedTrimmedMedia(params: {
   optimizeHeavyClips: boolean;
   workDir: string;
   outPath: string;
+  shouldCancel?: () => Promise<boolean>;
 }): Promise<{ outPath: string; modified: boolean; finalDurationSec: number }> {
   const ffmpegPath = resolveFfmpegPath();
   if (!ffmpegPath || params.keepSegments.length === 0) {
@@ -282,11 +283,17 @@ export async function buildCleanedTrimmedMedia(params: {
 
   const BATCH_SIZE = 14;
   if (params.keepSegments.length <= BATCH_SIZE) {
+    if (params.shouldCancel && (await params.shouldCancel())) {
+      throw new Error("JOB_CANCELLED_BY_USER");
+    }
     await encodeBatch(params.keepSegments, params.outPath);
   } else {
     const ext = params.hasVideo ? ".mp4" : ".mp3";
     const batchFiles: string[] = [];
     for (let start = 0; start < params.keepSegments.length; start += BATCH_SIZE) {
+      if (params.shouldCancel && (await params.shouldCancel())) {
+        throw new Error("JOB_CANCELLED_BY_USER");
+      }
       const slice = params.keepSegments.slice(start, start + BATCH_SIZE);
       const partOut = path.join(params.workDir, `trim-part-${String(batchFiles.length).padStart(3, "0")}${ext}`);
       await encodeBatch(slice, partOut);
@@ -678,6 +685,7 @@ async function transcribeChunkWithGemini(
 export async function transcribeAudioChunksToWords(params: {
   chunks: SttAudioChunk[];
   language: string;
+  shouldCancel?: () => Promise<boolean>;
 }): Promise<{
   text: string;
   words: WordTiming[];
@@ -694,6 +702,9 @@ export async function transcribeAudioChunksToWords(params: {
 
   const CONCURRENCY = openaiKey ? 2 : 3;
   for (let start = 0; start < params.chunks.length; start += CONCURRENCY) {
+    if (params.shouldCancel && (await params.shouldCancel())) {
+      throw new Error("JOB_CANCELLED_BY_USER");
+    }
     const slice = params.chunks.slice(start, start + CONCURRENCY);
     await Promise.all(
       slice.map(async (chunk, idx) => {

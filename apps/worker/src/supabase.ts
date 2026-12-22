@@ -186,8 +186,13 @@ export class JobCancelledError extends Error {
 
 export async function isJobCancelled(jobId: string): Promise<boolean> {
   const supabase = getSupabaseAdmin();
-  const { data } = await supabase.from("jobs").select("status").eq("id", jobId).maybeSingle();
-  return data?.status === "cancelled";
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("status")
+    .eq("id", jobId)
+    .maybeSingle();
+  if (error) return false;
+  return !data || data.status === "cancelled";
 }
 
 export async function throwIfJobCancelled(jobId: string): Promise<void> {

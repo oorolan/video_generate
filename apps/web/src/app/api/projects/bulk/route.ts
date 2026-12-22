@@ -43,6 +43,7 @@ export async function POST(req: Request) {
         locked_by: null,
         locked_at: null,
         completed_at: new Date().toISOString(),
+        error_message: "Proyecto eliminado por el usuario",
       })
       .eq("user_id", user.id)
       .in("project_id", ownedIds)

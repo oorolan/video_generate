@@ -65,3 +65,37 @@ export async function PATCH(
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ project: data });
 }
+
+export async function DELETE(
+  _req: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await context.params;
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
+
+  await supabase
+    .from("jobs")
+    .update({
+      status: "cancelled",
+      locked_by: null,
+      locked_at: null,
+      completed_at: new Date().toISOString(),
+      error_message: "Proyecto eliminado por el usuario",
+    })
+    .eq("user_id", user.id)
+    .eq("project_id", id)
+    .in("status", ["queued", "running"]);
+
+  const { error } = await supabase
+    .from("projects")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  return NextResponse.json({ ok: true, id });
+}
