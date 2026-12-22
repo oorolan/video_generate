@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
 import { promisify } from "node:util";
-import type { RemotionVideoProps } from "@video-gen/shared";
+import { isLocalAssetUri, type RemotionVideoProps } from "@video-gen/shared";
+import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
 import { resolveFfmpegPath } from "./ffmpegPath.js";
 
 const execFileAsync = promisify(execFile);
@@ -30,7 +32,11 @@ export interface MediaQaInspection {
   warnings: string[];
 }
 
-async function isHttpResourceReachable(url: string): Promise<boolean> {
+async function isResourceReachable(url: string): Promise<boolean> {
+  if (isLocalAssetUri(url)) {
+    const absPath = resolveLocalAssetFsPath(url);
+    return Boolean(absPath && existsSync(absPath));
+  }
   if (!/^https?:\/\//i.test(url)) return true;
   try {
     const head = await fetch(url, {
@@ -61,7 +67,8 @@ export async function validateCompositionBeforeRender(
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  if (!props.audioUrl) {
+  const hasClipAudio = props.scenes.some((s) => s.preserveVideoAudio);
+  if (!props.audioUrl && !hasClipAudio) {
     errors.push("Falta audioUrl de narración para renderizar.");
   }
   if (props.durationInFrames < 30) {
@@ -78,9 +85,9 @@ export async function validateCompositionBeforeRender(
   }
 
   if (props.audioUrl) {
-    const audioOk = await isHttpResourceReachable(props.audioUrl);
+    const audioOk = await isResourceReachable(props.audioUrl);
     if (!audioOk) {
-      errors.push("La pista de voz TTS en Supabase Storage no respondió HTTP OK.");
+      errors.push("La pista de audio (local o Supabase Storage) no está disponible.");
     }
   }
 
@@ -88,12 +95,12 @@ export async function validateCompositionBeforeRender(
     new Set(
       props.scenes
         .map((s) => s.assetUrl)
-        .filter((u) => /^https?:\/\//i.test(u)),
+        .filter((u) => /^https?:\/\//i.test(u) || isLocalAssetUri(u)),
     ),
   ).slice(0, 12);
 
   const checks = await Promise.all(
-    externalUrls.map(async (u) => ({ url: u, ok: await isHttpResourceReachable(u) })),
+    externalUrls.map(async (u) => ({ url: u, ok: await isResourceReachable(u) })),
   );
   for (const c of checks) {
     if (!c.ok) {

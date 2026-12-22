@@ -11,7 +11,9 @@ import {
   ResearchStageOutputSchema,
   STAGE_ORDER,
   ScenesStageOutputSchema,
+  StudioPreferencesSchema,
   analyzeTextLength,
+  buildLocalAssetUri,
   buildSpokenSentenceWindows,
   countSvgInternalAnimations,
   countSvgPrimitives,
@@ -21,6 +23,7 @@ import {
   formatDurationLabel,
   getDownstreamStages,
   isDisallowedIp,
+  parseLocalAssetUri,
   parseStructuredJsonResponse,
   parseYoutubeVideoId,
   regionToXPercent,
@@ -28,8 +31,10 @@ import {
   sanitizeSourceTextForPrompt,
   sanitizeVectorSvg,
   splitScriptIntoContinuousParts,
+  toBrowserLocalMediaUrl,
   validateSemanticScenePlan,
 } from "../index.js";
+import { resolveLocalAssetFsPath } from "../localMediaNode.js";
 import { buildCachedAssetTag, computeAssetFingerprintKey } from "../cacheKey.js";
 import { decryptSecret, encryptSecret } from "../crypto.js";
 
@@ -695,4 +700,40 @@ test("validateSemanticScenePlan never defaults characters to Alex, spreads multi
     idPrefix: "sc_cue_1-sub",
   });
   assert.ok(scoped?.includes('id="sc_cue_1-sub-cue-1"'));
+});
+
+test("local-media URI helpers enforce strict path confinement and support 30-minute custom_media configs", () => {
+  const uri = buildLocalAssetUri("user-1/clip-01.mp4");
+  assert.equal(uri, "local-asset://user-1/clip-01.mp4");
+  assert.equal(parseLocalAssetUri(uri), "user-1/clip-01.mp4");
+  assert.equal(parseLocalAssetUri("local-asset://../secret.txt"), null);
+  assert.equal(resolveLocalAssetFsPath("local-asset://user-1/../../etc/passwd", "C:\\tmp\\lm"), null);
+  assert.ok(toBrowserLocalMediaUrl(uri)?.includes("/api/local-media/stream?uri="));
+
+  const longCfg = ProjectConfigSchema.parse({
+    productionMode: "custom_media",
+    aspectRatio: "16:9",
+    targetDurationSec: 1800,
+    audioSourceMode: "original_video_audio",
+    subtitlesEnabled: true,
+    uploadedMedia: [
+      {
+        id: "m1",
+        name: "tutorial.mp4",
+        kind: "video",
+        localUri: uri,
+        durationSec: 1200,
+      },
+    ],
+    brandLogo: {
+      localUri: "local-asset://user-1/logo.png",
+      position: "bottom_right",
+    },
+  });
+  assert.equal(longCfg.productionMode, "custom_media");
+  assert.equal(longCfg.targetDurationSec, 1800);
+  assert.equal(longCfg.brandLogo?.position, "bottom_right");
+
+  const longPref = StudioPreferencesSchema.parse({ targetDurationSec: 1800 });
+  assert.equal(longPref.targetDurationSec, 1800);
 });

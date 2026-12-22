@@ -8,8 +8,10 @@ import { promisify } from "node:util";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/renderer";
 import { COMPOSITION_ID } from "@video-gen/remotion";
-import type { RemotionVideoProps } from "@video-gen/shared";
+import { isLocalAssetUri, type RemotionVideoProps } from "@video-gen/shared";
+import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
 import { resolveFfmpegPath } from "./ffmpegPath.js";
+import { startLocalMediaBridgeForProps } from "./localMediaProcessor.js";
 import { synthesizeSceneSfxWav } from "./sfxSynthesizer.js";
 
 const execFileAsync = promisify(execFile);
@@ -117,6 +119,10 @@ export function buildAudioMixFilterGraph(
 }
 
 async function downloadMusicToTemp(musicUrl: string, workDir: string): Promise<string | null> {
+  if (isLocalAssetUri(musicUrl)) {
+    const abs = resolveLocalAssetFsPath(musicUrl);
+    return abs && existsSync(abs) ? abs : null;
+  }
   if (!/^https?:\/\//i.test(musicUrl)) return null;
   try {
     const res = await fetch(musicUrl, { signal: AbortSignal.timeout(10_000) });
@@ -150,64 +156,71 @@ export async function renderAndPostProcessVideo(params: {
       : null;
 
   // When FFmpeg handles sidechain music mixing, omit musicUrl inside Remotion to avoid double playback.
-  const renderProps: RemotionVideoProps = localMusicPath
+  const baseRenderProps: RemotionVideoProps = localMusicPath
     ? { ...params.props, musicUrl: undefined }
     : params.props;
 
+  const mediaBridge = await startLocalMediaBridgeForProps(baseRenderProps);
+  const renderProps = mediaBridge.rewrittenProps;
+
   const browserExecutable = resolveBrowserExecutable();
-  const composition = await selectComposition({
-    serveUrl,
-    id: COMPOSITION_ID,
-    inputProps: renderProps as unknown as Record<string, unknown>,
-    browserExecutable,
-  });
-
-  const { cancelSignal, cancel } = makeCancelSignal();
-  let cancelled = false;
-  const cancelTimer = params.shouldCancel
-    ? setInterval(() => {
-        if (cancelled) return;
-        void params
-          .shouldCancel!()
-          .then((hit) => {
-            if (hit && !cancelled) {
-              cancelled = true;
-              cancel();
-            }
-          })
-          .catch(() => undefined);
-      }, 2500)
-    : null;
-
   try {
-    await renderMedia({
-      composition,
+    const composition = await selectComposition({
       serveUrl,
-      codec: "h264",
-      outputLocation: rawVideoPath,
+      id: COMPOSITION_ID,
       inputProps: renderProps as unknown as Record<string, unknown>,
       browserExecutable,
-      concurrency: Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2) || 2)),
-      chromiumOptions: {
-        gl: resolveChromiumGl(),
-      },
-      cancelSignal,
-      onProgress: ({ progress }) => {
-        if (!params.onProgress || cancelled) return;
-        void Promise.resolve(params.onProgress(Math.round(progress * 80))).catch(() => undefined);
-      },
     });
-  } catch (err) {
+
+    const { cancelSignal, cancel } = makeCancelSignal();
+    let cancelled = false;
+    const cancelTimer = params.shouldCancel
+      ? setInterval(() => {
+          if (cancelled) return;
+          void params
+            .shouldCancel!()
+            .then((hit) => {
+              if (hit && !cancelled) {
+                cancelled = true;
+                cancel();
+              }
+            })
+            .catch(() => undefined);
+        }, 2500)
+      : null;
+
+    try {
+      await renderMedia({
+        composition,
+        serveUrl,
+        codec: "h264",
+        outputLocation: rawVideoPath,
+        inputProps: renderProps as unknown as Record<string, unknown>,
+        browserExecutable,
+        concurrency: Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2) || 2)),
+        chromiumOptions: {
+          gl: resolveChromiumGl(),
+        },
+        cancelSignal,
+        onProgress: ({ progress }) => {
+          if (!params.onProgress || cancelled) return;
+          void Promise.resolve(params.onProgress(Math.round(progress * 80))).catch(() => undefined);
+        },
+      });
+    } catch (err) {
+      if (cancelled) {
+        throw new Error("JOB_CANCELLED_BY_USER");
+      }
+      throw err;
+    } finally {
+      if (cancelTimer) clearInterval(cancelTimer);
+    }
+
     if (cancelled) {
       throw new Error("JOB_CANCELLED_BY_USER");
     }
-    throw err;
   } finally {
-    if (cancelTimer) clearInterval(cancelTimer);
-  }
-
-  if (cancelled) {
-    throw new Error("JOB_CANCELLED_BY_USER");
+    await mediaBridge.close();
   }
 
   const ffmpegPath = resolveFfmpegPath();

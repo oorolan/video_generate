@@ -1,7 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, stat } from "node:fs/promises";
+import path from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { StageName, StageStatus } from "@video-gen/shared";
+import {
+  buildLocalAssetUri,
+  toBrowserLocalMediaUrl,
+  type StageName,
+  type StageStatus,
+} from "@video-gen/shared";
+import { resolveLocalMediaRoot } from "@video-gen/shared/localMediaNode";
 import { isUserSessionWorkerMode, workerEnv } from "./env.js";
 
 let _client: SupabaseClient | null = null;
@@ -300,6 +307,25 @@ export async function upsertStage(params: {
   );
 }
 
+export async function saveRenderAssetLocally(params: {
+  userId: string;
+  projectId: string;
+  filename: string;
+  srcPath: string;
+}): Promise<{ localUri: string; browserUrl: string; storagePath: string }> {
+  const safeName = params.filename.replace(/[^\w.\-()]+/g, "_");
+  const relPosix = `${params.userId}/renders/${params.projectId}-${Date.now()}-${safeName}`;
+  const destPath = path.join(resolveLocalMediaRoot(), ...relPosix.split("/"));
+  await mkdir(path.dirname(destPath), { recursive: true });
+  await copyFile(params.srcPath, destPath);
+  const localUri = buildLocalAssetUri(relPosix);
+  return {
+    localUri,
+    browserUrl: toBrowserLocalMediaUrl(localUri) || localUri,
+    storagePath: localUri,
+  };
+}
+
 export async function uploadRenderAsset(params: {
   userId: string;
   projectId: string;
@@ -309,6 +335,18 @@ export async function uploadRenderAsset(params: {
 }): Promise<{ storagePath: string; publicUrl: string }> {
   const supabase = getSupabaseAdmin();
   const storagePath = `${params.userId}/${params.projectId}/${Date.now()}-${params.filename}`;
+  if (typeof params.filePathOrBuffer === "string") {
+    const fileInfo = await stat(params.filePathOrBuffer);
+    if (fileInfo.size > 40 * 1024 * 1024) {
+      const local = await saveRenderAssetLocally({
+        userId: params.userId,
+        projectId: params.projectId,
+        filename: params.filename,
+        srcPath: params.filePathOrBuffer,
+      });
+      return { storagePath: local.storagePath, publicUrl: local.browserUrl };
+    }
+  }
   const body =
     typeof params.filePathOrBuffer === "string"
       ? await readFile(params.filePathOrBuffer)
@@ -320,6 +358,15 @@ export async function uploadRenderAsset(params: {
   });
 
   if (error) {
+    if (typeof params.filePathOrBuffer === "string") {
+      const local = await saveRenderAssetLocally({
+        userId: params.userId,
+        projectId: params.projectId,
+        filename: params.filename,
+        srcPath: params.filePathOrBuffer,
+      });
+      return { storagePath: local.storagePath, publicUrl: local.browserUrl };
+    }
     throw new Error(`Storage upload failed (${storagePath}): ${error.message}`);
   }
 

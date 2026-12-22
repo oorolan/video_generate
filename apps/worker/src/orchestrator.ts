@@ -30,6 +30,7 @@ import {
   scenePlannerAgent,
   scriptwriterAgent,
 } from "./agents/specializedAgents.js";
+import { runCustomMediaPipeline } from "./customMediaPipeline.js";
 import {
   inspectRenderedMedia,
   validateCompositionBeforeRender,
@@ -127,6 +128,9 @@ export function buildRemotionProps(params: {
       pixelEffect: params.templateId === "gameplay_pixelated" ? scene.pixelEffect : false,
       overlayText: params.templateId === "animated_story" ? undefined : scene.overlayText,
       spokenText: scene.spokenText,
+      trimStartSec: resolved?.trimStartSec,
+      trimEndSec: resolved?.trimEndSec,
+      preserveVideoAudio: resolved?.preserveVideoAudio,
       animation: scene.animation,
     };
   });
@@ -162,7 +166,9 @@ export function buildRemotionProps(params: {
     backgroundLoopUrl: params.assets.backgroundLoopUrl,
     pixelIntensity: isPixel ? params.config.pixelIntensity : 0,
     crtEffect: isPixel ? params.config.crtEffect : false,
+    subtitlesEnabled: params.config.subtitlesEnabled ?? true,
     subtitleStyle,
+    brandLogo: params.config.brandLogo,
     words: params.voice.words,
     scenes: remotionScenes,
   };
@@ -466,7 +472,9 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
   if (job.job_type === "publish_social") {
     const publishJobId = (job.payload?.publishJobId as string) || null;
     const projectId = job.project_id;
-    const query = supabase.from("publish_jobs").select("*, projects(final_video_url)");
+    const query = supabase
+      .from("publish_jobs")
+      .select("*, projects(final_video_url, duration_seconds, config)");
     const { data: rows } = publishJobId
       ? await query.eq("id", publishJobId)
       : await query.eq("project_id", projectId!).in("status", ["pending", "scheduled"]);
@@ -482,7 +490,11 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       caption: string;
       hashtags: string[];
       response_payload: { privacyStatus?: "private" | "unlisted" | "public" } | null;
-      projects: { final_video_url: string | null } | null;
+      projects: {
+        final_video_url: string | null;
+        duration_seconds?: number | null;
+        config?: { aspectRatio?: string; productionMode?: string } | null;
+      } | null;
     }>;
 
     const jobPrivacy = job.payload?.privacyStatus as "private" | "unlisted" | "public" | undefined;
@@ -491,6 +503,10 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       const item = list[i];
       const videoUrl = item.projects?.final_video_url;
       if (!videoUrl) throw new Error("El proyecto no tiene video renderizado para publicar.");
+
+      const aspectRatio = item.projects?.config?.aspectRatio;
+      const dur = Number(item.projects?.duration_seconds ?? 0);
+      const isLongForm = aspectRatio === "16:9" || dur > 65;
 
       await supabase.from("publish_jobs").update({ status: "uploading" }).eq("id", item.id);
       await logJob(job.id, Math.round(((i + 0.5) / Math.max(1, list.length)) * 90), `Publicando en ${item.platform}...`);
@@ -502,6 +518,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
           platform: item.platform,
           dryRun: item.dry_run,
           privacyStatus: jobPrivacy || item.response_payload?.privacyStatus,
+          isLongForm,
           videoUrl,
           title: item.title || "Short Video",
           caption: item.caption,
@@ -740,6 +757,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         targetPlatforms: project.target_platforms,
         durationSec: voice?.audioDurationSec ?? script.estimatedDurationSec,
         language: config.language,
+        aspectRatio: config.aspectRatio,
         preferredHashtags: config.hashtags,
         feedbackPrompt,
       });
@@ -822,6 +840,19 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         .eq("id", project.id);
       throw err;
     }
+  }
+
+  // Custom uploaded-media / long-form YouTube pipeline branch
+  if (config.productionMode === "custom_media") {
+    return runCustomMediaPipeline({
+      project,
+      config,
+      job,
+      dryRunDefault: prefs?.dry_run_publish ?? true,
+      buildProps: buildRemotionProps,
+      runRender: runRenderStage,
+      syncPublish: syncPublishJobs,
+    });
   }
 
   // Full end-to-end production pipeline
@@ -1039,6 +1070,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       targetPlatforms: project.target_platforms,
       durationSec: voiceOut.audioDurationSec,
       language: config.language,
+      aspectRatio: config.aspectRatio,
       preferredHashtags: config.hashtags,
       mediaQaWarnings: renderOut.mediaQa.warnings,
     });

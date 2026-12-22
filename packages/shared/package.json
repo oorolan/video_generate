@@ -17,6 +17,10 @@
     "./cacheKey": {
       "types": "./dist/cacheKey.d.ts",
       "default": "./dist/cacheKey.js"
+    },
+    "./localMediaNode": {
+      "types": "./dist/localMediaNode.d.ts",
+      "default": "./dist/localMediaNode.js"
     }
   },
   "scripts": {

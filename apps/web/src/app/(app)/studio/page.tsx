@@ -29,6 +29,7 @@ import {
 } from "@video-gen/shared";
 import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { CustomVideoComposer } from "@/components/CustomVideoComposer";
 
 interface LatestJobInfo {
   id: string;
@@ -127,6 +128,7 @@ export default function StudioDashboardPage() {
   const router = useRouter();
 
   // Create composer state
+  const [studioTab, setStudioTab] = useState<"short" | "custom">("short");
   const [prompt, setPrompt] = useState("");
   const [publishMode, setPublishMode] = useState<"review_first" | "auto_publish">("review_first");
   const [submitting, setSubmitting] = useState(false);
@@ -438,7 +440,47 @@ export default function StudioDashboardPage() {
       <main className="w-full max-w-[1400px] px-4 py-5 sm:px-7 sm:py-6">
         {/* Bloque 1: Compositor compacto arriba */}
         <section className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
-          {pendingAnalysis ? (
+          <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-gray-100 pb-3">
+            <button
+              type="button"
+              onClick={() => {
+                setStudioTab("short");
+                setCreateError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+                studioTab === "short"
+                  ? "bg-zinc-900 text-white shadow-sm"
+                  : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              ¿Qué Short quieres crear hoy?
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStudioTab("custom");
+                setCreateError(null);
+                setPendingAnalysis(null);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+                studioTab === "custom"
+                  ? "bg-zinc-900 text-white shadow-sm"
+                  : "bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-900"
+              }`}
+            >
+              <Film className="h-3.5 w-3.5" />
+              ¿Qué video quieres producir hoy?
+            </button>
+          </div>
+
+          {studioTab === "custom" ? (
+            <CustomVideoComposer
+              hasGeminiKey={hasGeminiKey}
+              publishMode={publishMode}
+              onPublishModeChange={setPublishMode}
+            />
+          ) : pendingAnalysis ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

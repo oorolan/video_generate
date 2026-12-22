@@ -1476,14 +1476,16 @@ export async function copywriterQaAgent(params: {
   targetPlatforms: SocialPlatform[];
   durationSec: number;
   language: string;
+  aspectRatio?: string;
   preferredHashtags?: string[];
   mediaQaWarnings?: string[];
   feedbackPrompt?: string;
 }): Promise<CopyQaStageOutput> {
+  const isLongFormYoutube = params.aspectRatio === "16:9" || params.durationSec > 65;
   // QA checklist rules derived from MIT-licensed `SamurAIGPT/open-ai-video-agent` (`references/video-qa.md`)
   const { data } = await generateStructuredJson({
     systemPrompt: `Eres el Agente 5 (Social Copywriter & QA Critic).
-Redacta títulos, descripciones/captions y hashtags optimizados para cada plataforma solicitada (${params.targetPlatforms.join(", ")}), en idioma ${params.language}.
+Redacta títulos, descripciones/captions y hashtags optimizados para cada plataforma solicitada (${params.targetPlatforms.join(", ")}), en idioma ${params.language}. ${isLongFormYoutube ? "Este video es un video estándar de YouTube de formato largo (NO es un Short); optimiza título SEO, descripción detallada y capítulos/resumen sin usar #Shorts." : ""}
 Evalúa calidad QA siguiendo estas reglas:
 - Claridad de gancho en los primeros 3 segundos sin promesas falsas ni afirmaciones médicas/financieras inventadas.
 - Título conciso (< 80 caracteres recomendados, máximo 100 para YouTube) y descripción con llamado a la acción limpio.
@@ -1492,6 +1494,7 @@ Devuelve JSON con: platforms (array de objetos con platform, title, caption, has
     userPrompt: `Título del video: ${params.script.title}
 Guion: ${summarizeLongTextForPrompt(params.script.fullNarration, 4500)}
 Duración real renderizada: ${params.durationSec.toFixed(1)} segundos
+Formato: ${params.aspectRatio || "9:16"} (${isLongFormYoutube ? "Video largo YouTube" : "Short vertical"})
 Plataformas objetivo: ${params.targetPlatforms.join(", ")}
 ${params.preferredHashtags?.length ? `Hashtags preferidos por el creador (inclúyelos): ${params.preferredHashtags.join(" ")}` : ""}
 ${params.mediaQaWarnings?.length ? `Advertencias técnicas medidas en MP4: ${params.mediaQaWarnings.join(" | ")}` : ""}
@@ -1502,14 +1505,15 @@ ${params.feedbackPrompt ? `Feedback adicional: ${params.feedbackPrompt}` : ""}`,
   // Deterministic QA validation on top of Gemini copy & measured FFmpeg inspection
   const validated = data.platforms.map((item) => {
     const warnings = [...item.qaWarnings, ...(params.mediaQaWarnings ?? [])];
-    if (item.platform === "youtube" && params.durationSec > 60) {
+    if (!isLongFormYoutube && item.platform === "youtube" && params.durationSec > 60) {
       warnings.push("Duración supera 60s: YouTube podría clasificarlo como video normal en vez de Short.");
     }
     if (item.platform === "youtube" && item.title.length > 100) {
       warnings.push("Título de YouTube excede 100 caracteres.");
     }
+    const baseTags = isLongFormYoutube ? [] : ["#Shorts"];
     const mergedTags = Array.from(
-      new Set(["#Shorts", ...(params.preferredHashtags ?? []), ...item.hashtags]),
+      new Set([...baseTags, ...(params.preferredHashtags ?? []), ...item.hashtags]),
     ).slice(0, 10);
     return {
       ...item,

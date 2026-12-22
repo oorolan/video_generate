@@ -1,8 +1,9 @@
 "use client";
 
+import { useMemo } from "react";
 import { Player } from "@remotion/player";
 import { ShortVideoComposition } from "@video-gen/remotion";
-import type { RemotionVideoProps } from "@video-gen/shared";
+import { toBrowserLocalMediaUrl, type RemotionVideoProps } from "@video-gen/shared";
 
 export function RemotionPreview({ props }: { props: RemotionVideoProps }) {
   const width = props.width || 1080;
@@ -10,6 +11,25 @@ export function RemotionPreview({ props }: { props: RemotionVideoProps }) {
   const isWide = width > height;
   const isSquare = width === height;
   const aspectRatio = isWide ? "16 / 9" : isSquare ? "1 / 1" : "9 / 16";
+
+  const resolvedProps = useMemo<RemotionVideoProps>(() => {
+    return {
+      ...props,
+      audioUrl: toBrowserLocalMediaUrl(props.audioUrl),
+      musicUrl: toBrowserLocalMediaUrl(props.musicUrl),
+      backgroundLoopUrl: toBrowserLocalMediaUrl(props.backgroundLoopUrl),
+      brandLogo: props.brandLogo
+        ? {
+            ...props.brandLogo,
+            localUri: toBrowserLocalMediaUrl(props.brandLogo.localUri) || props.brandLogo.localUri,
+          }
+        : undefined,
+      scenes: (props.scenes ?? []).map((s) => ({
+        ...s,
+        assetUrl: toBrowserLocalMediaUrl(s.assetUrl) || s.assetUrl,
+      })),
+    };
+  }, [props]);
 
   return (
     <div
@@ -19,11 +39,11 @@ export function RemotionPreview({ props }: { props: RemotionVideoProps }) {
     >
       <Player
         component={ShortVideoComposition}
-        inputProps={props}
-        durationInFrames={Math.max(30, props.durationInFrames || 300)}
+        inputProps={resolvedProps}
+        durationInFrames={Math.max(30, resolvedProps.durationInFrames || 300)}
         compositionWidth={width}
         compositionHeight={height}
-        fps={props.fps || 30}
+        fps={resolvedProps.fps || 30}
         controls
         style={{
           width: "100%",

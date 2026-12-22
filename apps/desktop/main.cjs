@@ -472,6 +472,9 @@ function startServices() {
     );
   }
 
+  const localMediaDir = path.join(app.getPath("userData"), "local-media");
+  fs.mkdirSync(localMediaDir, { recursive: true });
+
   const sharedEnv = {
     ...process.env,
     ...combinedEnv,
@@ -480,6 +483,7 @@ function startServices() {
     PORT: String(activePort),
     HOSTNAME: "127.0.0.1",
     NEXT_PUBLIC_APP_URL: `http://localhost:${activePort}`,
+    VIDEOFORGE_LOCAL_MEDIA_DIR: localMediaDir,
   };
 
   log(`Iniciando servidor web en http://localhost:${activePort}`);

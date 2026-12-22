@@ -325,6 +325,13 @@ const StorySceneV2: React.FC<{
       scene.assetType !== "gradient" &&
       !scene.assetUrl.startsWith("gradient://"),
   );
+  const externalScale =
+    scene.assetType === "video"
+      ? 1
+      : scene.assetType === "image"
+        ? interpolate(ratio, [0, 1], [1.0, 1.07], { easing: easeInOut })
+        : zoom;
+  const externalPanX = scene.assetType === "image" ? panOffsetX * 0.12 : 0;
   const hasRealInfographic =
     anim.visualStyle === "infographics" && (anim.infographicData?.length ?? 0) > 0;
   const hasMultiLayerSvg =
@@ -339,9 +346,25 @@ const StorySceneV2: React.FC<{
   return (
     <AbsoluteFill style={{ backgroundColor: "#070b1a" }}>
       {hasExternalMedia ? (
-        <AbsoluteFill style={{ transform: `translate3d(${panOffsetX + shakeX}px, ${shakeY}px, 0) scale(${zoom})` }}>
+        <AbsoluteFill
+          style={{
+            transform: `translate3d(${externalPanX}px, 0px, 0) scale(${externalScale})`,
+            backgroundColor: "#000000",
+          }}
+        >
           {scene.assetType === "video" ? (
-            <OffthreadVideo src={scene.assetUrl} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            <OffthreadVideo
+              src={scene.assetUrl}
+              startFrom={Math.max(0, Math.round((scene.trimStartSec ?? 0) * fps))}
+              endAt={
+                scene.trimEndSec && scene.trimEndSec > (scene.trimStartSec ?? 0)
+                  ? Math.round(scene.trimEndSec * fps)
+                  : undefined
+              }
+              muted={!scene.preserveVideoAudio}
+              volume={scene.videoVolume ?? 1}
+              style={{ width: "100%", height: "100%", objectFit: "cover" }}
+            />
           ) : (
             <Img src={scene.assetUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
           )}
@@ -574,50 +597,77 @@ export const AnimatedStoryV2: React.FC<RemotionVideoProps> = (props) => {
         ];
 
   const captionAtTop = props.subtitleStyle.position === "top";
+  const useExactTimelineSequences = scenes.some(
+    (s) => s.assetType === "video" || s.transition === "cut" || typeof s.trimStartSec === "number",
+  );
+  const logoSizePx = Math.round(
+    Math.min(props.width, props.height) * 0.095 * (props.brandLogo?.scale ?? 1),
+  );
+  const logoPadPx = Math.round(Math.min(props.width, props.height) * 0.035);
+  const logoPos = props.brandLogo?.position ?? "top_right";
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#090d1e" }}>
-      <TransitionSeries>
-        {scenes.map((scene, idx) => {
-          const baseDuration = Math.max(15, scene.endFrame - scene.startFrame);
-          const isLast = idx === scenes.length - 1;
-          const seqDuration = isLast ? baseDuration : baseDuration + TRANSITION_FRAMES;
-          const semTr = scene.animation?.semanticTransition ?? scene.transition;
-          const presentation =
-            semTr === "whip_pan" || semTr === "slide"
-              ? slide({ direction: idx % 2 === 0 ? "from-right" : "from-left" })
-              : semTr === "fade" || semTr === "impact_flash"
-                ? fade()
-                : wipe({ direction: "from-left" });
+      {useExactTimelineSequences ? (
+        scenes.map((scene, idx) => (
+          <Sequence
+            key={scene.id}
+            from={Math.max(0, scene.startFrame)}
+            durationInFrames={Math.max(1, scene.endFrame - scene.startFrame)}
+          >
+            <StorySceneV2
+              scene={scene}
+              sceneIndex={idx}
+              words={props.words}
+              width={props.width}
+              height={props.height}
+              captionsAtTop={captionAtTop}
+            />
+          </Sequence>
+        ))
+      ) : (
+        <TransitionSeries>
+          {scenes.map((scene, idx) => {
+            const baseDuration = Math.max(15, scene.endFrame - scene.startFrame);
+            const isLast = idx === scenes.length - 1;
+            const seqDuration = isLast ? baseDuration : baseDuration + TRANSITION_FRAMES;
+            const semTr = scene.animation?.semanticTransition ?? scene.transition;
+            const presentation =
+              semTr === "whip_pan" || semTr === "slide"
+                ? slide({ direction: idx % 2 === 0 ? "from-right" : "from-left" })
+                : semTr === "fade" || semTr === "impact_flash"
+                  ? fade()
+                  : wipe({ direction: "from-left" });
 
-          const trDuration = semTr === "whip_pan" || semTr === "cut" ? 5 : TRANSITION_FRAMES;
+            const trDuration = semTr === "whip_pan" || semTr === "cut" ? 5 : TRANSITION_FRAMES;
 
-          return (
-            <React.Fragment key={scene.id}>
-              <TransitionSeries.Sequence durationInFrames={seqDuration}>
-                <StorySceneV2
-                  scene={scene}
-                  sceneIndex={idx}
-                  words={props.words}
-                  width={props.width}
-                  height={props.height}
-                  captionsAtTop={captionAtTop}
-                />
-              </TransitionSeries.Sequence>
-              {!isLast && (
-                <TransitionSeries.Transition
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  presentation={presentation as any}
-                  timing={springTiming({
-                    config: { damping: 200 },
-                    durationInFrames: trDuration,
-                  })}
-                />
-              )}
-            </React.Fragment>
-          );
-        })}
-      </TransitionSeries>
+            return (
+              <React.Fragment key={scene.id}>
+                <TransitionSeries.Sequence durationInFrames={seqDuration}>
+                  <StorySceneV2
+                    scene={scene}
+                    sceneIndex={idx}
+                    words={props.words}
+                    width={props.width}
+                    height={props.height}
+                    captionsAtTop={captionAtTop}
+                  />
+                </TransitionSeries.Sequence>
+                {!isLast && (
+                  <TransitionSeries.Transition
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    presentation={presentation as any}
+                    timing={springTiming({
+                      config: { damping: 200 },
+                      durationInFrames: trDuration,
+                    })}
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
+        </TransitionSeries>
+      )}
 
       {(props.sfxVolume ?? 0.28) > 0 &&
         scenes.map((scene, idx) => {
@@ -654,12 +704,38 @@ export const AnimatedStoryV2: React.FC<RemotionVideoProps> = (props) => {
       {props.audioUrl && <Audio src={props.audioUrl} volume={1} />}
       {props.musicUrl && <Audio src={props.musicUrl} volume={props.musicVolume ?? 0.14} loop />}
 
-      <AnimatedCaptionsV2
-        words={props.words}
-        style={props.subtitleStyle}
-        width={props.width}
-        height={props.height}
-      />
+      {props.brandLogo?.localUri && (
+        <div
+          style={{
+            position: "absolute",
+            ...(logoPos.startsWith("top") ? { top: logoPadPx } : { bottom: logoPadPx }),
+            ...(logoPos.endsWith("right") ? { right: logoPadPx } : { left: logoPadPx }),
+            width: logoSizePx,
+            height: logoSizePx,
+            opacity: props.brandLogo.opacity ?? 0.9,
+            zIndex: 45,
+            pointerEvents: "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            filter: "drop-shadow(0 4px 12px rgba(0,0,0,0.45))",
+          }}
+        >
+          <Img
+            src={props.brandLogo.localUri}
+            style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
+          />
+        </div>
+      )}
+
+      {props.subtitlesEnabled !== false && (
+        <AnimatedCaptionsV2
+          words={props.words}
+          style={props.subtitleStyle}
+          width={props.width}
+          height={props.height}
+        />
+      )}
     </AbsoluteFill>
   );
 };

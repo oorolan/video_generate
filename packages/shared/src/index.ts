@@ -1,4 +1,5 @@
 export * from "./json.js";
+export * from "./localMedia.js";
 export * from "./schemas.js";
 export * from "./scriptAnalysis.js";
 export * from "./semanticValidator.js";

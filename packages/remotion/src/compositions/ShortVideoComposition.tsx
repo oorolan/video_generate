@@ -9,14 +9,18 @@ export const ShortVideoComposition: React.FC<RemotionVideoProps> = (props) => {
     return <GameplayPixelated {...props} />;
   }
   if (props.templateId === "narrative_scenes") {
-    const hasSvgLayers = props.scenes.some(
-      (s) =>
-        s.animation?.sceneBackgroundSvg ||
-        s.animation?.midgroundSvg ||
-        s.animation?.svgMarkup ||
-        s.animation?.foregroundSvg,
-    );
-    if (!hasSvgLayers) {
+    const usesV2Features =
+      Boolean(props.brandLogo) ||
+      typeof props.subtitlesEnabled === "boolean" ||
+      props.scenes.some(
+        (s) =>
+          typeof s.trimStartSec === "number" ||
+          Boolean(s.animation?.sceneBackgroundSvg) ||
+          Boolean(s.animation?.midgroundSvg) ||
+          Boolean(s.animation?.svgMarkup) ||
+          Boolean(s.animation?.foregroundSvg),
+      );
+    if (!usesV2Features) {
       return <NarrativeScenes {...props} />;
     }
   }

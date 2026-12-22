@@ -710,7 +710,11 @@ export function VideoPreferencesPanel({
               <option value={45}>~45 segundos (Short ideal)</option>
               <option value={60}>~60 segundos (Máximo Shorts)</option>
               <option value={90}>~90 segundos (Explicativo)</option>
-              <option value={120}>~120 segundos (Desarrollo)</option>
+              <option value={120}>~2 minutos (Desarrollo)</option>
+              <option value={300}>~5 minutos (YouTube largo)</option>
+              <option value={600}>~10 minutos (YouTube largo)</option>
+              <option value={900}>~15 minutos (YouTube largo)</option>
+              <option value={1800}>~30 minutos (Máximo largo)</option>
             </select>
           </div>
 

@@ -1,6 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ProjectConfigSchema, ScenesStageOutputSchema, validateSemanticScenePlan } from "@video-gen/shared";
+import { ProjectConfigSchema, ScenesStageOutputSchema, buildLocalAssetUri, validateSemanticScenePlan } from "@video-gen/shared";
+import { buildRemotionProps } from "../orchestrator.js";
+import { startLocalMediaBridgeForProps } from "../media/localMediaProcessor.js";
 import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
 import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
@@ -20,7 +25,6 @@ import {
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
 import { buildGeminiCandidateModels, classifyQuotaError } from "../agents/geminiClient.js";
-import { buildRemotionProps } from "../orchestrator.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
 test("resolveChromiumGl uses swangle on GPU-less Linux servers and honors REMOTION_GL", () => {
@@ -1261,4 +1265,95 @@ test("resolveSceneIllustratorPromptText prioritizes exact spokenText and multi-l
   );
   const risk = evaluateSlideshowRisk(scenePlan);
   assert.notEqual(risk.verdict, "revise");
+});
+
+test("buildRemotionProps preserves custom_media trim ranges and startLocalMediaBridgeForProps serves Range requests", async () => {
+  const prevRoot = process.env.VIDEOFORGE_LOCAL_MEDIA_DIR;
+  const tmpRoot = mkdtempSync(path.join(os.tmpdir(), "vf-lm-test-"));
+  process.env.VIDEOFORGE_LOCAL_MEDIA_DIR = tmpRoot;
+
+  try {
+    const samplePath = path.join(tmpRoot, "u1", "clip.mp4");
+    const logoPath = path.join(tmpRoot, "u1", "logo.png");
+    const fs = await import("node:fs/promises");
+    await fs.mkdir(path.dirname(samplePath), { recursive: true });
+    writeFileSync(samplePath, Buffer.from("0123456789abcdef"));
+    writeFileSync(logoPath, Buffer.from("PNG"));
+
+    const clipUri = buildLocalAssetUri("u1/clip.mp4");
+    const logoUri = buildLocalAssetUri("u1/logo.png");
+
+    const cfg = ProjectConfigSchema.parse({
+      productionMode: "custom_media",
+      aspectRatio: "16:9",
+      subtitlesEnabled: false,
+      brandLogo: { localUri: logoUri, position: "top_left", opacity: 0.85, scale: 1 },
+    });
+    const scenesPlan = ScenesStageOutputSchema.parse({
+      templateId: "narrative_scenes",
+      musicMood: "calm",
+      scenes: [
+        {
+          id: "m1",
+          beatId: "m1",
+          startSec: 0,
+          endSec: 12,
+          visualType: "video",
+          searchQuery: "clip.mp4",
+          imagePrompt: "clip.mp4",
+          transition: "cut",
+        },
+      ],
+    });
+    const props = buildRemotionProps({
+      title: "Tutorial 16:9",
+      templateId: "narrative_scenes",
+      config: cfg,
+      scenesPlan,
+      assets: {
+        sceneAssets: [
+          {
+            sceneId: "m1",
+            assetType: "video",
+            url: clipUri,
+            source: "library",
+            trimStartSec: 5,
+            trimEndSec: 17,
+            preserveVideoAudio: false,
+            fallbackColors: ["#0f172a", "#1e293b"],
+          },
+        ],
+      },
+      voice: {
+        audioUrl: clipUri,
+        audioDurationSec: 12,
+        ttsProvider: "edge_tts",
+        voiceId: "original_video_audio",
+        alignmentMethod: "estimated",
+        words: [],
+      },
+    });
+
+    assert.equal(props.width, 1920);
+    assert.equal(props.height, 1080);
+    assert.equal(props.subtitlesEnabled, false);
+    assert.equal(props.scenes[0]!.trimStartSec, 5);
+    assert.equal(props.scenes[0]!.trimEndSec, 17);
+    assert.equal(props.brandLogo?.position, "top_left");
+
+    const bridge = await startLocalMediaBridgeForProps(props);
+    try {
+      const rewrittenUrl = bridge.rewrittenProps.scenes[0]!.assetUrl;
+      assert.ok(rewrittenUrl.startsWith("http://127.0.0.1:"));
+      const res = await fetch(rewrittenUrl, { headers: { Range: "bytes=2-5" } });
+      assert.equal(res.status, 206);
+      assert.equal(await res.text(), "2345");
+    } finally {
+      await bridge.close();
+    }
+  } finally {
+    if (prevRoot === undefined) delete process.env.VIDEOFORGE_LOCAL_MEDIA_DIR;
+    else process.env.VIDEOFORGE_LOCAL_MEDIA_DIR = prevRoot;
+    rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });

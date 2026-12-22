@@ -448,7 +448,7 @@ export default function ProjectDetailPage() {
         {/* Video o Preview en vivo a la izquierda | YouTube + Guion + Storyboard a la derecha */}
         <div className="mt-6 grid gap-6 sm:mt-7 sm:gap-8 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-4">
-            <div className="mx-auto w-full max-w-[290px] lg:sticky lg:top-6">
+            <div className="mx-auto w-full lg:sticky lg:top-6">
               {livePreview ? (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900">
@@ -468,7 +468,13 @@ export default function ProjectDetailPage() {
                   <video
                     src={project.final_video_url}
                     controls
-                    className="aspect-[9/16] w-full rounded-2xl bg-zinc-950 shadow-lg"
+                    className={`w-full rounded-2xl bg-zinc-950 shadow-lg ${
+                      (project.remotion_props?.width ?? 1080) > (project.remotion_props?.height ?? 1920)
+                        ? "aspect-video"
+                        : (project.remotion_props?.width ?? 1080) === (project.remotion_props?.height ?? 1920)
+                          ? "mx-auto max-w-[340px] aspect-square"
+                          : "mx-auto max-w-[290px] aspect-[9/16]"
+                    }`}
                   />
                   <a
                     href={project.final_video_url}
@@ -482,7 +488,13 @@ export default function ProjectDetailPage() {
                   </a>
                 </>
               ) : (
-                <div className="flex aspect-[9/16] w-full flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm">
+                <div
+                  className={`flex w-full flex-col items-center justify-center rounded-2xl border border-gray-200 bg-white p-6 text-center shadow-sm ${
+                    (project.remotion_props?.width ?? 1080) > (project.remotion_props?.height ?? 1920)
+                      ? "aspect-video"
+                      : "mx-auto max-w-[290px] aspect-[9/16]"
+                  }`}
+                >
                   {isWorking ? (
                     <>
                       <Loader2 className="h-6 w-6 animate-spin text-blue-600" />

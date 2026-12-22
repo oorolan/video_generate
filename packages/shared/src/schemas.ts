@@ -622,6 +622,9 @@ export const ResolvedSceneAssetSchema = z.object({
   url: z.string(),
   source: z.enum(["library", "pexels", "pixabay", "gemini_imagen", "pollinations", "openverse", "fallback"]),
   assetId: z.string().optional(),
+  trimStartSec: z.number().min(0).optional(),
+  trimEndSec: z.number().min(0).optional(),
+  preserveVideoAudio: z.boolean().optional(),
   fallbackColors: z.tuple([z.string(), z.string()]).default(["#0f172a", "#312e81"]),
 });
 export type ResolvedSceneAsset = z.infer<typeof ResolvedSceneAssetSchema>;
@@ -659,6 +662,50 @@ export const CopyQaStageOutputSchema = z.object({
 });
 export type CopyQaStageOutput = z.infer<typeof CopyQaStageOutputSchema>;
 
+export const UploadedMediaKindSchema = z.enum(["video", "image", "audio", "logo"]);
+export type UploadedMediaKind = z.infer<typeof UploadedMediaKindSchema>;
+
+export const ProductionModeSchema = z.enum(["short_auto", "custom_media"]);
+export type ProductionMode = z.infer<typeof ProductionModeSchema>;
+
+export const AudioSourceModeSchema = z.enum([
+  "auto",
+  "original_video_audio",
+  "uploaded_audio",
+  "ai_tts",
+]);
+export type AudioSourceMode = z.infer<typeof AudioSourceModeSchema>;
+
+export const LogoPositionSchema = z.enum([
+  "top_right",
+  "top_left",
+  "bottom_right",
+  "bottom_left",
+]);
+export type LogoPosition = z.infer<typeof LogoPositionSchema>;
+
+export const UploadedMediaItemSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  kind: UploadedMediaKindSchema,
+  localUri: z.string().min(1),
+  mimeType: z.string().optional(),
+  sizeBytes: z.number().nonnegative().optional(),
+  durationSec: z.number().nonnegative().optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  hasAudio: z.boolean().optional(),
+});
+export type UploadedMediaItem = z.infer<typeof UploadedMediaItemSchema>;
+
+export const BrandLogoOverlaySchema = z.object({
+  localUri: z.string().min(1),
+  position: LogoPositionSchema.default("top_right"),
+  opacity: z.number().min(0.1).max(1).default(0.9),
+  scale: z.number().min(0.4).max(2).default(1),
+});
+export type BrandLogoOverlay = z.infer<typeof BrandLogoOverlaySchema>;
+
 export const RemotionScenePropSchema = z.object({
   id: z.string(),
   startFrame: z.number().int().min(0),
@@ -670,6 +717,10 @@ export const RemotionScenePropSchema = z.object({
   pixelEffect: z.boolean().default(false),
   overlayText: z.string().optional(),
   spokenText: z.string().optional(),
+  trimStartSec: z.number().min(0).optional(),
+  trimEndSec: z.number().min(0).optional(),
+  preserveVideoAudio: z.boolean().optional(),
+  videoVolume: z.number().min(0).max(1.5).optional(),
   animation: SceneAnimationSpecSchema.optional(),
 });
 export type RemotionSceneProp = z.infer<typeof RemotionScenePropSchema>;
@@ -689,13 +740,20 @@ export const RemotionVideoPropsSchema = z.object({
   backgroundLoopUrl: z.string().optional(),
   pixelIntensity: z.number().int().min(0).max(16).default(0),
   crtEffect: z.boolean().default(false),
+  subtitlesEnabled: z.boolean().optional(),
   subtitleStyle: SubtitleStyleSchema.default({}),
+  brandLogo: BrandLogoOverlaySchema.optional(),
   words: z.array(WordTimingSchema).default([]),
   scenes: z.array(RemotionScenePropSchema).default([]),
 });
 export type RemotionVideoProps = z.infer<typeof RemotionVideoPropsSchema>;
 
 export const ProjectConfigSchema = z.object({
+  productionMode: ProductionModeSchema.default("short_auto"),
+  audioSourceMode: AudioSourceModeSchema.default("auto"),
+  subtitlesEnabled: z.boolean().default(true),
+  uploadedMedia: z.array(UploadedMediaItemSchema).default([]),
+  brandLogo: BrandLogoOverlaySchema.optional(),
   language: z.string().default("es"),
   tone: z.string().default("dinamico y directo"),
   narratorInstructions: z.string().max(600).optional(),
@@ -704,7 +762,7 @@ export const ProjectConfigSchema = z.object({
   voiceSpeed: z.number().min(0.75).max(1.35).default(1),
   voiceStability: z.number().min(0).max(1).default(0.5),
   voiceStyle: z.number().min(0).max(1).default(0.35),
-  targetDurationSec: z.number().int().min(15).max(180).default(45),
+  targetDurationSec: z.number().int().min(15).max(1800).default(45),
   aspectRatio: VideoAspectRatioSchema.default("9:16"),
   resolution: VideoResolutionSchema.default("1080p"),
   editingPace: EditingPaceSchema.default("dynamic"),
@@ -738,7 +796,7 @@ export const StudioPreferencesSchema = z.object({
   voiceStyle: z.number().min(0).max(1).default(0.35),
   aspectRatio: VideoAspectRatioSchema.default("9:16"),
   resolution: VideoResolutionSchema.default("1080p"),
-  targetDurationSec: z.number().int().min(15).max(120).default(45),
+  targetDurationSec: z.number().int().min(15).max(1800).default(45),
   editingPace: EditingPaceSchema.default("dynamic"),
   animationLevel: AnimationLevelSchema.default("animated_v2"),
   musicEnabled: z.boolean().default(true),
@@ -871,7 +929,7 @@ export type EnhancePromptOutput = z.infer<typeof EnhancePromptOutputSchema>;
 
 export const CreateProjectInputSchema = z.object({
   topic: z.string().min(3).max(240),
-  userInstruction: z.string().min(3).max(2000),
+  userInstruction: z.string().min(3).max(4000),
   templateId: TemplateIdSchema.default("animated_story"),
   publishMode: PublishModeSchema.default("review_first"),
   scheduledFor: z.string().datetime().nullable().optional(),

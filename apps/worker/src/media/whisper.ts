@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import type { WordTiming } from "@video-gen/shared";
 import { resolveFfmpegPath } from "./ffmpegPath.js";
 import { workerEnv } from "../env.js";
+import { getActiveUserKeys } from "../userKeysContext.js";
 import { alignWordsToScript } from "./captionAligner.js";
 
 const execFileAsync = promisify(execFile);
@@ -58,34 +59,37 @@ export async function alignAudioSubtitles(params: {
   alignmentMethod: "whisper_cpp" | "openai_whisper" | "estimated";
   words: WordTiming[];
 }> {
-  if (workerEnv.whisperMode === "openai_whisper" && workerEnv.openaiApiKey) {
+  const openaiKey = getActiveUserKeys().openaiApiKey || workerEnv.openaiApiKey;
+  if (openaiKey && (workerEnv.whisperMode === "openai_whisper" || workerEnv.whisperMode === "estimated")) {
     try {
       const audioBytes = await readFile(params.audioPath);
-      const form = new FormData();
-      form.append("file", new Blob([audioBytes], { type: "audio/mpeg" }), "voiceover.mp3");
-      form.append("model", "whisper-1");
-      form.append("response_format", "verbose_json");
-      form.append("timestamp_granularities[]", "word");
+      if (audioBytes.byteLength < 24 * 1024 * 1024) {
+        const form = new FormData();
+        form.append("file", new Blob([audioBytes], { type: "audio/mpeg" }), "voiceover.mp3");
+        form.append("model", "whisper-1");
+        form.append("response_format", "verbose_json");
+        form.append("timestamp_granularities[]", "word");
 
-      const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${workerEnv.openaiApiKey}` },
-        body: form,
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          words?: Array<{ word: string; start: number; end: number }>;
-        };
-        if (json.words && json.words.length > 0) {
-          const rawWords = json.words.map((w) => ({
-            word: w.word,
-            startMs: Math.round(w.start * 1000),
-            endMs: Math.round(w.end * 1000),
-          }));
-          return {
-            alignmentMethod: "openai_whisper",
-            words: alignWordsToScript(params.text, rawWords, params.durationSec),
+        const res = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${openaiKey}` },
+          body: form,
+        });
+        if (res.ok) {
+          const json = (await res.json()) as {
+            words?: Array<{ word: string; start: number; end: number }>;
           };
+          if (json.words && json.words.length > 0) {
+            const rawWords = json.words.map((w) => ({
+              word: w.word,
+              startMs: Math.round(w.start * 1000),
+              endMs: Math.round(w.end * 1000),
+            }));
+            return {
+              alignmentMethod: "openai_whisper",
+              words: alignWordsToScript(params.text, rawWords, params.durationSec),
+            };
+          }
         }
       }
     } catch {

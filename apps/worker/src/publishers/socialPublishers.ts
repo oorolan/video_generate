@@ -1,4 +1,6 @@
-import type { SocialPlatform } from "@video-gen/shared";
+import { readFile } from "node:fs/promises";
+import { isLocalAssetUri, type SocialPlatform } from "@video-gen/shared";
+import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
 import { decryptSecret, encryptSecret } from "@video-gen/shared/crypto";
 import { workerEnv } from "../env.js";
 import { getSupabaseAdmin } from "../supabase.js";
@@ -10,11 +12,30 @@ export interface PublishInput {
   platform: SocialPlatform;
   dryRun: boolean;
   privacyStatus?: "private" | "unlisted" | "public";
+  isLongForm?: boolean;
   videoUrl: string;
   title: string;
   caption: string;
   hashtags: string[];
   socialAccountId?: string | null;
+}
+
+async function loadVideoBufferForUpload(videoUrl: string): Promise<Buffer> {
+  if (isLocalAssetUri(videoUrl)) {
+    const absPath = resolveLocalAssetFsPath(videoUrl);
+    if (!absPath) throw new Error("Ruta de video local inválida para YouTube.");
+    return readFile(absPath);
+  }
+  if (videoUrl.startsWith("/api/local-media/stream?")) {
+    const url = new URL(videoUrl, "http://localhost");
+    const uri = url.searchParams.get("uri");
+    const absPath = uri ? resolveLocalAssetFsPath(uri) : null;
+    if (!absPath) throw new Error("Archivo local de video no encontrado para YouTube.");
+    return readFile(absPath);
+  }
+  const videoRes = await fetch(videoUrl);
+  if (!videoRes.ok) throw new Error(`No se pudo descargar el MP4 para YouTube (${videoRes.status})`);
+  return Buffer.from(await videoRes.arrayBuffer());
 }
 
 export interface PublishOutput {
@@ -115,9 +136,11 @@ async function refreshGoogleTokenIfNeeded(account: {
 }
 
 export async function publishToPlatform(input: PublishInput): Promise<PublishOutput> {
-  const tagsWithShorts = input.hashtags.some((h) => h.toLowerCase() === "#shorts" || h.toLowerCase() === "shorts")
-    ? input.hashtags
-    : [...input.hashtags, "#Shorts"];
+  const tagsWithShorts =
+    input.isLongForm ||
+    input.hashtags.some((h) => h.toLowerCase() === "#shorts" || h.toLowerCase() === "shorts")
+      ? input.hashtags
+      : [...input.hashtags, "#Shorts"];
   const fullCaption = `${input.caption}\n\n${tagsWithShorts.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ")}`.trim();
 
   if (input.dryRun) {
@@ -156,9 +179,7 @@ export async function publishToPlatform(input: PublishInput): Promise<PublishOut
 
   if (input.platform === "youtube") {
     const token = await refreshGoogleTokenIfNeeded(account);
-    const videoRes = await fetch(input.videoUrl);
-    if (!videoRes.ok) throw new Error(`No se pudo descargar el MP4 para YouTube (${videoRes.status})`);
-    const videoBuf = Buffer.from(await videoRes.arrayBuffer());
+    const videoBuf = await loadVideoBufferForUpload(input.videoUrl);
 
     const initRes = await fetch(
       "https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status",
@@ -201,7 +222,9 @@ export async function publishToPlatform(input: PublishInput): Promise<PublishOut
     const uploaded = (await putRes.json()) as { id: string };
     return {
       externalPostId: uploaded.id,
-      externalPostUrl: `https://youtube.com/shorts/${uploaded.id}`,
+      externalPostUrl: input.isLongForm
+        ? `https://www.youtube.com/watch?v=${uploaded.id}`
+        : `https://youtube.com/shorts/${uploaded.id}`,
       payload: uploaded as unknown as Record<string, unknown>,
     };
   }
