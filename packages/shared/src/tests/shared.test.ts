@@ -652,4 +652,47 @@ test("validateSemanticScenePlan never defaults characters to Alex, spreads multi
   });
   assert.equal(studioPlan.scenes[0]!.animation?.atmosphere, "studio_minimal");
   assert.equal(studioPlan.scenes[1]!.animation?.atmosphere, "cyber_grid");
+
+  const detailPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "mystery",
+    visualBible: {
+      artStyle: "detailed editorial 2D",
+      palette: ["#0f172a", "#38bdf8", "#facc15"],
+      characters: [{ name: "Maestro", appearance: "coat and glasses" }],
+      settings: [
+        {
+          name: "Taller",
+          architecture: "Arched brick walls, bookshelves, wooden desk",
+          lighting: "Warm desk lamp and cool moonlight",
+        },
+      ],
+    },
+    scenes: [
+      {
+        id: "sc-cue-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4.5,
+        spokenText: "Sobre la mesa descansaba un reloj y brilló una llave dorada.",
+        visualType: "ai_image",
+        searchQuery: "workshop watch golden key",
+        imagePrompt: "Workshop table with watch and golden key",
+        animation: {
+          svgCueReveals: [
+            { cueId: "cue-1", phrase: "llave dorada", defaultRatio: 0.55 },
+          ],
+          svgMarkup: `<svg viewBox="0 0 1080 1920"><g id="base"><circle cx="540" cy="960" r="120"/></g><g id="cue-1"><rect x="640" y="880" width="90" height="40"/></g></svg>`,
+        },
+      },
+    ],
+  });
+  assert.equal(detailPlan.visualBible?.settings[0]?.name, "Taller");
+  assert.equal(detailPlan.scenes[0]!.animation?.svgCueReveals?.[0]?.cueId, "cue-1");
+  const scoped = sanitizeVectorSvg(detailPlan.scenes[0]!.animation!.svgMarkup!, {
+    defaultViewBox: "0 0 1080 1920",
+    idPrefix: "sc_cue_1-sub",
+  });
+  assert.ok(scoped?.includes('id="sc_cue_1-sub-cue-1"'));
 });

@@ -287,12 +287,27 @@ export const VisualBibleCharacterSchema = z.object({
   appearance: z.string(),
 });
 
+export const VisualBibleSettingSchema = z.object({
+  name: z.string(),
+  architecture: z.string(),
+  lighting: z.string().default("dramatic editorial light"),
+});
+export type VisualBibleSetting = z.infer<typeof VisualBibleSettingSchema>;
+
 export const VisualBibleSchema = z.object({
   artStyle: z.string(),
   palette: z.array(z.string()).max(6).default([]),
   characters: z.array(VisualBibleCharacterSchema).max(8).default([]),
+  settings: z.array(VisualBibleSettingSchema).max(6).default([]),
 });
 export type VisualBible = z.infer<typeof VisualBibleSchema>;
+
+export const SvgCueRevealSchema = z.object({
+  cueId: z.string().min(1).max(32),
+  phrase: z.string().min(1).max(64),
+  defaultRatio: z.number().min(0).max(1).default(0.35),
+});
+export type SvgCueReveal = z.infer<typeof SvgCueRevealSchema>;
 
 export const ScreenRegionSchema = z.enum([
   "left",
@@ -430,6 +445,7 @@ export const SceneAnimationSpecSchema = z.object({
   sceneBackgroundSvg: z.string().optional(),
   midgroundSvg: z.string().optional(),
   foregroundSvg: z.string().optional(),
+  svgCueReveals: z.array(SvgCueRevealSchema).max(3).optional(),
   svgMotion: SvgSubjectMotionSchema.optional(),
 });
 export type SceneAnimationSpec = z.infer<typeof SceneAnimationSpecSchema>;

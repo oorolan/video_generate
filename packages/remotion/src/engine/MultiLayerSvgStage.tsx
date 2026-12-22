@@ -1,7 +1,13 @@
-import React, { useLayoutEffect, useRef } from "react";
+import React, { useLayoutEffect, useMemo, useRef } from "react";
 import { noise2D } from "@remotion/noise";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { sanitizeVectorSvg, type SvgSubjectMotion } from "@video-gen/shared";
+import {
+  resolvePhraseTriggerFrame,
+  sanitizeVectorSvg,
+  type SvgCueReveal,
+  type SvgSubjectMotion,
+  type WordTiming,
+} from "@video-gen/shared";
 
 export interface MultiLayerSvgStageProps {
   sceneId: string;
@@ -20,12 +26,17 @@ export interface MultiLayerSvgStageProps {
   rollDeg?: number;
   triggerOffsetFrames?: number;
   captionsAtTop?: boolean;
+  words?: WordTiming[];
+  sceneStartMs?: number;
+  sceneEndMs?: number;
+  svgCueReveals?: SvgCueReveal[];
+  atmosphereAccent?: string;
 }
 
 /**
- * Renders 4 parallax-animated AI-generated SVG layers (sky/backdrop -> midground ->
- * script characters/subjects -> near foreground) and deterministically syncs SMIL
- * `<animate>` / `<animateTransform>` tags to the current Remotion frame time.
+ * Renders 4 parallax-animated AI-generated SVG layers (backdrop -> atmospheric depth veil ->
+ * midground setting -> script characters/subjects with word-synced cue reveals -> blurred
+ * near foreground) and deterministically seeks SMIL `<animate>` / `<animateTransform>` tags.
  */
 export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
   sceneId,
@@ -44,6 +55,11 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
   rollDeg = 0,
   triggerOffsetFrames = 0,
   captionsAtTop = true,
+  words = [],
+  sceneStartMs = 0,
+  sceneEndMs = 3000,
+  svgCueReveals = [],
+  atmosphereAccent = "#38bdf8",
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const frame = useCurrentFrame();
@@ -51,36 +67,52 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
   const viewBox = `0 0 ${width} ${height}`;
   const cleanId = sceneId.replace(/[^a-zA-Z0-9_-]/g, "_");
 
-  const cleanBg = backgroundSvg
-    ? sanitizeVectorSvg(backgroundSvg, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid slice",
-        idPrefix: `${cleanId}-bg`,
-      })
-    : null;
-  const cleanMid = midgroundSvg
-    ? sanitizeVectorSvg(midgroundSvg, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid slice",
-        idPrefix: `${cleanId}-mid`,
-      })
-    : null;
-  const cleanSubject = subjectSvg
-    ? sanitizeVectorSvg(subjectSvg, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid meet",
-        idPrefix: `${cleanId}-sub`,
-      })
-    : null;
-  const cleanFg = foregroundSvg
-    ? sanitizeVectorSvg(foregroundSvg, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid slice",
-        idPrefix: `${cleanId}-fg`,
-      })
-    : null;
+  const cleanBg = useMemo(
+    () =>
+      backgroundSvg
+        ? sanitizeVectorSvg(backgroundSvg, {
+            defaultViewBox: viewBox,
+            preserveAspectRatio: "xMidYMid slice",
+            idPrefix: `${cleanId}-bg`,
+          })
+        : null,
+    [backgroundSvg, viewBox, cleanId],
+  );
+  const cleanMid = useMemo(
+    () =>
+      midgroundSvg
+        ? sanitizeVectorSvg(midgroundSvg, {
+            defaultViewBox: viewBox,
+            preserveAspectRatio: "xMidYMid slice",
+            idPrefix: `${cleanId}-mid`,
+          })
+        : null,
+    [midgroundSvg, viewBox, cleanId],
+  );
+  const cleanSubject = useMemo(
+    () =>
+      subjectSvg
+        ? sanitizeVectorSvg(subjectSvg, {
+            defaultViewBox: viewBox,
+            preserveAspectRatio: "xMidYMid meet",
+            idPrefix: `${cleanId}-sub`,
+          })
+        : null,
+    [subjectSvg, viewBox, cleanId],
+  );
+  const cleanFg = useMemo(
+    () =>
+      foregroundSvg
+        ? sanitizeVectorSvg(foregroundSvg, {
+            defaultViewBox: viewBox,
+            preserveAspectRatio: "xMidYMid slice",
+            idPrefix: `${cleanId}-fg`,
+          })
+        : null,
+    [foregroundSvg, viewBox, cleanId],
+  );
 
-  // Deterministically seek embedded SMIL <animate> / <animateTransform> to frame time
+  // Deterministically seek SMIL <animate*> and animate word-synced sub-group cue reveals
   useLayoutEffect(() => {
     const root = stageRef.current;
     if (!root) return;
@@ -94,7 +126,62 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
         // Ignore non-SMIL SVG environments
       }
     });
-  }, [frame, fps, cleanBg, cleanMid, cleanSubject, cleanFg]);
+
+    if (svgCueReveals.length > 0) {
+      const safeDuration = Math.max(12, durationInFrames);
+      for (const cue of svgCueReveals) {
+        const cleanCue = cue.cueId.replace(/[^a-zA-Z0-9_-]/g, "");
+        if (!cleanCue) continue;
+
+        const defaultDelay = Math.round(safeDuration * (cue.defaultRatio ?? 0.35));
+        const rawFrame = resolvePhraseTriggerFrame({
+          words,
+          sceneStartMs,
+          sceneEndMs,
+          triggerPhrase: cue.phrase,
+          fps,
+          defaultDelayFrames: defaultDelay,
+          minFrame: 2,
+        });
+        const cueFrame = Math.min(rawFrame, Math.max(4, Math.floor(safeDuration * 0.72)));
+        const elapsed = frame - cueFrame;
+        const pop =
+          elapsed < 0
+            ? 0
+            : spring({
+                frame: elapsed,
+                fps,
+                config: { damping: 12, stiffness: 170, mass: 0.7 },
+              });
+
+        const opacity = elapsed < 0 ? 0.04 : Math.min(1, 0.04 + pop * 0.96);
+        const scale = elapsed < 0 ? 0.82 : 0.82 + pop * 0.18;
+        const dy = elapsed < 0 ? 18 : (1 - pop) * 18;
+
+        const targets = root.querySelectorAll<SVGGraphicsElement>(
+          `[id$="-${cleanCue}"], [id="${cleanCue}"], [data-cue="${cleanCue}"]`,
+        );
+        targets.forEach((el) => {
+          el.style.opacity = opacity.toFixed(3);
+          el.style.transformBox = "fill-box";
+          el.style.transformOrigin = "center";
+          el.style.transform = `translateY(${dy.toFixed(2)}px) scale(${scale.toFixed(3)})`;
+        });
+      }
+    }
+  }, [
+    frame,
+    fps,
+    durationInFrames,
+    words,
+    sceneStartMs,
+    sceneEndMs,
+    svgCueReveals,
+    cleanBg,
+    cleanMid,
+    cleanSubject,
+    cleanFg,
+  ]);
 
   const enter = spring({
     frame,
@@ -155,7 +242,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
 
   return (
     <div ref={stageRef} style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#070b1a" }}>
-      {/* Layer 1 (0.2x parallax): Sky, distant terrain, lighting & atmosphere */}
+      {/* Layer 1 (0.2x parallax): Sky, walls, distant terrain, lighting & atmosphere */}
       {cleanBg && (
         <AbsoluteFill
           style={{
@@ -165,7 +252,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
         />
       )}
 
-      {/* Layer 2 (0.55x parallax): Midground setting, architecture, nature, room */}
+      {/* Layer 2 (0.55x parallax): Midground setting, architecture, furniture, room */}
       {cleanMid && (
         <AbsoluteFill
           style={{
@@ -175,6 +262,15 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
           dangerouslySetInnerHTML={{ __html: cleanMid }}
         />
       )}
+
+      {/* Depth separation haze veil between environment and focal subjects */}
+      <AbsoluteFill
+        style={{
+          pointerEvents: "none",
+          zIndex: 11,
+          background: `radial-gradient(ellipse at 50% 48%, ${atmosphereAccent}14 0%, rgba(7, 11, 26, 0.22) 72%, rgba(7, 11, 26, 0.38) 100%)`,
+        }}
+      />
 
       {/* Layer 3 (1.0x parallax): Script characters & primary subjects (transparent bg, no card box) */}
       {cleanSubject && (
@@ -189,11 +285,13 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
         />
       )}
 
-      {/* Layer 4 (1.28x parallax): Foreground framing silhouettes & near props */}
+      {/* Layer 4 (1.28x parallax): Blurred foreground framing silhouettes & near depth props */}
       {cleanFg && (
         <AbsoluteFill
           style={{
             transform: `translate3d(${camPanX * 0.72 + shakeX * 1.2}px, ${camTiltY * 0.48 + shakeY * 1.2 + fgDrift}px, 0) scale(${1 + (camZoom - 1) * 0.72})`,
+            filter: "blur(2px)",
+            opacity: 0.92,
             zIndex: 18,
             pointerEvents: "none",
           }}
@@ -214,4 +312,3 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
     </div>
   );
 };
-

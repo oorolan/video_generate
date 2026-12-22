@@ -1156,6 +1156,60 @@ test("storytelling pipeline builds coherent multi-scene narrative without Alex, 
   assert.equal(sfx.subarray(0, 4).toString("ascii"), "RIFF");
 });
 
+test("buildRemotionProps preserves detailed 4-layer SVG environments and svgCueReveals", () => {
+  const config = ProjectConfigSchema.parse({});
+  const scenesPlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "mystery",
+    visualBible: {
+      artStyle: "cel-shaded editorial",
+      palette: ["#0f172a", "#38bdf8", "#facc15"],
+      characters: [],
+      settings: [{ name: "Observatorio", architecture: "Dome and brass telescope", lighting: "Starlight" }],
+    },
+    scenes: [
+      {
+        id: "ml-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4.5,
+        spokenText: "Dentro del observatorio apareció un mapa estelar.",
+        visualType: "ai_image",
+        searchQuery: "observatory star map",
+        imagePrompt: "Observatory with dome and glowing star map",
+        animation: {
+          sceneBackgroundSvg: '<svg viewBox="0 0 1080 1920"><rect width="1080" height="1920" fill="#0f172a"/></svg>',
+          midgroundSvg: '<svg viewBox="0 0 1080 1920"><rect x="100" y="900" width="880" height="600" fill="#1e293b"/></svg>',
+          svgMarkup: '<svg viewBox="0 0 1080 1920"><circle cx="540" cy="900" r="180" fill="#38bdf8"/><g id="cue-1"><polygon points="540,650 640,850 440,850" fill="#facc15"/></g></svg>',
+          foregroundSvg: '<svg viewBox="0 0 1080 1920"><rect x="0" y="1600" width="1080" height="320" fill="#020617"/></svg>',
+          svgCueReveals: [{ cueId: "cue-1", phrase: "mapa estelar", defaultRatio: 0.5 }],
+        },
+      },
+    ],
+  });
+
+  const props = buildRemotionProps({
+    title: "Observatorio Detallado",
+    templateId: "animated_story",
+    config,
+    scenesPlan,
+    assets: { sceneAssets: [] },
+    voice: {
+      audioUrl: "https://example.com/v.mp3",
+      audioDurationSec: 4.5,
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-JorgeNeural",
+      alignmentMethod: "estimated",
+      words: [],
+    },
+  });
+
+  assert.equal(props.scenes[0]!.animation?.svgCueReveals?.[0]?.cueId, "cue-1");
+  assert.ok(props.scenes[0]!.animation?.midgroundSvg?.includes("880"));
+  assert.ok(props.scenes[0]!.animation?.foregroundSvg?.includes("320"));
+});
+
 test("resolveSceneIllustratorPromptText prioritizes exact spokenText and multi-layer SVG passes antiSlideshowGate without svgProps", () => {
   const script = {
     title: "Charla real",

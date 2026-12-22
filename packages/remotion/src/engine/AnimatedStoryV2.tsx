@@ -375,6 +375,11 @@ const StorySceneV2: React.FC<{
           rollDeg={roll}
           triggerOffsetFrames={phraseTriggerFrame}
           captionsAtTop={captionsAtTop}
+          words={words}
+          sceneStartMs={(scene.startFrame / fps) * 1000}
+          sceneEndMs={(scene.endFrame / fps) * 1000}
+          svgCueReveals={anim.svgCueReveals}
+          atmosphereAccent={anim.accentColor || "#38bdf8"}
         />
       ) : null}
 
