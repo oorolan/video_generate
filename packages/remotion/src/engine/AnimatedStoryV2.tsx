@@ -37,6 +37,7 @@ import { AnimatedCaptionsV2 } from "./AnimatedCaptionsV2.js";
 import { BiomeBackStage, BiomeForeground, type StageCamera } from "./BiomeStage.js";
 import { EditorialSilhouette } from "./EditorialSilhouette.js";
 import { MotionGraphicsOverlay } from "./MotionGraphicsOverlay.js";
+import { MultiLayerSvgStage } from "./MultiLayerSvgStage.js";
 import { PropInteractionStage } from "./PropInteractionStage.js";
 import { StageColorGrade, WeatherAndFx } from "./WeatherAndFx.js";
 import { clamp, easeInOut, easeOut, lerp } from "./math.js";
@@ -326,6 +327,14 @@ const StorySceneV2: React.FC<{
   );
   const hasRealInfographic =
     anim.visualStyle === "infographics" && (anim.infographicData?.length ?? 0) > 0;
+  const hasMultiLayerSvg =
+    !hasExternalMedia &&
+    !hasRealInfographic &&
+    Boolean(
+      anim.sceneBackgroundSvg ||
+        anim.midgroundSvg ||
+        (anim.svgMarkup && (!anim.svgProps || anim.svgProps.length === 0)),
+    );
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#070b1a" }}>
@@ -348,6 +357,25 @@ const StorySceneV2: React.FC<{
           hasActors={false}
           suppressMotif={false}
         />
+      ) : hasMultiLayerSvg ? (
+        <MultiLayerSvgStage
+          sceneId={scene.id}
+          width={width}
+          height={height}
+          backgroundSvg={anim.sceneBackgroundSvg}
+          midgroundSvg={anim.midgroundSvg}
+          subjectSvg={anim.svgMarkup}
+          foregroundSvg={anim.foregroundSvg}
+          svgMotion={anim.svgMotion}
+          camPanX={panOffsetX}
+          camTiltY={tiltOffsetY}
+          camZoom={zoom}
+          shakeX={shakeX}
+          shakeY={shakeY}
+          rollDeg={roll}
+          triggerOffsetFrames={phraseTriggerFrame}
+          captionsAtTop={captionsAtTop}
+        />
       ) : null}
 
       <svg
@@ -356,7 +384,7 @@ const StorySceneV2: React.FC<{
         viewBox={`0 0 ${width} ${height}`}
         style={{ position: "absolute", inset: 0, pointerEvents: "none", zIndex: 24 }}
       >
-        {!hasExternalMedia && !hasRealInfographic && (
+        {!hasExternalMedia && !hasRealInfographic && !hasMultiLayerSvg && (
           <g transform={camTransform}>
             <BiomeBackStage
               frame={globalFrame}
@@ -447,6 +475,25 @@ const StorySceneV2: React.FC<{
           </g>
         )}
 
+        {hasMultiLayerSvg && (weather !== "clear" || (anim.visualFx && anim.visualFx !== "none")) && (
+          <g transform={camTransform}>
+            <WeatherAndFx
+              frame={globalFrame}
+              atmosphere={atmosphere}
+              timeMood={timeMood}
+              weather={weather}
+              wind={wind}
+              quake={quake}
+              isMoving={false}
+              isRunning={false}
+              groundY={groundY}
+              visualFx={anim.visualFx ?? "none"}
+              accentColor={anim.accentColor || "#FACC15"}
+              cam={cam}
+            />
+          </g>
+        )}
+
         <MotionGraphicsOverlay
           localFrame={frame}
           durationInFrames={duration}
@@ -454,7 +501,7 @@ const StorySceneV2: React.FC<{
           spec={anim.motionGraphic}
           sceneProp={anim.sceneProp}
           propText={anim.propText}
-          propSvgMarkup={resolvedPropSlots.length === 0 ? anim.svgMarkup : undefined}
+          propSvgMarkup={resolvedPropSlots.length === 0 && !hasMultiLayerSvg ? anim.svgMarkup : undefined}
           propRegion={propRegion}
           svgMotion={anim.svgMotion}
           accentColor={anim.accentColor || "#FACC15"}

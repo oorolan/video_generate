@@ -5,8 +5,26 @@ export interface SanitizeVectorSvgOptions {
 }
 
 /**
+ * Counts drawable vector primitives inside an SVG string for complexity/quality checks.
+ */
+export function countSvgPrimitives(svg: string | undefined | null): number {
+  if (!svg || typeof svg !== "string") return 0;
+  return (svg.match(/<(path|circle|ellipse|rect|polygon|polyline|line)\b/gi) ?? []).length;
+}
+
+/**
+ * Checks whether an SVG string declares at least `minCount` internal SMIL animations
+ * (`<animate>`, `<animateTransform>`, or `<animateMotion>`).
+ */
+export function countSvgInternalAnimations(svg: string | undefined | null): number {
+  if (!svg || typeof svg !== "string") return 0;
+  return (svg.match(/<(animate|animateTransform|animateMotion)\b/gi) ?? []).length;
+}
+
+/**
  * Sanitizes and normalizes an AI-generated SVG string for safe inline rendering in Remotion.
- * Optionally scopes internal <defs> IDs to prevent collisions across multi-layer SVGs and transitions.
+ * Preserves SMIL `<animate*>` tags and gradients while stripping scripts/event handlers and
+ * optionally scoping internal `<defs>` IDs to prevent collisions across multi-layer SVGs.
  */
 export function sanitizeVectorSvg(
   raw: string,
@@ -19,14 +37,15 @@ export function sanitizeVectorSvg(
 
   let svg = match[0];
 
-  // Strip dangerous tags and external/scripted attributes
+  // Strip dangerous tags and external/scripted attributes while keeping safe SMIL <animate*>
   svg = svg
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
     .replace(/<iframe[\s\S]*?<\/iframe>/gi, "")
     .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
     .replace(/javascript:/gi, "")
-    .replace(/<image[^>]*href\s*=\s*["']https?:[^"']*["'][^>]*\/?>/gi, "");
+    .replace(/<image[^>]*href\s*=\s*["']https?:[^"']*["'][^>]*\/?>/gi, "")
+    .replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*https?:[^"']*\1/gi, "");
 
   const defaultViewBox = options.defaultViewBox || "0 0 400 400";
   const aspect = options.preserveAspectRatio || "xMidYMid meet";

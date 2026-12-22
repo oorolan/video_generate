@@ -1155,3 +1155,56 @@ test("storytelling pipeline builds coherent multi-scene narrative without Alex, 
   const sfx = synthesizeSceneSfxWav(props);
   assert.equal(sfx.subarray(0, 4).toString("ascii"), "RIFF");
 });
+
+test("resolveSceneIllustratorPromptText prioritizes exact spokenText and multi-layer SVG passes antiSlideshowGate without svgProps", () => {
+  const script = {
+    title: "Charla real",
+    hook: "Hablar con la chica que te gusta",
+    beats: [
+      {
+        id: "b1",
+        label: "hook" as const,
+        text: "Resumen general del beat.",
+        durationSec: 4,
+        visualCue: "Dos personas conversando en cafetería",
+      },
+    ],
+    fullNarration: "Hablar con la chica que te gusta no debería ser una prueba de resistencia.",
+    estimatedDurationSec: 4,
+    cta: "Síguenos",
+  };
+  const scenePlan = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    dominantStyle: "flat_vector",
+    musicMood: "calm",
+    scenes: [
+      {
+        id: "sc-phrase-1",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4,
+        spokenText: "Hablar con la chica que te gusta",
+        visualType: "ai_image",
+        searchQuery: "man talking to woman cafe",
+        imagePrompt: "Two young adults talking warmly at a cozy coffee shop table, espresso cups, soft smiles",
+        animation: {
+          visualStyle: "flat_vector",
+          actors: [],
+          svgMotion: "hero_entrance",
+          shotType: "two_shot",
+          cameraMove: "dolly_forward",
+          sceneBackgroundSvg: '<svg viewBox="0 0 1080 1920"><rect width="1080" height="1920" fill="#1e293b"/></svg>',
+          midgroundSvg: '<svg viewBox="0 0 1080 1920"><rect x="100" y="1100" width="880" height="320" fill="#78350f"/></svg>',
+          svgMarkup: '<svg viewBox="0 0 1080 1920"><g><circle cx="420" cy="700" r="90" fill="#fde68a"/><animateTransform attributeName="transform" type="translate" values="0 0;0 -8;0 0" dur="2s" repeatCount="indefinite"/></g></svg>',
+        },
+      },
+    ],
+  });
+
+  assert.equal(
+    resolveSceneIllustratorPromptText(script, scenePlan.scenes[0]!),
+    "Hablar con la chica que te gusta",
+  );
+  const risk = evaluateSlideshowRisk(scenePlan);
+  assert.notEqual(risk.verdict, "revise");
+});

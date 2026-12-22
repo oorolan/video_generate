@@ -13,6 +13,8 @@ import {
   ScenesStageOutputSchema,
   analyzeTextLength,
   buildSpokenSentenceWindows,
+  countSvgInternalAnimations,
+  countSvgPrimitives,
   detectExplicitVerbatimIntent,
   extractUrlsFromText,
   findCuratedVoice,
@@ -98,6 +100,17 @@ test("sanitizeVectorSvg strips scripts/events and preserves clean shapes", () =>
 test("sanitizeVectorSvg rejects empty or non-svg strings", () => {
   assert.equal(sanitizeVectorSvg("no svg here"), null);
   assert.equal(sanitizeVectorSvg("<svg></svg>"), null);
+});
+
+test("sanitizeVectorSvg preserves SMIL animations and counts primitives accurately", () => {
+  const animatedSvg = `<svg viewBox="0 0 1080 1920"><defs><linearGradient id="g"><stop offset="0%" stop-color="#fff"/></linearGradient></defs><g id="arm"><rect x="100" y="200" width="80" height="220" fill="url(#g)"/><circle cx="140" cy="180" r="45"/><animateTransform attributeName="transform" type="rotate" values="-5 140 200;5 140 200;-5 140 200" dur="2s" repeatCount="indefinite"/></g><path d="M 300 400 Q 400 350 500 400" stroke="#000"/><animate attributeName="opacity" values="0.6;1;0.6" dur="1.5s" repeatCount="indefinite"/></svg>`;
+  const clean = sanitizeVectorSvg(animatedSvg, { idPrefix: "s1-sub" });
+  assert.ok(clean);
+  assert.equal(countSvgPrimitives(clean), 3);
+  assert.equal(countSvgInternalAnimations(clean), 2);
+  assert.ok(clean.includes("<animateTransform"));
+  assert.ok(clean.includes('id="s1-sub-g"'));
+  assert.ok(clean.includes("url(#s1-sub-g)"));
 });
 
 test("CURATED_VOICES and findCuratedVoice resolve Spanish and fallback voices", () => {

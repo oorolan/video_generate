@@ -65,6 +65,7 @@ export function evaluateSlideshowRisk(plan: ScenesStageOutput): SlideshowRiskRep
         (s.animation?.weather && s.animation.weather !== "clear") ||
         (s.animation?.actors?.length ?? 0) > 0 ||
         (s.animation?.svgProps?.length ?? 0) > 0 ||
+        Boolean(s.animation?.svgMarkup) ||
         (s.animation?.cameraBeats?.length ?? 0) > 0 ||
         Boolean(s.animation?.motionGraphic && s.animation.motionGraphic.kind !== "none");
       const hasFx = s.animation?.visualFx && s.animation.visualFx !== "none";
