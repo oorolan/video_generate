@@ -21,11 +21,17 @@ export function maskApiKey(raw: string | null | undefined): string | null {
 
 export function safeDecrypt(encrypted: string | null | undefined): string {
   if (!encrypted) return "";
-  try {
-    return decryptSecret(encrypted, getTokenEncryptionKey()).trim();
-  } catch {
-    return "";
+  const primaryKey = getTokenEncryptionKey();
+  const candidates = primaryKey === FALLBACK_KEY ? [primaryKey] : [primaryKey, FALLBACK_KEY];
+  for (const key of candidates) {
+    try {
+      const plain = decryptSecret(encrypted, key).trim();
+      if (plain) return plain;
+    } catch {
+      // Try next fallback key
+    }
   }
+  return "";
 }
 
 export function safeEncrypt(plain: string): string {
@@ -60,6 +66,8 @@ export interface ResolvedUserKeys {
   googleClientSecret: string;
   googleRedirectUri: string;
   youtubeChannelHandle: string;
+  googleSecretMismatch: boolean;
+  geminiKeyMismatch: boolean;
   tableMissing: boolean;
 }
 
@@ -129,6 +137,8 @@ export async function getUserResolvedKeys(
       row?.google_redirect_uri?.trim() ||
       (allowShared ? process.env.GOOGLE_REDIRECT_URI?.trim() || "" : ""),
     youtubeChannelHandle: row?.youtube_channel_handle?.trim() || "",
+    googleSecretMismatch: Boolean(row?.encrypted_google_client_secret && !userGoogleSecret),
+    geminiKeyMismatch: Boolean(row?.encrypted_gemini_api_key && !userGemini),
     tableMissing,
   };
 }

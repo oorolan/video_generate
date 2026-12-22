@@ -35,13 +35,23 @@ function defaultWorkerKeys(): ActiveUserKeys {
   };
 }
 
+const FALLBACK_ENCRYPTION_KEY =
+  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 function tryDecrypt(encrypted: string | null | undefined): string {
   if (!encrypted) return "";
-  try {
-    return decryptSecret(encrypted, workerEnv.tokenEncryptionKey).trim();
-  } catch {
-    return "";
+  const primary = workerEnv.tokenEncryptionKey;
+  const candidates =
+    primary === FALLBACK_ENCRYPTION_KEY ? [primary] : [primary, FALLBACK_ENCRYPTION_KEY];
+  for (const key of candidates) {
+    try {
+      const plain = decryptSecret(encrypted, key).trim();
+      if (plain) return plain;
+    } catch {
+      // Try next key
+    }
   }
+  return "";
 }
 
 export function getActiveUserKeys(): ActiveUserKeys {

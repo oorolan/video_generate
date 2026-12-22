@@ -20,11 +20,11 @@ export async function GET(req: Request) {
   const redirectUri = resolveYouTubeRedirectUri(baseUrl, userKeys.googleRedirectUri);
 
   if (!clientId || !clientSecret) {
+    const errMsg = userKeys.googleSecretMismatch
+      ? "Tu Google Client Secret guardado fue cifrado con otra TOKEN_ENCRYPTION_KEY de una instalación anterior. Pega de nuevo tu Google Client Secret y pulsa Guardar cambios para activarlo en esta app."
+      : "Configura tu Google Client ID y Client Secret y guarda antes de conectar YouTube";
     return NextResponse.redirect(
-      new URL(
-        "/settings?error=Configura+tu+Google+Client+ID+y+Client+Secret+y+guarda+antes+de+conectar+YouTube",
-        baseUrl,
-      ),
+      new URL(`/settings?error=${encodeURIComponent(errMsg)}`, baseUrl),
     );
   }
 

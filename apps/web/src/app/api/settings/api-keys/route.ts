@@ -44,31 +44,37 @@ function buildPublicStatus(row: Awaited<ReturnType<typeof fetchUserApiKeysRow>>[
       geminiApiKey: {
         configured: Boolean(geminiPlain),
         hint: maskApiKey(geminiPlain),
+        needsReentry: Boolean(row?.encrypted_gemini_api_key && !geminiPlain),
         serverFallback: allowShared && Boolean(process.env.GEMINI_API_KEY?.trim()),
       },
       openaiApiKey: {
         configured: Boolean(openaiPlain),
         hint: maskApiKey(openaiPlain),
+        needsReentry: Boolean(row?.encrypted_openai_api_key && !openaiPlain),
         serverFallback: allowShared && Boolean(process.env.OPENAI_API_KEY?.trim()),
       },
       elevenlabsApiKey: {
         configured: Boolean(elevenPlain),
         hint: maskApiKey(elevenPlain),
+        needsReentry: Boolean(row?.encrypted_elevenlabs_api_key && !elevenPlain),
         serverFallback: allowShared && Boolean(process.env.ELEVENLABS_API_KEY?.trim()),
       },
       pexelsApiKey: {
         configured: Boolean(pexelsPlain),
         hint: maskApiKey(pexelsPlain),
+        needsReentry: Boolean(row?.encrypted_pexels_api_key && !pexelsPlain),
         serverFallback: allowShared && Boolean(process.env.PEXELS_API_KEY?.trim()),
       },
       pixabayApiKey: {
         configured: Boolean(pixabayPlain),
         hint: maskApiKey(pixabayPlain),
+        needsReentry: Boolean(row?.encrypted_pixabay_api_key && !pixabayPlain),
         serverFallback: allowShared && Boolean(process.env.PIXABAY_API_KEY?.trim()),
       },
       googleClientSecret: {
         configured: Boolean(googleSecretPlain),
         hint: maskApiKey(googleSecretPlain),
+        needsReentry: Boolean(row?.encrypted_google_client_secret && !googleSecretPlain),
         serverFallback: allowShared && Boolean(process.env.GOOGLE_CLIENT_SECRET?.trim()),
       },
     },

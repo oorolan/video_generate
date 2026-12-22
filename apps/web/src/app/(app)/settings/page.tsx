@@ -27,6 +27,7 @@ import {
 interface SecretStatus {
   configured: boolean;
   hint: string | null;
+  needsReentry?: boolean;
   serverFallback: boolean;
 }
 
@@ -897,6 +898,10 @@ function SecretKeyField({
                 Quitar
               </button>
             </>
+          ) : status?.needsReentry ? (
+            <span className="text-[11px] font-medium text-amber-700">
+              Cifrada con otra clave — re-ingresa y guarda
+            </span>
           ) : status?.serverFallback ? (
             <span className="text-[11px] text-gray-500">Usa respaldo del servidor</span>
           ) : (
@@ -912,7 +917,13 @@ function SecretKeyField({
           autoComplete="off"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          placeholder={status?.configured ? "Mantener actual o pegar una nueva" : placeholder}
+          placeholder={
+            status?.configured
+              ? "Mantener actual o pegar una nueva"
+              : status?.needsReentry
+                ? "Pega de nuevo la clave para re-cifrarla aquí"
+                : placeholder
+          }
           className="w-full rounded-lg border border-gray-300 bg-white py-2 pl-3 pr-9 font-mono text-xs text-gray-900 placeholder-gray-400 focus:border-blue-600"
         />
         <button
