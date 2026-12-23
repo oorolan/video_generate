@@ -17,71 +17,97 @@ const DirectorPlanSchema = z.object({
   scenes: z.array(HyperframesSceneSpecSchema).min(1),
 });
 
-function inferStickmanContrast(spoken: string): {
+function inferStickmanContrast(spoken: string, title = ""): {
   leftLabel: string;
   rightLabel: string;
   leftPose: StickmanPose;
   rightPose: StickmanPose;
   environment: StickmanEnvironment;
   metricLabel: string;
-  calloutTag: string;
+  calloutTag?: string;
+  counterSteps?: string[];
   topBubble?: string;
 } {
-  if (/alarma|dormir|cama|posponer|snooze|sobrepens|overthink|doer|despert/i.test(spoken)) {
+  const cleanRight = (raw?: string) =>
+    raw
+      ?.split(/\s+(?:en|con|para|sobre|cada|hoy|siempre|mientras)\b/i)[0]
+      ?.trim()
+      .toUpperCase();
+  const vsParts = spoken.match(/\b([^,.;:]{3,28}?)\s+(?:vs\.?|contra)\s+([^,.;:]{3,28})/i);
+  const extractedLeft = vsParts?.[1]?.trim().toUpperCase();
+  const extractedRight = cleanRight(vsParts?.[2]);
+
+  const detectEnv = (text: string): StickmanEnvironment | null => {
+    if (/alarma|dormir|cama|posponer|snooze|sobrepens|overthink|doer|despert/i.test(text)) return "bedroom";
+    if (/dinero|ahorr|invers|riqueza|deuda|pobre|rico|gast|financ|banco/i.test(text)) return "finance";
+    if (/red(es)?|celular|tel[eé]fono|notificaci|ansiedad social|comparaci[oó]n|multitud/i.test(text)) return "social";
+    if (/motivaci[oó]n|disciplina|gimnasio|entrenar|h[aá]bito/i.test(text)) return "gym";
+    if (/perfeccionista|acci[oó]n|pensar|hacer|dudar|ejecut|estudi|trabaj|proyect/i.test(text)) return "desk";
+    if (/ganar|correr|compet|meta|r[aá]pido/i.test(text)) return "track";
+    return null;
+  };
+  const env = detectEnv(spoken) ?? detectEnv(title) ?? "desk";
+
+  if (env === "bedroom") {
     return {
-      leftLabel: "OVERTHINKER",
-      rightLabel: "DOER",
+      leftLabel: extractedLeft || "OVERTHINKER",
+      rightLabel: extractedRight || "DOER",
       leftPose: "lying_bed",
       rightPose: "drinking_water",
       environment: "bedroom",
       metricLabel: "DOLOR",
       calloutTag: "POSPONER",
+      counterSteps: ["×1", "×2", "×3", "×4", "×5"],
       topBubble: "¿POR QUÉ?!",
     };
   }
-  if (/motivaci[oó]n|disciplina|gimnasio|entrenar|h[aá]bito/i.test(spoken)) {
+  if (env === "finance") {
     return {
-      leftLabel: "MOTIVACIÓN",
-      rightLabel: "DISCIPLINA",
+      leftLabel: extractedLeft || "GASTO IMPULSIVO",
+      rightLabel: extractedRight || "ESTRATEGIA",
+      leftPose: "sitting_anxious",
+      rightPose: "standing_focus",
+      environment: "finance",
+      metricLabel: "RIESGO",
+    };
+  }
+  if (env === "social") {
+    return {
+      leftLabel: extractedLeft || "DISTRACCIÓN",
+      rightLabel: extractedRight || "ENFOQUE",
+      leftPose: "sitting_anxious",
+      rightPose: "standing_focus",
+      environment: "social",
+      metricLabel: "RUIDO",
+    };
+  }
+  if (env === "gym") {
+    return {
+      leftLabel: extractedLeft || "MOTIVACIÓN",
+      rightLabel: extractedRight || "DISCIPLINA",
       leftPose: "sitting_anxious",
       rightPose: "lifting",
       environment: "gym",
       metricLabel: "DOLOR",
-      calloutTag: "EXCUSAS",
-      topBubble: "HOY NO...",
     };
   }
-  if (/perfeccionista|acci[oó]n|pensar|hacer|dudar|ejecut/i.test(spoken)) {
+  if (env === "track") {
     return {
-      leftLabel: "PERFECCIONISTA",
-      rightLabel: "TOMADOR DE ACCIÓN",
-      leftPose: "sitting_anxious",
-      rightPose: "typing",
-      environment: "desk",
-      metricLabel: "ESTRÉS",
-      calloutTag: "DUDAS",
-      topBubble: "AÚN NO",
-    };
-  }
-  if (/ganar|correr|compet|meta|r[aá]pido/i.test(spoken)) {
-    return {
-      leftLabel: "OBLIGACIÓN",
-      rightLabel: "DETERMINACIÓN",
+      leftLabel: extractedLeft || "OBLIGACIÓN",
+      rightLabel: extractedRight || "DETERMINACIÓN",
       leftPose: "watching",
       rightPose: "sprinting",
       environment: "track",
       metricLabel: "ESFUERZO",
-      calloutTag: "RITMO",
     };
   }
   return {
-    leftLabel: "INICIADOR",
-    rightLabel: "TERMINADOR",
-    leftPose: "digging",
-    rightPose: "digging",
-    environment: "soil",
-    metricLabel: "RESULTADO",
-    calloutTag: "ENFOQUE",
+    leftLabel: extractedLeft || "DUDA",
+    rightLabel: extractedRight || "ACCIÓN",
+    leftPose: "sitting_anxious",
+    rightPose: "typing",
+    environment: "desk",
+    metricLabel: "ESTRÉS",
   };
 }
 
@@ -89,6 +115,7 @@ function pickDeterministicBlock(
   scene: RemotionSceneProp,
   idx: number,
   theme?: HyperframesThemeId,
+  projectTitle = "",
 ): HyperframesSceneSpec {
   const spoken = (scene.spokenText || scene.overlayText || `Escena ${idx + 1}`).trim();
   const words = spoken.split(/\s+/).filter(Boolean);
@@ -96,30 +123,30 @@ function pickDeterministicBlock(
   const hasSvg = Boolean(scene.animation?.svgMarkup || scene.animation?.sceneBackgroundSvg);
   const hasMedia = Boolean(scene.assetUrl && (scene.assetType === "image" || scene.assetType === "video"));
 
-  const headline = (scene.overlayText || words.slice(0, 7).join(" ") || `Escena ${idx + 1}`).slice(0, 96);
+  const headline = (scene.overlayText || scene.animation?.calloutBadge || words.slice(0, 7).join(" ") || `Escena ${idx + 1}`).slice(0, 96);
   const subline = words.length > 7 ? words.slice(7, 22).join(" ") : undefined;
 
   if (theme === "stickman_mentality") {
     let blockType: z.infer<typeof HyperframesBlockTypeSchema> = "spotlight_desk";
-    if (/\b(alarma|dormir|cama|posponer|snooze|sobrepens|overthink|doer|ma[nñ]ana)\b/i.test(spoken)) {
+    if (/\b(alarma|dormir|cama|posponer|snooze|sobrepens|overthink|doer)\b/i.test(spoken)) {
       blockType = "stacked_split";
-    } else if (/\b(vs\.?|contra|iniciador|terminador|motivaci[oó]n|disciplina|perfeccionista|acci[oó]n|antes|despu[eé]s)\b/i.test(spoken)) {
+    } else if (/\b(vs\.?|contra|iniciador|terminador|motivaci[oó]n|disciplina|perfeccionista|acci[oó]n|antes|despu[eé]s|dinero|gasto|ahorr|distracci[oó]n)\b/i.test(spoken)) {
       blockType = idx % 2 === 0 ? "stacked_split" : "versus_split";
-    } else if (/\b(ra[ií]ces?|bamb[uú]|invisible|subterr[aá]ne|paciencia|proceso|nada pasa|tiempo)\b/i.test(spoken)) {
+    } else if (/\b(ra[ií]ces?|bamb[uú]|invisible|subterr[aá]ne|paciencia|proceso|nada pasa|tiempo|crecimiento|compuest)\b/i.test(spoken)) {
       blockType = "iceberg_roots";
-    } else if (/\b(cima|escalar|acantilado|[eé]xito|multitud|meta|pelda[nñ]o|subir|bandera)\b/i.test(spoken)) {
+    } else if (/\b(cima|escalar|acantilado|[eé]xito|multitud|meta|pelda[nñ]o|subir|bandera|paso)\b/i.test(spoken)) {
       blockType = "cliff_climb";
     } else {
       const cycle: Array<z.infer<typeof HyperframesBlockTypeSchema>> = [
         "stacked_split",
-        "versus_split",
         "iceberg_roots",
         "cliff_climb",
         "spotlight_desk",
+        "versus_split",
       ];
       blockType = cycle[idx % cycle.length]!;
     }
-    const contrast = inferStickmanContrast(spoken);
+    const contrast = inferStickmanContrast(spoken, projectTitle);
     const soloPose: StickmanPose =
       blockType === "iceberg_roots"
         ? "standing_focus"
@@ -135,7 +162,7 @@ function pickDeterministicBlock(
     return {
       sceneId: scene.id,
       blockType,
-      kicker: (scene.chapterTitle || "MENTALIDAD").slice(0, 40),
+      kicker: (scene.chapterTitle || scene.animation?.calloutBadge || words.slice(0, 3).join(" ") || "HISTORIA").slice(0, 40),
       headline,
       subline,
       accentColor: "#22D3EE",
@@ -151,12 +178,11 @@ function pickDeterministicBlock(
       rightLabel: contrast.rightLabel,
       leftPose: blockType === "stacked_split" || blockType === "versus_split" ? contrast.leftPose : soloPose,
       rightPose: blockType === "stacked_split" || blockType === "versus_split" ? contrast.rightPose : "standing_focus",
-      anchorWord: "Mentality.",
       environment: contrast.environment,
       metricLabel: contrast.metricLabel,
       calloutTag: contrast.calloutTag,
       topBubble: contrast.topBubble,
-      counterSteps: ["×1", "×2", "×3", "×4", "×5"],
+      counterSteps: contrast.counterSteps,
     };
   }
 
@@ -221,7 +247,7 @@ export async function enrichPropsForHyperframes(params: {
 
   const activeTheme = params.config.hyperframesTheme ?? "editorial_glass";
   const deterministicPlan = params.props.scenes.map((sc, idx) =>
-    pickDeterministicBlock(sc, idx, activeTheme),
+    pickDeterministicBlock(sc, idx, activeTheme, params.props.title),
   );
   const activeKeys = getActiveUserKeys();
   if (!activeKeys.geminiApiKey) {
@@ -236,30 +262,36 @@ export async function enrichPropsForHyperframes(params: {
       sceneId: sc.id,
       index: idx,
       spokenText: sc.spokenText || sc.overlayText || "",
+      narrativeIntent: sc.animation?.narrativeIntent,
+      calloutBadge: sc.animation?.calloutBadge,
+      infographicData: sc.animation?.infographicData,
+      entities: sc.animation?.entities?.map((e) => e.label),
       hasMedia: Boolean(sc.assetUrl && (sc.assetType === "image" || sc.assetType === "video")),
       hasSvg: Boolean(sc.animation?.svgMarkup),
     }));
 
     const isStickman = activeTheme === "stickman_mentality";
     const blockGuide = isStickman
-      ? "USA EXCLUSIVAMENTE blockType visuales de Stickman Mentality: stacked_split (comparación arriba vs abajo en habitaciones con medidor dual animado en rojo, calloutTag, counterSteps ['×1'..'×5'], topBubble corta tipo '¿POR QUÉ?!' y environment='bedroom'|'desk'|'gym'), versus_split (comparaciones lado a lado con pala/pesas), iceberg_roots (esfuerzo invisible / paciencia / raíces), cliff_climb (subida a meta con 3-4 bullets como peldaños y multitud abajo), spotlight_desk (persona enfocada/ansiosa bajo foco cálido). Poses válidas: lying_bed, reaching_alarm, drinking_water, digging, typing, lifting, climbing, sprinting, sitting_anxious, standing_focus, watching. Incluye anchorWord corto y metricLabel (ej. 'DOLOR' o 'ESTRÉS')."
-      : "Usa blockType variado (typography_hero, ui_feature_card, stat_callout, animated_counter cuando haya cifras clave, timeline_steps, evidence_board para hechos/archivos/recortes, svg_stage_beat cuando hasSvg=true, broll_split cuando hasMedia=true, quote_frame).";
+      ? "USA EXCLUSIVAMENTE blockType de Stickman Mentality fieles al GUION Y TEMA REAL (nunca inventes alarmas ni camas si el guion habla de dinero, estudio, historia u otro tema): stacked_split (contraste arriba vs abajo en environment='bedroom'|'desk'|'gym'|'finance'|'social'|'track', con leftLabel/rightLabel y metricLabel sacados literalmente de la frase; incluye topBubble/calloutTag/counterSteps solo si la escena tiene diálogo interno o repeticiones), versus_split (comparación lado a lado), iceberg_roots (progreso invisible/raíces), cliff_climb (peldaños con 3-4 bullets literales de esa frase), spotlight_desk (plano individual bajo foco cálido). Poses válidas: lying_bed, reaching_alarm, drinking_water, digging, typing, lifting, climbing, sprinting, sitting_anxious, standing_focus, watching."
+      : "REGLA DE FIDELIDAD AL GUION Y CONTEXTO: cuando hasSvg=true usa 'svg_stage_beat' o 'evidence_board' para NO perder la ilustración SVG del guion; cuando infographicData/cifras tenga valores reales usa 'animated_counter' o 'stat_callout'; para comparaciones o pasos usa 'timeline_steps'/'ui_feature_card'; para clips reales usa 'broll_split'. Extrae titulares, kickers, métricas y bullets estrictamente de spokenText y calloutBadge.";
 
     const { data } = await generateStructuredJson({
       systemPrompt: isStickman
-        ? "Eres director visual de videos virales Stickman Mentality (noir minimalista oscuro, personajes stickman blancos con halo, focos cálidos y comparaciones psicológicas directas). Devuelve titulares cortos en mayúsculas y metáforas de contraste."
-        : "Eres director de motion graphics editorial en HyperFrames (GSAP). Diseña cada escena con bloques visuales variados, titulares breves de alto impacto (2-7 palabras), métricas reales si el texto menciona cifras, y viñetas cortas.",
+        ? "Eres director visual de videos Stickman Mentality (noir minimalista oscuro, personajes 2.5D blancos, conos cálidos y metáforas visuales). Adapta el entorno, etiquetas, métricas y globos 100% al tema y frase exacta de cada escena, sin meter clichés ajenos al guion."
+        : "Eres director de motion graphics editorial en HyperFrames (GSAP). Diseña cada escena respetando literalmente el tema, las entidades, los datos y la ilustración de cada frase del guion.",
       userPrompt: `Tema: ${params.props.title}\nEstilo visual activo: ${activeTheme}\nFormato: ${params.config.aspectRatio}\nGuion: ${params.scriptText.slice(0, 3000)}\nEscenas JSON:\n${JSON.stringify(sceneInputs)}\n\nDevuelve un array scenes con exactamente ${sceneInputs.length} elementos usando sceneId idénticos. ${blockGuide}`,
       schema: DirectorPlanSchema,
-      temperature: 0.45,
+      temperature: 0.4,
       maxOutputTokens: 4096,
       timeoutMs: 45_000,
     });
 
     const byId = new Map(data.scenes.map((s) => [s.sceneId, s]));
-    const merged = params.props.scenes.map(
-      (sc, idx) => byId.get(sc.id) ?? deterministicPlan[idx]!,
-    );
+    const merged = params.props.scenes.map((sc, idx) => {
+      const matched = byId.get(sc.id) ?? (data.scenes.length === params.props.scenes.length ? data.scenes[idx] : undefined);
+      if (!matched) return deterministicPlan[idx]!;
+      return { ...matched, sceneId: sc.id };
+    });
     return {
       ...params.props,
       hyperframesPlan: merged,

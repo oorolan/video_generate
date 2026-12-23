@@ -122,11 +122,23 @@ function inferDefaultSpec(
       const cycle: HyperframesBlockType[] = ["stacked_split", "versus_split", "iceberg_roots", "cliff_climb", "spotlight_desk"];
       blockType = cycle[index % cycle.length]!;
     }
-    const useBedroom = /\b(alarma|dormir|cama|despertar|posponer|snooze|overthink|ma[nñ]ana)\b/i.test(rawSpoken);
+    const useBedroom = /\b(alarma|dormir|cama|despertar|posponer|snooze|ma[nñ]ana)\b/i.test(rawSpoken);
+    const useFinance = /\b(dinero|ahorr|invers|riqueza|deuda|pobre|rico|gast|banco|negocio)\b/i.test(rawSpoken);
+    const useSocial = /\b(red(es)?|celular|tel[eé]fono|notificaci|gente|opini[oó]n|ansiedad social|pareja|amigo)\b/i.test(rawSpoken);
+    const useGym = /\b(gimnasio|entrenar|m[uú]sculo|ejercicio|disciplina f[ií]sica)\b/i.test(rawSpoken);
+    const env = useBedroom
+      ? "bedroom"
+      : useFinance
+        ? "finance"
+        : useSocial
+          ? "social"
+          : useGym
+            ? "gym"
+            : "desk";
     return {
       sceneId: scene.id,
       blockType,
-      kicker: (scene.chapterTitle || "MENTALIDAD").slice(0, 42),
+      kicker: (scene.chapterTitle || words.slice(0, 3).join(" ") || "CLAVE").slice(0, 42),
       headline,
       subline,
       accentColor: safeHex(scene.animation?.accentColor, "#22D3EE"),
@@ -138,14 +150,12 @@ function inferDefaultSpec(
             .filter((p) => p.length >= 3)
             .slice(0, 4)
         : [],
-      environment: useBedroom ? "bedroom" : "desk",
-      metricLabel: "ESTRÉS",
-      calloutTag: useBedroom ? "POSPONER" : "DUDA",
-      counterSteps: ["×1", "×2", "×3", "×4", "×5"],
-      topBubble: useBedroom ? "¿POR QUÉ?!" : undefined,
+      environment: env,
+      metricLabel: useFinance ? "RIESGO" : "TENSIÓN",
+      calloutTag: useBedroom ? "POSPONER" : undefined,
+      counterSteps: useBedroom ? ["×1", "×2", "×3", "×4", "×5"] : undefined,
       leftPose: blockType === "stacked_split" ? (useBedroom ? "lying_bed" : "sitting_anxious") : blockType === "versus_split" ? "digging" : "standing_focus",
-      rightPose: blockType === "stacked_split" ? (useBedroom ? "drinking_water" : "standing_focus") : blockType === "versus_split" ? "digging" : "standing_focus",
-      anchorWord: "Mentality.",
+      rightPose: blockType === "stacked_split" ? (useBedroom ? "drinking_water" : useGym ? "lifting" : "standing_focus") : blockType === "versus_split" ? "digging" : "standing_focus",
     };
   }
 
@@ -268,10 +278,13 @@ function renderBlockMarkup(
     case "broll_split":
       inner = `
         <div class="hf-split-col">
-          <div class="hf-broll-frame" data-hf-hero>
-            ${mediaTag || `<div class="hf-orb-placeholder"></div>`}
-            <div class="hf-broll-vignette"></div>
-          </div>
+          ${
+            mediaTag
+              ? `<div class="hf-broll-frame" data-hf-hero>${mediaTag}<div class="hf-broll-vignette"></div></div>`
+              : sanitizedSubject || sanitizedMidSvg
+                ? `<div class="hf-svg-stage" data-hf-hero>${sanitizedMidSvg ? `<div class="hf-mid-svg">${sanitizedMidSvg}</div>` : ""}<div class="hf-svg-foreground">${sanitizedSubject || ""}</div>${sanitizedFgSvg ? `<div class="hf-fg-svg">${sanitizedFgSvg}</div>` : ""}</div>`
+                : `<div class="hf-broll-frame" data-hf-hero><div class="hf-orb-placeholder"></div><div class="hf-broll-vignette"></div></div>`
+          }
           <div class="hf-glass-card" data-hf-in>
             ${kicker ? `<div class="hf-kicker">${kicker}</div>` : ""}
             <h2 class="hf-h2">${headline}</h2>
@@ -318,7 +331,13 @@ function renderBlockMarkup(
           <div class="hf-evidence-spotlight"></div>
           <div class="hf-evidence-card" data-hf-hero>
             <div class="hf-evidence-pin"></div>
-            ${mediaTag ? `<div class="hf-evidence-media">${mediaTag}</div>` : sanitizedSubject ? `<div class="hf-svg-stage">${sanitizedSubject}</div>` : ""}
+            ${
+              mediaTag
+                ? `<div class="hf-evidence-media">${mediaTag}</div>`
+                : sanitizedSubject || sanitizedMidSvg
+                  ? `<div class="hf-svg-stage">${sanitizedMidSvg ? `<div class="hf-mid-svg">${sanitizedMidSvg}</div>` : ""}<div class="hf-svg-foreground">${sanitizedSubject || ""}</div>${sanitizedFgSvg ? `<div class="hf-fg-svg">${sanitizedFgSvg}</div>` : ""}</div>`
+                  : ""
+            }
             <div class="hf-evidence-caption">
               ${kicker ? `<div class="hf-kicker" data-hf-in>${kicker}</div>` : ""}
               <h2 class="hf-h2" data-hf-in>${headline}</h2>

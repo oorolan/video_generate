@@ -9,6 +9,7 @@ import {
   failOrRetryJob,
   getActiveWorkerUserId,
   getSupabaseAdmin,
+  isJobCancelled,
   requeueStaleJobs,
   touchJobLock,
   type JobRow,
@@ -62,8 +63,8 @@ async function runSingleClaimedJob(job: JobRow): Promise<void> {
     await completeJob(job.id, `Job ${job.job_type} finalizado con éxito`);
     console.log(`[worker] Job ${job.id} completado`);
   } catch (err) {
-    if (err instanceof JobCancelledError) {
-      console.log(`[worker] Job ${job.id} cancelado por el usuario.`);
+    if (err instanceof JobCancelledError || (await isJobCancelled(job.id).catch(() => false))) {
+      console.log(`[worker] Job ${job.id} cancelado o proyecto eliminado por el usuario.`);
       return;
     }
     const message = err instanceof Error ? err.message : String(err);

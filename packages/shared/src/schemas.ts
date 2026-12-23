@@ -795,6 +795,8 @@ export const StickmanEnvironmentSchema = z.enum([
   "bedroom",
   "desk",
   "gym",
+  "finance",
+  "social",
   "cliff",
   "soil",
   "track",

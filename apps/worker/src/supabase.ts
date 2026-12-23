@@ -188,11 +188,22 @@ export async function isJobCancelled(jobId: string): Promise<boolean> {
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
     .from("jobs")
-    .select("status")
+    .select("status, project_id")
     .eq("id", jobId)
     .maybeSingle();
   if (error) return false;
-  return !data || data.status === "cancelled";
+  if (!data || data.status === "cancelled") return true;
+  if (data.project_id) {
+    const { data: proj, error: projErr } = await supabase
+      .from("projects")
+      .select("status")
+      .eq("id", data.project_id)
+      .maybeSingle();
+    if (!projErr && (!proj || proj.status === "cancelled")) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export async function throwIfJobCancelled(jobId: string): Promise<void> {

@@ -835,4 +835,64 @@ test("Stickman Mentality theme and blocks compile with articulated joints and re
   assert.ok(doc.html.includes("hf-tick-step"));
   assert.ok(doc.html.includes("cyan-roots"));
   assert.ok(doc.html.includes("hf-stick-canvas"));
+
+  const financeDoc = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Finanzas Personales",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 90,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [],
+      scenes: [
+        {
+          id: "fin-1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "El gasto impulsivo destruye tu ahorro futuro",
+        },
+      ],
+      hyperframesPlan: [
+        {
+          sceneId: "fin-1",
+          blockType: "stacked_split",
+          headline: "Gasto vs Ahorro",
+          leftLabel: "GASTO IMPULSIVO",
+          rightLabel: "ESTRATEGIA",
+          environment: "finance",
+          metricLabel: "RIESGO",
+          topBubble: "SOLO UN GUSTO",
+          accentColor: "#22D3EE",
+          metrics: [],
+          bullets: [],
+        },
+      ],
+    },
+  });
+  assert.ok(financeDoc.html.includes("GASTO IMPULSIVO"));
+  assert.ok(financeDoc.html.includes("RIESGO"));
+  assert.ok(financeDoc.html.includes("SOLO UN GUSTO"));
+  assert.ok(!financeDoc.html.includes("POSPONER"));
 });

@@ -985,6 +985,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       research: researchOut,
       config,
     });
+    await throwIfJobCancelled(job.id);
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,
@@ -1009,6 +1010,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     });
     await logJob(job.id, 32, "Agente de Voz generando locución TTS y tiempos por palabra...");
     const voiceOut = await runVoiceStage({ project, config, script: scriptOut });
+    await throwIfJobCancelled(job.id);
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,
@@ -1037,6 +1039,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       config,
       voice: voiceOut,
     });
+    await throwIfJobCancelled(job.id);
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,
@@ -1065,6 +1068,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       scenesPlan: scenesOut,
       config,
     });
+    await throwIfJobCancelled(job.id);
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,

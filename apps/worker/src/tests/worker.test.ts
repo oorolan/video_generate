@@ -2589,3 +2589,56 @@ test("buildHyperframesChildEnv forwards HYPERFRAMES_BROWSER_PATH from REMOTION_B
     rmSync(fakeChrome, { force: true });
   }
 });
+
+test("enrichPropsForHyperframes adapts Stickman environment and labels to finance/social context", async () => {
+  const { enrichPropsForHyperframes } = await import("../hyperframes/director.js");
+  const cfg = ProjectConfigSchema.parse({ hyperframesTheme: "stickman_mentality" });
+  const enriched = await enrichPropsForHyperframes({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Educación Financiera",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 180,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: cfg.subtitleStyle,
+      words: [],
+      scenes: [
+        {
+          id: "f-1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Ahorro real vs gasto impulsivo cada mes",
+        },
+        {
+          id: "f-2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Ignora la distracción en redes sociales para avanzar",
+        },
+      ],
+    },
+    config: cfg,
+    scriptText: "Ahorro real vs gasto impulsivo cada mes. Ignora la distracción en redes sociales para avanzar.",
+  });
+
+  assert.equal(enriched.hyperframesPlan?.[0]?.environment, "finance");
+  assert.equal(enriched.hyperframesPlan?.[0]?.metricLabel, "RIESGO");
+  assert.equal(enriched.hyperframesPlan?.[0]?.calloutTag, undefined);
+  assert.equal(enriched.hyperframesPlan?.[1]?.environment, "social");
+});

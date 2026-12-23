@@ -441,6 +441,7 @@ export default function StudioDashboardPage() {
       const json = (await res.json()) as {
         ok?: boolean;
         count?: number;
+        cancelledJobs?: number;
         scheduled?: boolean;
         dryRun?: boolean;
         error?: string;
@@ -457,7 +458,13 @@ export default function StudioDashboardPage() {
       } else if (action === "cancel") {
         setFeedback({ type: "ok", text: `${json.count} proceso(s) cancelado(s).` });
       } else {
-        setFeedback({ type: "ok", text: `${json.count} proyecto(s) eliminado(s).` });
+        setFeedback({
+          type: "ok",
+          text:
+            (json.cancelledJobs ?? 0) > 0
+              ? `${json.cancelledJobs} proceso(s) en curso cancelado(s) y ${json.count} proyecto(s) eliminado(s).`
+              : `${json.count} proyecto(s) eliminado(s).`,
+        });
       }
 
       setSelectedIds(new Set());
@@ -1171,7 +1178,9 @@ export default function StudioDashboardPage() {
                       onClick={() => void runBulkAction("delete")}
                       className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700"
                     >
-                      Confirmar ({selectedIds.size})
+                      {selectedRunningIds.length > 0
+                        ? `Cancelar y eliminar (${selectedIds.size})`
+                        : `Confirmar (${selectedIds.size})`}
                     </button>
                     <button
                       type="button"

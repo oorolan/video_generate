@@ -36,18 +36,33 @@ export async function POST(req: Request) {
   const ownedIds = owned.map((p) => p.id);
 
   if (action === "delete") {
-    await supabase
+    const now = new Date().toISOString();
+    const { data: cancelledJobs } = await supabase
       .from("jobs")
       .update({
         status: "cancelled",
         locked_by: null,
         locked_at: null,
-        completed_at: new Date().toISOString(),
-        error_message: "Proyecto eliminado por el usuario",
+        completed_at: now,
+        error_message: "Cancelado y eliminado por el usuario",
       })
       .eq("user_id", user.id)
       .in("project_id", ownedIds)
-      .in("status", ["queued", "running"]);
+      .in("status", ["queued", "running"])
+      .select("id");
+
+    await supabase
+      .from("projects")
+      .update({
+        status: "cancelled",
+        error_message: "Cancelado y eliminado por el usuario",
+      })
+      .eq("user_id", user.id)
+      .in("id", ownedIds);
+
+    if ((cancelledJobs?.length ?? 0) > 0) {
+      await new Promise((r) => setTimeout(r, 450));
+    }
 
     const { error: delErr } = await supabase
       .from("projects")
@@ -55,7 +70,12 @@ export async function POST(req: Request) {
       .eq("user_id", user.id)
       .in("id", ownedIds);
     if (delErr) return NextResponse.json({ error: delErr.message }, { status: 500 });
-    return NextResponse.json({ ok: true, count: ownedIds.length, action: "delete" });
+    return NextResponse.json({
+      ok: true,
+      count: ownedIds.length,
+      cancelledJobs: cancelledJobs?.length ?? 0,
+      action: "delete",
+    });
   }
 
   if (action === "cancel") {

@@ -77,18 +77,32 @@ export async function DELETE(
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
-  await supabase
+  const { data: cancelledJobs } = await supabase
     .from("jobs")
     .update({
       status: "cancelled",
       locked_by: null,
       locked_at: null,
       completed_at: new Date().toISOString(),
-      error_message: "Proyecto eliminado por el usuario",
+      error_message: "Cancelado y eliminado por el usuario",
     })
     .eq("user_id", user.id)
     .eq("project_id", id)
-    .in("status", ["queued", "running"]);
+    .in("status", ["queued", "running"])
+    .select("id");
+
+  await supabase
+    .from("projects")
+    .update({
+      status: "cancelled",
+      error_message: "Cancelado y eliminado por el usuario",
+    })
+    .eq("user_id", user.id)
+    .eq("id", id);
+
+  if ((cancelledJobs?.length ?? 0) > 0) {
+    await new Promise((r) => setTimeout(r, 450));
+  }
 
   const { error } = await supabase
     .from("projects")
@@ -97,5 +111,5 @@ export async function DELETE(
     .eq("user_id", user.id);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ ok: true, id });
+  return NextResponse.json({ ok: true, id, cancelledJobs: cancelledJobs?.length ?? 0 });
 }

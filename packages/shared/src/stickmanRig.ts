@@ -354,6 +354,33 @@ function renderAlarmClock(x: number, y: number, ringing: boolean): string {
 }
 
 function renderRoomBackdrop(env: StickmanEnvironment, yBase: number, hasSunlight: boolean): string {
+  if (env === "finance") {
+    return `<g>
+      <rect x="615" y="${yBase - 140}" width="34" height="140" rx="4" fill="#18181b" stroke="#3f3f46" stroke-width="2.5"/>
+      <rect x="665" y="${yBase - 185}" width="34" height="185" rx="4" fill="#27272a" stroke="#52525b" stroke-width="2.5"/>
+      <rect x="715" y="${yBase - 235}" width="34" height="235" rx="4" fill="${hasSunlight ? "#0891b2" : "#3f3f46"}" opacity="0.72" stroke="#22d3ee" stroke-width="2"/>
+      <circle cx="190" cy="${yBase - 42}" r="24" fill="${hasSunlight ? "#facc15" : "#52525b"}" stroke="#09090b" stroke-width="3"/>
+      <text x="190" y="${yBase - 34}" text-anchor="middle" fill="#09090b" font-size="24" font-weight="900" font-family="Inter,sans-serif">$</text>
+      <rect x="0" y="${yBase}" width="900" height="70" fill="#141418"/>
+      <line x1="0" y1="${yBase}" x2="900" y2="${yBase}" stroke="#3f3f46" stroke-width="3"/>
+    </g>`;
+  }
+  if (env === "social") {
+    return `<g>
+      <rect x="625" y="${yBase - 230}" width="115" height="200" rx="16" fill="#0f172a" stroke="#475569" stroke-width="4"/>
+      <rect x="637" y="${yBase - 210}" width="91" height="156" rx="8" fill="${hasSunlight ? "#1e293b" : "#18181b"}"/>
+      ${
+        hasSunlight
+          ? `<circle cx="682" cy="${yBase - 132}" r="24" fill="none" stroke="#22d3ee" stroke-width="4"/>
+             <path d="M670 ${yBase - 132} L679 ${yBase - 122} L696 ${yBase - 142}" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/>`
+          : `<circle cx="718" cy="${yBase - 204}" r="14" fill="#ef4444"/>
+             <rect x="648" y="${yBase - 180}" width="68" height="18" rx="4" fill="#ef4444" opacity="0.72"/>
+             <rect x="648" y="${yBase - 150}" width="54" height="16" rx="4" fill="#52525b"/>`
+      }
+      <rect x="0" y="${yBase}" width="900" height="70" fill="#141418"/>
+      <line x1="0" y1="${yBase}" x2="900" y2="${yBase}" stroke="#3f3f46" stroke-width="3"/>
+    </g>`;
+  }
   if (env === "gym") {
     return `<g>
       <rect x="65" y="${yBase - 250}" width="180" height="250" fill="none" stroke="#3f3f46" stroke-width="7"/>
@@ -465,13 +492,15 @@ export function renderStickmanCompositionHtml(
   switch (spec.blockType) {
     case "stacked_split": {
       const labels = splitVersusLabels(spec);
-      const env: StickmanEnvironment = spec.environment ?? "bedroom";
-      const metricLbl = esc((spec.metricLabel || "DOLOR").toUpperCase());
-      const calloutLbl = esc((spec.calloutTag || "POSPONER").toUpperCase());
-      const steps = spec.counterSteps?.length ? spec.counterSteps : ["×1", "×2", "×3", "×4", "×5"];
-      const topPose: StickmanPose = spec.leftPose ?? (env === "bedroom" ? "lying_bed" : "sitting_anxious");
+      const env: StickmanEnvironment = spec.environment ?? "desk";
+      const metricLbl = esc((spec.metricLabel || "IMPACTO").toUpperCase());
+      const calloutLbl = spec.calloutTag ? esc(spec.calloutTag.toUpperCase()) : "";
+      const steps = spec.counterSteps ?? [];
+      const topPose: StickmanPose =
+        spec.leftPose ?? (env === "bedroom" ? "lying_bed" : "sitting_anxious");
       const bottomAfterPose: StickmanPose =
-        spec.rightPose ?? (env === "bedroom" ? "drinking_water" : env === "gym" ? "lifting" : "standing_focus");
+        spec.rightPose ??
+        (env === "bedroom" ? "drinking_water" : env === "gym" ? "lifting" : "standing_focus");
 
       return `
         <div class="hf-stick-stage hf-stick-stacked">
@@ -482,28 +511,36 @@ export function renderStickmanCompositionHtml(
               <text x="450" y="54" text-anchor="middle" fill="#f4f4f5" font-family="Inter,sans-serif" font-size="25" font-weight="700" letter-spacing="8">${esc(labels.left.toUpperCase())}</text>
               ${renderRoomBackdrop(env, 420, false)}
               ${env === "bedroom" ? renderAlarmClock(190, 314, true) : ""}
-              <g>
-                <line x1="190" y1="226" x2="190" y2="274" stroke="rgba(255,255,255,0.72)" stroke-width="2.5"/>
-                <text x="190" y="182" text-anchor="middle" fill="#ffffff" font-family="Inter,sans-serif" font-size="22" font-weight="800" letter-spacing="3">${calloutLbl}</text>
-                <g data-counter-steps="true">
-                  ${steps
-                    .map(
-                      (s, idx) =>
-                        `<text class="hf-tick-step" data-step-idx="${idx}" x="190" y="218" text-anchor="middle" fill="${idx >= steps.length - 2 ? "#ef4444" : "#ffffff"}" font-family="Inter,sans-serif" font-size="34" font-weight="900">${esc(s)}</text>`,
-                    )
-                    .join("")}
-                </g>
-              </g>
+              ${
+                calloutLbl || steps.length > 0
+                  ? `<g>
+                      <line x1="190" y1="226" x2="190" y2="274" stroke="rgba(255,255,255,0.72)" stroke-width="2.5"/>
+                      ${calloutLbl ? `<text x="190" y="182" text-anchor="middle" fill="#ffffff" font-family="Inter,sans-serif" font-size="22" font-weight="800" letter-spacing="3">${calloutLbl}</text>` : ""}
+                      ${
+                        steps.length > 0
+                          ? `<g data-counter-steps="true">
+                              ${steps
+                                .map(
+                                  (s, idx) =>
+                                    `<text class="hf-tick-step" data-step-idx="${idx}" x="190" y="218" text-anchor="middle" fill="${idx >= steps.length - 2 ? "#ef4444" : "#ffffff"}" font-family="Inter,sans-serif" font-size="34" font-weight="900">${esc(s)}</text>`,
+                                )
+                                .join("")}
+                            </g>`
+                          : ""
+                      }
+                    </g>`
+                  : ""
+              }
               <g filter="url(#stick-glow)">
                 ${renderStickmanCharacterSvg({
-                  x: env === "bedroom" ? 415 : 450,
+                  x: env === "bedroom" ? 415 : 430,
                   y: env === "bedroom" ? 318 : 345,
                   pose: topPose,
                   scale: env === "bedroom" ? 1.48 : 1.38,
                   roleId: "stick-top",
                 })}
               </g>
-              ${spec.topBubble ? renderSpeechBubble(470, 224, spec.topBubble) : ""}
+              ${spec.topBubble ? renderSpeechBubble(470, 214, spec.topBubble) : ""}
 
               <!-- TELEMETRÍA CENTRAL DUAL (WAVEFORMS) -->
               <g transform="translate(0, 492)">
@@ -521,7 +558,7 @@ export function renderStickmanCompositionHtml(
               ${env === "bedroom" ? renderAlarmClock(190, 974, false) : ""}
               <g data-stage="before" filter="url(#stick-glow)">
                 ${renderStickmanCharacterSvg({
-                  x: env === "bedroom" ? 390 : 420,
+                  x: env === "bedroom" ? 390 : 415,
                   y: env === "bedroom" ? 975 : 1005,
                   pose: env === "bedroom" ? "reaching_alarm" : "standing_focus",
                   scale: env === "bedroom" ? 1.48 : 1.42,
@@ -530,7 +567,7 @@ export function renderStickmanCompositionHtml(
               </g>
               <g data-stage="after" style="opacity:0" filter="url(#stick-glow)">
                 ${renderStickmanCharacterSvg({
-                  x: 470,
+                  x: 455,
                   y: 970,
                   pose: bottomAfterPose,
                   scale: 1.56,
@@ -552,11 +589,9 @@ export function renderStickmanCompositionHtml(
           <div class="hf-stick-top-pair" data-hf-in>
             <div class="hf-stick-side-label">
               <div class="hf-kicker hf-stick-kicker">${esc(labels.left)}</div>
-              <div class="hf-stick-mini-sub">DÍA 001</div>
             </div>
             <div class="hf-stick-side-label">
               <div class="hf-kicker hf-stick-kicker">${esc(labels.right)}</div>
-              <div class="hf-stick-mini-sub">CONSTANCIA</div>
             </div>
           </div>
           <div class="hf-stick-canvas" data-hf-hero>
@@ -575,7 +610,7 @@ export function renderStickmanCompositionHtml(
               ${spec.topBubble ? renderSpeechBubble(235, 360, spec.topBubble) : ""}
               ${spec.bottomBubble ? renderSpeechBubble(675, 360, spec.bottomBubble) : ""}
             </svg>
-            <div class="hf-stick-anchor">${anchor}</div>
+            ${spec.anchorWord ? `<div class="hf-stick-anchor">${anchor}</div>` : ""}
           </div>
         </div>`;
     }
