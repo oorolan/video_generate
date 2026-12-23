@@ -228,7 +228,7 @@ cpSync(foundBrowserSrc, path.join(stageDir, "remotion-browser/chrome-headless-sh
   dereference: true,
 });
 
-// 2e. FFmpeg static binary
+// 2e. FFmpeg, FFprobe, Node >= 22.19 & optional Whisper.cpp runtime binaries
 let ffmpegStaticPath = require("ffmpeg-static");
 if (!ffmpegStaticPath || !existsSync(ffmpegStaticPath)) {
   const installerPath = path.join(path.dirname(require.resolve("ffmpeg-static/package.json")), "install.js");
@@ -244,6 +244,87 @@ if (!ffmpegStaticPath || !existsSync(ffmpegStaticPath)) {
 const binDir = path.join(stageDir, "bin");
 mkdirSync(binDir, { recursive: true });
 cpSync(ffmpegStaticPath, path.join(binDir, "ffmpeg.exe"));
+
+let ffprobeSrc = path.join(repoRoot, ".tools/ffmpeg/ffprobe.exe");
+if (!existsSync(ffprobeSrc)) {
+  try {
+    const ffprobePkg = require("ffprobe-static");
+    if (ffprobePkg?.path && existsSync(ffprobePkg.path)) {
+      ffprobeSrc = ffprobePkg.path;
+    }
+  } catch {
+    // checked below
+  }
+}
+if (!ffprobeSrc || !existsSync(ffprobeSrc)) {
+  throw new Error("No se encontró ffprobe.exe ni en .tools/ffmpeg ni en ffprobe-static");
+}
+cpSync(ffprobeSrc, path.join(binDir, "ffprobe.exe"));
+
+function isCompatibleNode22_19(versionStr) {
+  const clean = String(versionStr || "").trim().replace(/^v/i, "");
+  const [majRaw, minRaw] = clean.split(".");
+  const maj = Number.parseInt(majRaw || "0", 10);
+  const min = Number.parseInt(minRaw || "0", 10);
+  return maj > 22 || (maj === 22 && min >= 19);
+}
+
+function readNodeBinaryVersion(binPath) {
+  try {
+    return execSync(`"${binPath}" -v`, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+}
+
+console.log("=== 6. Empaquetando Node >=22.19 para HyperFrames ===");
+let node22Src = "";
+const nodeCandidates = [
+  process.env.HYPERFRAMES_NODE_BIN,
+  path.join(repoRoot, ".tools/node/node-v22.24.0-win-x64/node.exe"),
+  isCompatibleNode22_19(process.versions.node) ? process.execPath : null,
+].filter(Boolean);
+
+for (const candidate of nodeCandidates) {
+  if (existsSync(candidate) && isCompatibleNode22_19(readNodeBinaryVersion(candidate))) {
+    node22Src = candidate;
+    break;
+  }
+}
+
+const nodeDest = path.join(binDir, "node.exe");
+if (node22Src) {
+  cpSync(node22Src, nodeDest);
+  console.log("Node >=22.19 copiado desde:", node22Src);
+} else {
+  const nodeUrl = "https://nodejs.org/dist/v22.24.0/win-x64/node.exe";
+  console.log(`Descargando Node v22.24.0 desde ${nodeUrl}...`);
+  const res = await fetch(nodeUrl, { signal: AbortSignal.timeout(120_000) });
+  if (!res.ok) {
+    throw new Error(`No se pudo descargar Node >=22.19 (${res.status} ${res.statusText})`);
+  }
+  writeFileSync(nodeDest, Buffer.from(await res.arrayBuffer()));
+}
+
+if (process.env.DESKTOP_SKIP_WHISPER !== "1") {
+  const whisperToolDir = path.join(repoRoot, ".tools/whisper");
+  const whisperCliSrc = path.join(whisperToolDir, "whisper-cli.exe");
+  if (existsSync(whisperCliSrc)) {
+    const bins = readdirSync(whisperToolDir).filter((f) => /^ggml-.*\.bin$/i.test(f));
+    const chosenModel = bins.find((f) => /base/i.test(f)) || bins.find((f) => /small/i.test(f)) || bins[0];
+    if (chosenModel) {
+      const whisperDest = path.join(binDir, "whisper");
+      mkdirSync(whisperDest, { recursive: true });
+      cpSync(whisperCliSrc, path.join(whisperDest, "whisper-cli.exe"));
+      for (const dll of ["whisper.dll", "ggml.dll", "ggml-base.dll", "ggml-cpu.dll", "SDL2.dll"]) {
+        const dllSrc = path.join(whisperToolDir, dll);
+        if (existsSync(dllSrc)) cpSync(dllSrc, path.join(whisperDest, dll));
+      }
+      cpSync(path.join(whisperToolDir, chosenModel), path.join(whisperDest, chosenModel));
+      console.log(`Whisper.cpp empaquetado con modelo: ${chosenModel}`);
+    }
+  }
+}
 
 function parseSimpleEnv(filePath) {
   const vars = {};

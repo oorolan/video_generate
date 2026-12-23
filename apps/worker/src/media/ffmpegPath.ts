@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import ffmpegStatic from "ffmpeg-static";
+import ffprobeStatic from "ffprobe-static";
 
 /**
  * Resolve the FFmpeg executable: prefer explicit `FFMPEG_PATH` (Desktop bundle),
@@ -58,6 +59,9 @@ export function resolveFfprobePath(
   );
   if (fileExists(toolBin)) {
     return toolBin;
+  }
+  if (fileExists === existsSync && ffprobeStatic?.path && fileExists(ffprobeStatic.path)) {
+    return ffprobeStatic.path;
   }
   return "ffprobe";
 }

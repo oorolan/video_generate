@@ -136,6 +136,12 @@ export function buildHyperframesChildEnv(
   const childPath = ffDir
     ? `${ffDir}${path.delimiter}${baseEnv.PATH || ""}`
     : baseEnv.PATH;
+  const candidateBrowser =
+    baseEnv.HYPERFRAMES_BROWSER_PATH?.trim() || baseEnv.REMOTION_BROWSER_EXECUTABLE?.trim();
+  const browserEnv =
+    candidateBrowser && existsSync(candidateBrowser)
+      ? { HYPERFRAMES_BROWSER_PATH: path.resolve(candidateBrowser) }
+      : {};
   return {
     ...baseEnv,
     PATH: childPath,
@@ -143,6 +149,7 @@ export function buildHyperframesChildEnv(
     FFPROBE_PATH: ffprobePath,
     HYPERFRAMES_FFMPEG_PATH: ffmpegPath,
     HYPERFRAMES_FFPROBE_PATH: ffprobePath,
+    ...browserEnv,
   };
 }
 

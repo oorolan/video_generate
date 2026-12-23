@@ -461,6 +461,14 @@ function startServices() {
   const workerEntryPath = path.join(runtimeRoot, "worker/dist/index.js");
   const remotionBundleDir = path.join(runtimeRoot, "remotion-bundle");
   const ffmpegPath = path.join(runtimeRoot, "bin/ffmpeg.exe");
+  const ffprobePath = path.join(runtimeRoot, "bin/ffprobe.exe");
+  const node22Path = path.join(runtimeRoot, "bin/node.exe");
+  const whisperDir = path.join(runtimeRoot, "bin/whisper");
+  const whisperCliPath = path.join(whisperDir, "whisper-cli.exe");
+  const whisperModelFile = fs.existsSync(whisperDir)
+    ? fs.readdirSync(whisperDir).find((name) => /^ggml-.*\.bin$/i.test(name))
+    : null;
+  const whisperModelPath = whisperModelFile ? path.join(whisperDir, whisperModelFile) : null;
   const chromeExe = findFileRecursive(
     path.join(runtimeRoot, "remotion-browser"),
     "chrome-headless-shell.exe",
@@ -512,11 +520,27 @@ function startServices() {
     WORKER_ID: `desktop-${process.pid}`,
     WORKER_SESSION_FILE: getUserSessionPath(),
     REMOTION_SERVE_URL: remotionBundleDir,
-    ...(chromeExe ? { REMOTION_BROWSER_EXECUTABLE: chromeExe } : {}),
-    ...(fs.existsSync(ffmpegPath) ? { FFMPEG_PATH: ffmpegPath } : {}),
+    ...(chromeExe
+      ? {
+          REMOTION_BROWSER_EXECUTABLE: chromeExe,
+          HYPERFRAMES_BROWSER_PATH: chromeExe,
+        }
+      : {}),
+    ...(fs.existsSync(node22Path) ? { HYPERFRAMES_NODE_BIN: node22Path } : {}),
+    ...(fs.existsSync(ffmpegPath)
+      ? { FFMPEG_PATH: ffmpegPath, HYPERFRAMES_FFMPEG_PATH: ffmpegPath }
+      : {}),
+    ...(fs.existsSync(ffprobePath)
+      ? { FFPROBE_PATH: ffprobePath, HYPERFRAMES_FFPROBE_PATH: ffprobePath }
+      : {}),
+    ...(fs.existsSync(whisperCliPath) && whisperModelPath
+      ? { WHISPER_CPP_BIN: whisperCliPath, WHISPER_CPP_MODEL: whisperModelPath }
+      : {}),
   };
 
-  log(`Iniciando worker integrado (browser=${chromeExe ? "bundled" : "auto"}, ffmpeg=${fs.existsSync(ffmpegPath) ? "bundled" : "path"})`);
+  log(
+    `Iniciando worker integrado (node22=${fs.existsSync(node22Path) ? "bundled" : "fallback"}, browser=${chromeExe ? "bundled" : "auto"}, ffmpeg=${fs.existsSync(ffmpegPath) ? "bundled" : "path"}, ffprobe=${fs.existsSync(ffprobePath) ? "bundled" : "path"}, whisper=${whisperModelPath ? "bundled" : "edge_tts"})`,
+  );
   workerProc = spawn(process.execPath, [workerEntryPath], {
     cwd: path.join(runtimeRoot, "worker"),
     env: workerEnvVars,

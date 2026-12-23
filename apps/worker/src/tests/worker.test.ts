@@ -2571,3 +2571,21 @@ test("enrichPropsForHyperframes maps Stickman Mentality theme deterministically"
   assert.equal(enriched.hyperframesPlan?.[0]?.environment, "gym");
   assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "iceberg_roots");
 });
+
+test("buildHyperframesChildEnv forwards HYPERFRAMES_BROWSER_PATH from REMOTION_BROWSER_EXECUTABLE", async () => {
+  const { buildHyperframesChildEnv } = await import("../media/hyperframesRenderer.js");
+  const fakeChrome = path.join(os.tmpdir(), `hf-fake-chrome-${Date.now()}.exe`);
+  writeFileSync(fakeChrome, "stub");
+  try {
+    const env = buildHyperframesChildEnv({
+      ...process.env,
+      HYPERFRAMES_BROWSER_PATH: "",
+      REMOTION_BROWSER_EXECUTABLE: fakeChrome,
+    });
+    assert.equal(env.HYPERFRAMES_BROWSER_PATH, path.resolve(fakeChrome));
+    assert.ok(env.HYPERFRAMES_FFMPEG_PATH);
+    assert.ok(env.HYPERFRAMES_FFPROBE_PATH);
+  } finally {
+    rmSync(fakeChrome, { force: true });
+  }
+});

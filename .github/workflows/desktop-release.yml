@@ -58,6 +58,7 @@ jobs:
           npm run build --workspace=@video-gen/remotion
           npm run test --workspace=@video-gen/shared
           npm run test --workspace=@video-gen/worker
+          npm run test --workspace=@video-gen/desktop
           npm run typecheck --workspace=@video-gen/web
 
       - name: Set incremental desktop version for auto-updater
@@ -76,6 +77,21 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
         run: |
           npm run build:win --workspace=@video-gen/desktop
+
+      - name: Verify staged HyperFrames runtime binaries
+        shell: pwsh
+        run: |
+          foreach ($bin in @(
+            "apps/desktop/stage/bin/node.exe",
+            "apps/desktop/stage/bin/ffmpeg.exe",
+            "apps/desktop/stage/bin/ffprobe.exe",
+            "apps/desktop/stage/remotion-browser/chrome-headless-shell/chrome-headless-shell.exe"
+          )) {
+            if (-not (Test-Path $bin)) {
+              Write-Error "Falta binario requerido en stage: $bin"
+              exit 1
+            }
+          }
 
       - name: Publish Windows installer and auto-updater metadata to GitHub Releases
         shell: pwsh
