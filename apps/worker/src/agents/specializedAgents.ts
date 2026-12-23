@@ -669,7 +669,7 @@ Beats:
 ${JSON.stringify(params.script.beats, null, 2)}
 ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
       schema: ScenesStageOutputSchema,
-      excludeLite: true,
+      preferQuality: true,
       preprocess: (raw) => {
         if (!raw || typeof raw !== "object") return raw;
         const obj = { ...(raw as Record<string, unknown>) };
@@ -899,7 +899,7 @@ Frase narrada (${target.startSec}s–${target.endSec}s): ${target.spokenText ?? 
 Escena actual: ${JSON.stringify({ ...target, animation: { ...target.animation, svgProps: undefined, svgMarkup: undefined, sceneBackgroundSvg: undefined, midgroundSvg: undefined, foregroundSvg: undefined } })}
 Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "Hazla más expresiva, literal respecto a la frase narrada y con formas claras y animación interna."}`,
     schema: ScenePlanItemSchema,
-    excludeLite: true,
+    preferQuality: true,
     preprocess: (raw) => normalizeSceneRaw(raw, String(target.beatId)),
   });
 
@@ -1117,15 +1117,25 @@ function pickSvgArtModel(): string | undefined {
   const keys = getActiveUserKeys();
   const avail = new Set(keys.geminiAvailableModels ?? []);
   for (const candidate of [
-    "gemini-3.5-flash",
-    "gemini-flash-latest",
     "gemini-3-flash-preview",
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+    "gemini-2.5-pro",
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3.1-flash-lite",
   ]) {
     if (avail.has(candidate)) return candidate;
   }
-  return keys.geminiModel && !keys.geminiModel.includes("lite")
-    ? keys.geminiModel
-    : "gemini-3.5-flash";
+  return keys.geminiModel || undefined;
+}
+
+export function chunkScenesForSvgBatch<T>(items: T[], batchSize = 3): T[][] {
+  const size = Math.max(1, batchSize);
+  const batches: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    batches.push(items.slice(i, i + size));
+  }
+  return batches;
 }
 
 function scoreMultiLayerSvg(layers?: {
@@ -1330,29 +1340,34 @@ export async function enrichScenesWithMultiLayerSvgArt(
     }
   };
 
-  const requestSvgSingle = async (
-    s: ScenesStageOutput["scenes"][number],
+  const requestSvgBatch = async (
+    batchScenes: ScenesStageOutput["scenes"][number][],
     extraHint?: string,
   ) => {
-    const { styleDirective, brief } = buildBriefForScene(s);
-    const cueGuide =
-      brief.svgCueReveals.length > 0
-        ? `- REVELADO PROGRESIVO POR PALABRA: envuelve el elemento visual secundario correspondiente a cada entrada de "svgCueReveals" en un grupo <g id="${brief.svgCueReveals[0]?.cueId ?? "cue-1"}"> (y si hay segundo, <g id="${brief.svgCueReveals[1]?.cueId ?? "cue-2"}">) dentro de "svgMarkup" para que aparezca justo al pronunciar esa palabra/frase.`
-        : "";
+    const briefs = batchScenes.map((s) => buildBriefForScene(s));
+    const leadBrief = briefs[0]!;
+    const sceneIdsCsv = batchScenes.map((s) => `"${s.id}"`).join(", ");
+    const cueNotes = briefs
+      .filter((b) => b.brief.svgCueReveals.length > 0)
+      .map(
+        (b) =>
+          `${b.brief.sceneId}: usa <g id="${b.brief.svgCueReveals[0]?.cueId ?? "cue-1"}"> para "${b.brief.svgCueReveals[0]?.phrase}"`,
+      )
+      .join("; ");
 
     const { data } = await generateStructuredJson({
       model: svgModel,
-      excludeLite: true,
+      preferQuality: true,
       systemPrompt: `Eres un Ilustrador Editorial Vectorial Senior (nivel Kurzgesagt / Vox).
-Ilustra LA ESCENA "${s.id}" del video "${script.title}" en 4 CAPAS SVG coordinadas usando exactamente viewBox="${viewBox}" (SIN imágenes externas, SIN <script>, SIN bloques de texto largos).
+Ilustra LAS ${batchScenes.length} ESCENAS (${sceneIdsCsv}) del video "${script.title}" en 4 CAPAS SVG coordinadas usando exactamente viewBox="${viewBox}" (SIN imágenes externas, SIN <script>, SIN bloques de texto largos).
 ${creatorBriefLine}
 
 REGLA DE COMPRENSIÓN SIN AUDIO Y CONTINUIDAD AMBIENTAL (CRÍTICA):
-Quien vea esta ilustración SIN escuchar el audio debe reconocer al instante los personajes, animales y objetos concretos mencionados en "spokenScriptSlice" y sentir un AMBIENTE rico, detallado y coherente con "visualBible.settings" y "previousSceneContext".
+Quien vea cada ilustración SIN escuchar el audio debe reconocer al instante los personajes, animales y objetos concretos mencionados en "spokenScriptSlice" y sentir un AMBIENTE rico, detallado y coherente con "visualBible.settings" y "previousSceneContext".
 Dibuja tanto la escena/objetos concretos como el entorno que los rodea (arquitectura, muebles, ventanas con luz, suelo con líneas de perspectiva, árboles, cielo o techo detallado).
 
 ESTILO Y COORDENADAS:
-${styleDirective}
+${leadBrief.styleDirective}
 ${layoutGuide}
 
 BIBLIA VISUAL Y DE AMBIENTES OBLIGATORIA (MANTÉN ROPA, COLORES Y RASGOS IDÉNTICOS EN TODAS LAS ESCENAS):
@@ -1362,55 +1377,58 @@ ${visualAnchorHint ? `\nANCLA DE CONSISTENCIA DE ESCENA 1 (reutiliza estos tonos
 REQUISITOS ESTRICTOS DE ANATOMÍA, OBJETOS Y DETALLE (PROHIBIDO FORMAS ABSTRACTAS):
 - PROHIBIDO representar un personaje u animal con un solo círculo, óvalo o triángulo simple.
   * Personas: torso con ropa/pliegues/bolsillos/cinturón, cuello, cabeza proporcionada (~1/6 del cuerpo), peinado/sombrero idéntico entre escenas, cejas, ojos con esclerótica y pupilas, expresión facial acorde, brazos curvos articulados y manos con dedos o agarrando props.
-  * Animales/seres (ej. león, gallina, gusano, ave, perro): silueta anatómica inconfundible con múltiples partes en <g> (ej. melena en capas, hocico, orejas, cuerpo, patas y cola; cresta, pico, ojo, ala emplumada y patas; cuerpo segmentado con sombrero/sombras).
-  * Objetos o metáforas concretas: detalles internos reales (pantalla luminosa, manecillas, engranajes, reflejos especulares, sombras de contacto con opacity="0.22").
-- AMBIENTE RICO EN DETALLES: el fondo y el plano medio NO pueden ser 3 rectángulos vacíos; agrega haces de luz, ramas, vegetación, estanterías, ventanas, sombras proyectadas y capas de profundidad.
-- ARQUITECTURA VECTORIAL MODULAR (PIEZAS REUTILIZABLES + ARTICULACIÓN):
-  * Cuando existan elementos simétricos o repetidos (alas, brazos, hojas, flores, engranajes, estrellas, ventanas), define la pieza detallada UNA sola vez dentro de <defs><g id="pieza-...">...</g></defs> y colócala/espéjala con <use href="#pieza-..." transform="translate(...) rotate(...) scale(...)"/>.
-  * Estructura cada personaje u objeto móvil con <g data-object-id="hero" data-role="object"> y envuelve sus piezas articulables (alas, brazos, cabeza, péndulos, ruedas) en subgrupos <g data-role="part" transform="translate(px,py)"> para animar alrededor de su pivote real tanto en SMIL como en GSAP.
-  * Acabado de 3 sub-capas por objeto: gradiente base (<linearGradient> o <radialGradient>), trazos/vetas internas sutiles con opacity="0.32" y contorno fino de contraste (stroke-width="1.2" a "2.5").
-- USA TUS GRADIENTES: todo <linearGradient> o <radialGradient> declarado en <defs> debe aplicarse con fill="url(#...)".
-${cueGuide}
+  * Animales/objetos/metáforas concretas (ej. cerebro con engranajes, extintor, casco, planos, balanza, león, gallina): silueta inconfundible e internos ricos con sombras de contacto opacity="0.22".
+- AMBIENTE RICO EN DETALLES: el fondo y el plano medio NO pueden ser 3 rectángulos vacíos; agrega haces de luz, ramas, mobiliario, estanterías, ventanas y profundidad.
+- ARQUITECTURA MODULAR: cuando existan elementos repetidos/simétricos, defínelos en <defs><g id="pieza-..."> y reutilízalos con <use href="#pieza-..." />; usa <linearGradient> / <radialGradient> con fill="url(#...)".
+${cueNotes ? `- REVELADO POR PALABRA: ${cueNotes}` : ""}
 
-ANIMACIÓN INTERNA OBLIGATORIA PERO SUAVE (SIN MOVIMIENTOS BRUSCOS NI TEMBLORES):
-- En "svgMarkup" incluye OBLIGATORIAMENTE entre 3 y 5 etiquetas <animateTransform> o <animate> suaves (repeatCount="indefinite", dur="2.2s" a "4.5s", amplitud sutil) sobre subgrupos <g> acordes a la acción (parpadeo/mirada, hoja meciendo, aguja girando, aura pulsando suavemente). NUNCA hagas saltos bruscos de más de 12px ni rotaciones > 8 grados.
+ANIMACIÓN INTERNA SUAVE (SIN TEMBLORES NI SALTOS BRUSCOS):
+- En cada "svgMarkup" incluye 2 a 4 etiquetas <animateTransform> o <animate> suaves (repeatCount="indefinite", dur="2.2s" a "4.5s", desplazamiento <=12px, rotación <=8°).
 ${extraHint ? `- CORRECCIÓN OBLIGATORIA RESPECTO AL INTENTO ANTERIOR: ${extraHint}` : ""}
 
-LAS 4 CAPAS (todas con viewBox="${viewBox}"):
-1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano atmosférico, 12-20 primitivas): cielo, paredes, iluminación volumétrica y gradientes cubriendo todo el viewBox.
-2. "midgroundSvg" (Capa 2 - Ambiente y escenario concreto de "spokenScriptSlice", 16-30 primitivas, >=900 caracteres, FONDO TRANSPARENTE): habitación, selva, taller, muebles o arquitectura en perspectiva (SIN rectángulos opacos tapando el fondo).
-3. "svgMarkup" (Capa 3 - Sujetos, personajes y acción principal exacta, 24-48 primitivas, >=1600 caracteres + >=3 <animate>/<animateTransform>, FONDO TRANSPARENTE): ocupa el área central del encuadre (NO apilado en el suelo).
-4. "foregroundSvg" (Capa 4 - Primer plano 2.5D, 6-10 primitivas, FONDO TRANSPARENTE): ramas, marco o siluetas en bordes laterales/inferiores.
+LAS 4 CAPAS POR CADA ESCENA (todas con viewBox="${viewBox}"):
+1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano atmosférico, 10-18 primitivas): cielo/paredes/luz con gradientes cubriendo el viewBox.
+2. "midgroundSvg" (Capa 2 - Ambiente de "spokenScriptSlice", 14-26 primitivas, >=800 chars, FONDO TRANSPARENTE).
+3. "svgMarkup" (Capa 3 - Sujetos y acción literal, 20-42 primitivas, >=1400 chars + >=2 <animate>/<animateTransform>, FONDO TRANSPARENTE, centrada en área focal).
+4. "foregroundSvg" (Capa 4 - Primer plano 2.5D opcional, 4-8 primitivas, FONDO TRANSPARENTE).
 
-Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "midgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "svgMarkup": "<svg viewBox=\\"${viewBox}\\">...</svg>", "foregroundSvg": "..." }].`,
-      userPrompt: JSON.stringify(brief),
+Devuelve JSON con EXACTAMENTE ${batchScenes.length} elementos en "illustrations" (uno por cada sceneId en [${sceneIdsCsv}]):
+{ "illustrations": [{ "sceneId": "...", "sceneBackgroundSvg": "<svg ...>", "midgroundSvg": "<svg ...>", "svgMarkup": "<svg ...>", "foregroundSvg": "..." }] }`,
+      userPrompt: JSON.stringify(
+        batchScenes.length === 1 ? briefs[0]!.brief : { scenes: briefs.map((b) => b.brief) },
+      ),
       schema: MultiLayerSvgBatchSchema,
-      timeoutMs: 85_000,
-      maxOutputTokens: 16384,
+      timeoutMs: batchScenes.length > 1 ? 115_000 : 85_000,
+      maxOutputTokens: batchScenes.length > 1 ? 32768 : 16384,
       temperature: 0.42,
     });
 
-    const item = data.illustrations.find((it) => it.sceneId === s.id) ?? data.illustrations[0];
-    if (!item) return;
+    for (let bi = 0; bi < batchScenes.length; bi++) {
+      const targetSc = batchScenes[bi]!;
+      const item =
+        data.illustrations.find((it) => it.sceneId === targetSc.id) ??
+        (batchScenes.length === 1 ? data.illustrations[0] : data.illustrations[bi]);
+      if (!item) continue;
 
-    mergeLayers(s.id, {
-      bg: sanitizeVectorSvg(item.sceneBackgroundSvg, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid slice",
-      }) ?? undefined,
-      mid: sanitizeVectorSvg(item.midgroundSvg, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid slice",
-      }) ?? undefined,
-      subject: sanitizeVectorSvg(item.svgMarkup, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid meet",
-      }) ?? undefined,
-      fg: sanitizeVectorSvg(item.foregroundSvg, {
-        defaultViewBox: viewBox,
-        preserveAspectRatio: "xMidYMid slice",
-      }) ?? undefined,
-    });
+      mergeLayers(targetSc.id, {
+        bg: sanitizeVectorSvg(item.sceneBackgroundSvg, {
+          defaultViewBox: viewBox,
+          preserveAspectRatio: "xMidYMid slice",
+        }) ?? undefined,
+        mid: sanitizeVectorSvg(item.midgroundSvg, {
+          defaultViewBox: viewBox,
+          preserveAspectRatio: "xMidYMid slice",
+        }) ?? undefined,
+        subject: sanitizeVectorSvg(item.svgMarkup, {
+          defaultViewBox: viewBox,
+          preserveAspectRatio: "xMidYMid meet",
+        }) ?? undefined,
+        fg: sanitizeVectorSvg(item.foregroundSvg, {
+          defaultViewBox: viewBox,
+          preserveAspectRatio: "xMidYMid slice",
+        }) ?? undefined,
+      });
+    }
   };
 
   const requestSplitFallback = async (s: ScenesStageOutput["scenes"][number]) => {
@@ -1418,29 +1436,29 @@ Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg
     const [envRes, subRes] = await Promise.all([
       generateStructuredJson({
         model: svgModel,
-        excludeLite: true,
+        preferQuality: true,
         systemPrompt: `Eres Director de Escenarios SVG (viewBox="${viewBox}"). ${creatorBriefLine}
-Genera ÚNICAMENTE las 3 capas de ambiente (sceneBackgroundSvg 12-20 primitivas, midgroundSvg 16-30 primitivas >=900 chars transparente, foregroundSvg 6-10 primitivas transparente) fieles a "${brief.spokenScriptSlice}" y ${serializedBible}. Estilo: ${styleDirective}.`,
+Genera ÚNICAMENTE las 3 capas de ambiente (sceneBackgroundSvg 10-18 primitivas, midgroundSvg 14-26 primitivas >=800 chars transparente, foregroundSvg 4-8 primitivas transparente) fieles a "${brief.spokenScriptSlice}" y ${serializedBible}. Estilo: ${styleDirective}.`,
         userPrompt: JSON.stringify(brief),
         schema: SplitEnvironmentLayersSchema,
         timeoutMs: 65_000,
         maxOutputTokens: 10240,
         temperature: 0.4,
-      }).catch(() => null),
+      }),
       generateStructuredJson({
         model: svgModel,
-        excludeLite: true,
+        preferQuality: true,
         systemPrompt: `Eres Ilustrador Principal SVG Senior (viewBox="${viewBox}", fondo TRANSPARENTE). ${creatorBriefLine}
-Dibuja "svgMarkup" (24-44 primitivas detalladas, >=1600 chars + >=3 <animateTransform>/<animate> suaves de dur="2.2s..4.2s") fiel a "${brief.spokenScriptSlice}".
+Dibuja "svgMarkup" (22-42 primitivas detalladas, >=1400 chars + >=2 <animateTransform>/<animate> suaves de dur="2.2s..4.2s") fiel a "${brief.spokenScriptSlice}".
 BIBLIA VISUAL OBLIGATORIA (mantén personajes/colores idénticos): ${serializedBible}
 ${visualAnchorHint ? `ANCLA VISUAL DE ESCENA 1: ${visualAnchorHint}` : ""}
-PROHIBIDO simplificar personas/animales en 1 triángulo, óvalo o rectángulo: dibuja anatomía completa, ojos, ropa, patas/alas/melena y objetos detallados en el foco central. ${layoutGuide} ${brief.svgCueReveals.length > 0 ? `Usa <g id="cue-1"> para elementos ligados a "${brief.svgCueReveals[0]?.phrase}".` : ""}`,
+PROHIBIDO simplificar personas/animales/objetos en 1 triángulo, óvalo o rectángulo: dibuja anatomía completa, detalles internos y acción literal en el foco central. ${layoutGuide} ${brief.svgCueReveals.length > 0 ? `Usa <g id="cue-1"> para elementos ligados a "${brief.svgCueReveals[0]?.phrase}".` : ""}`,
         userPrompt: JSON.stringify(brief),
         schema: SplitSubjectLayerSchema,
         timeoutMs: 65_000,
         maxOutputTokens: 10240,
         temperature: 0.4,
-      }).catch(() => null),
+      }),
     ]);
 
     mergeLayers(s.id, {
@@ -1471,37 +1489,55 @@ PROHIBIDO simplificar personas/animales en 1 triángulo, óvalo o rectángulo: d
     });
   };
 
-  const illustrateOneScene = async (sc: ScenesStageOutput["scenes"][number]) => {
-    try {
-      await requestSvgSingle(sc);
-      let got = svgMap.get(sc.id);
-      let quality = evaluateMultiLayerSvgQuality(got, aspectRatio);
+  let lastGenerationError: unknown = null;
 
-      if (!quality.ok) {
-        await new Promise((r) => setTimeout(r, 600));
-        await requestSvgSingle(
-          sc,
-          `El intento anterior falló por: ${quality.reasons.join(", ")}. Dibuja figuras completas reconocibles (NO triángulos ni óvalos sueltos) centradas en la escena y un ambiente detallado fiel a "${resolveSceneIllustratorPromptText(script, sc)}" con >=24 primitivas en svgMarkup (>=1600 chars), >=16 en midgroundSvg (>=900 chars), >=10 en sceneBackgroundSvg, usando fill="url(#...)" y >=3 <animate>/<animateTransform> suaves.`,
-        );
-        got = svgMap.get(sc.id);
-        quality = evaluateMultiLayerSvgQuality(got, aspectRatio);
-        if (!quality.ok) {
-          await new Promise((r) => setTimeout(r, 600));
-          await requestSplitFallback(sc);
-        }
-      }
+  const repairWeakScene = async (sc: ScenesStageOutput["scenes"][number]) => {
+    const cur = svgMap.get(sc.id);
+    const quality = evaluateMultiLayerSvgQuality(cur, aspectRatio);
+    if (quality.ok) return;
+
+    try {
+      await new Promise((r) => setTimeout(r, 450));
+      await requestSvgBatch(
+        [sc],
+        `La escena ${sc.id} falló por: ${quality.reasons.join(", ")}. Dibuja figuras completas reconocibles centradas en la escena fieles a "${resolveSceneIllustratorPromptText(script, sc)}" con >=20 primitivas en svgMarkup (>=1400 chars), >=14 en midgroundSvg (>=800 chars), >=10 en sceneBackgroundSvg y >=2 <animate>/<animateTransform> suaves.`,
+      );
+      const afterSingle = evaluateMultiLayerSvgQuality(svgMap.get(sc.id), aspectRatio);
+      if (afterSingle.ok) return;
     } catch (err) {
+      lastGenerationError = err;
+    }
+
+    try {
+      await new Promise((r) => setTimeout(r, 450));
+      await requestSplitFallback(sc);
+    } catch (err) {
+      lastGenerationError = err;
       console.warn(
-        `[multiLayerSvg] Reintentando en modo dividido para ${sc.id}:`,
+        `[multiLayerSvg] Reintento dividido fallido para ${sc.id}:`,
         err instanceof Error ? err.message : String(err),
       );
-      await requestSplitFallback(sc).catch(() => null);
     }
   };
 
-  // Illustrate scene 1 first to extract color & group anchor for consistent recurring characters across remaining scenes
+  // 1. Illustrate scene 1 first to extract color & group anchor and fail fast if quota is dead
   if (targets[0]) {
-    await illustrateOneScene(targets[0]);
+    try {
+      await requestSvgBatch([targets[0]]);
+    } catch (err) {
+      lastGenerationError = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/Gemini quota exhausted across all available models/i.test(msg)) {
+        throw new Error(
+          `No se pudieron generar las ilustraciones SVG porque se agotó la cuota de todos tus modelos Gemini. Cambia tu Gemini API Key en Configuración o espera el reinicio de cuota. (${msg.slice(0, 160)})`,
+        );
+      }
+      console.warn(
+        `[multiLayerSvg] Error en escena ancla ${targets[0].id}:`,
+        msg,
+      );
+    }
+    await repairWeakScene(targets[0]);
     const anchorLayers = svgMap.get(targets[0].id);
     const anchor = extractVisualAnchorFromSvg(anchorLayers?.subject);
     if (anchor.colors.length > 0 || anchor.groups.length > 0) {
@@ -1509,25 +1545,62 @@ PROHIBIDO simplificar personas/animales en 1 triángulo, óvalo o rectángulo: d
     }
   }
 
-  const remaining = targets.slice(1);
-  const CONCURRENCY = 2;
-  for (let start = 0; start < remaining.length; start += CONCURRENCY) {
-    await new Promise((r) => setTimeout(r, 750));
-    const batch = remaining.slice(start, start + CONCURRENCY);
-    await Promise.all(batch.map((sc) => illustrateOneScene(sc)));
+  // 2. Illustrate remaining scenes in batches of 3 (cuts Gemini Free Tier RPD usage by ~70%)
+  const remainingBatches = chunkScenesForSvgBatch(targets.slice(1), 3);
+  for (const batch of remainingBatches) {
+    await new Promise((r) => setTimeout(r, 650));
+    try {
+      await requestSvgBatch(batch);
+    } catch (err) {
+      lastGenerationError = err;
+      console.warn(
+        `[multiLayerSvg] Error en lote [${batch.map((b) => b.id).join(", ")}]:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+    for (const sc of batch) {
+      if (!evaluateMultiLayerSvgQuality(svgMap.get(sc.id), aspectRatio).ok) {
+        await repairWeakScene(sc);
+      }
+    }
   }
+
+  // Never silently render empty 0/0/0 placeholder stickmen when ZERO SVG scenes were generated
+  const validGeneratedScenes = targets.filter((t) => {
+    const layers = svgMap.get(t.id);
+    return Boolean(layers?.subject && (layers.bg || layers.mid));
+  });
+  if (targets.length > 0 && validGeneratedScenes.length === 0) {
+    const rawMsg = lastGenerationError instanceof Error ? lastGenerationError.message : String(lastGenerationError ?? "");
+    const isQuota = /quota|429|RESOURCE_EXHAUSTED|exhausted/i.test(rawMsg);
+    throw new Error(
+      isQuota
+        ? `No se pudieron generar las ilustraciones SVG porque se agotó la cuota de tus modelos Gemini. Cambia tu Gemini API Key en Configuración o espera el reinicio de cuota. (${rawMsg.slice(0, 180)})`
+        : `No se pudieron generar las ilustraciones SVG para las escenas del video (${rawMsg.slice(0, 200) || "sin respuesta del modelo"}).`,
+    );
+  }
+
+  // Inherit background/midground ambiance from nearest valid scene for any partial hit so scenes never drop into empty grid fallback
+  const fallbackAmbient = validGeneratedScenes
+    .map((v) => svgMap.get(v.id))
+    .find((l) => Boolean(l?.bg && l?.mid));
 
   return scenes.map((s) => {
     const layers = svgMap.get(s.id);
-    if (!layers || !s.animation) return s;
+    if (!s.animation) return s;
+    const mergedBg = layers?.bg ?? s.animation.sceneBackgroundSvg ?? fallbackAmbient?.bg;
+    const mergedMid = layers?.mid ?? s.animation.midgroundSvg ?? fallbackAmbient?.mid;
+    const mergedSub = layers?.subject ?? s.animation.svgMarkup;
+    const mergedFg = layers?.fg ?? s.animation.foregroundSvg;
+    if (!mergedBg && !mergedMid && !mergedSub) return s;
     return {
       ...s,
       animation: {
         ...s.animation,
-        sceneBackgroundSvg: layers.bg ?? s.animation.sceneBackgroundSvg,
-        midgroundSvg: layers.mid ?? s.animation.midgroundSvg,
-        svgMarkup: layers.subject ?? s.animation.svgMarkup,
-        foregroundSvg: layers.fg ?? s.animation.foregroundSvg,
+        sceneBackgroundSvg: mergedBg,
+        midgroundSvg: mergedMid,
+        svgMarkup: mergedSub,
+        foregroundSvg: mergedFg,
       },
     };
   });

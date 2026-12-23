@@ -77,31 +77,53 @@ function summarizeSchemaError(err: unknown): string {
   return String(err).slice(0, 300);
 }
 
+function isDiscoveredTextModel(name: string): boolean {
+  return (
+    /^gemini-\d/i.test(name) &&
+    !/(tts|image|audio|robotics|computer-use|embedding|customtools|live)/i.test(name)
+  );
+}
+
 export function buildGeminiCandidateModels(
   primaryModel?: string,
   availableModels?: string[],
-  options?: { excludeLite?: boolean },
+  options?: { excludeLite?: boolean; preferQuality?: boolean },
 ): string[] {
+  const qualityDefaults = [
+    ...(primaryModel ? [primaryModel] : []),
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash",
+    "gemini-flash-latest",
+    "gemini-2.5-pro",
+  ];
+  const liteDefaults = [
+    "gemini-3.1-flash-lite-preview",
+    "gemini-3.1-flash-lite",
+    "gemini-flash-lite-latest",
+    "gemini-2.5-flash-lite",
+  ];
+
+  const discoveredExtra = (availableModels ?? []).filter(isDiscoveredTextModel);
+  const discoveredQuality = discoveredExtra.filter((m) => !m.includes("lite"));
+  const discoveredLite = discoveredExtra.filter((m) => m.includes("lite"));
+
   const baseList = options?.excludeLite
-    ? [
-        ...(primaryModel ? [primaryModel] : []),
-        "gemini-3.5-flash",
-        "gemini-2.5-flash",
-        "gemini-3-flash-preview",
-        "gemini-flash-latest",
-      ]
-    : [
-        ...(primaryModel ? [primaryModel] : []),
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-3.1-flash-lite",
-        "gemini-3.5-flash-lite",
-        "gemini-3.1-flash-lite-preview",
-        "gemini-flash-lite-latest",
-        "gemini-3-flash-preview",
-        "gemini-flash-latest",
-      ];
-  const base = Array.from(new Set(baseList));
+    ? [...qualityDefaults]
+    : options?.preferQuality
+      ? [...qualityDefaults, ...discoveredQuality, ...liteDefaults, ...discoveredLite]
+      : [
+          ...(primaryModel ? [primaryModel] : []),
+          "gemini-2.5-flash",
+          "gemini-3-flash-preview",
+          "gemini-flash-latest",
+          ...liteDefaults,
+          ...discoveredQuality,
+          ...discoveredLite,
+        ];
+
+  const base = Array.from(new Set(baseList)).filter((m) =>
+    options?.excludeLite ? !m.includes("lite") : true,
+  );
   if (!availableModels || availableModels.length === 0) return base;
   const avail = new Set(availableModels);
   const filtered = base.filter((m) => avail.has(m) || m === primaryModel);
@@ -119,6 +141,7 @@ export async function generateStructuredJson<T>(params: {
   schema: z.ZodType<T, z.ZodTypeDef, unknown>;
   model?: string;
   excludeLite?: boolean;
+  preferQuality?: boolean;
   useSearchGrounding?: boolean;
   timeoutMs?: number;
   maxOutputTokens?: number;
@@ -135,6 +158,7 @@ export async function generateStructuredJson<T>(params: {
   const primaryModel = params.model || activeKeys.geminiModel;
   const allCandidates = buildGeminiCandidateModels(primaryModel, activeKeys.geminiAvailableModels, {
     excludeLite: params.excludeLite,
+    preferQuality: params.preferQuality,
   });
 
   let allowGrounding = Boolean(params.useSearchGrounding);
@@ -142,26 +166,37 @@ export async function generateStructuredJson<T>(params: {
   let lastError: unknown = null;
   const attemptedInThisCall = new Set<string>();
 
-  const pickModel = (): { model: string; waitedForRpm: boolean } => {
+  const pickModel = (): { model: string; waitedForRpm: boolean; allDailyExhausted: boolean } => {
     const now = Date.now();
     const notDailyDead = allCandidates.filter((m) => (dailyExhaustedModels.get(m) ?? 0) <= now);
-    const pool = notDailyDead.length > 0 ? notDailyDead : allCandidates;
+    if (notDailyDead.length === 0) {
+      return { model: allCandidates[0], waitedForRpm: false, allDailyExhausted: true };
+    }
 
-    const healthy = pool.filter(
+    const healthy = notDailyDead.filter(
       (m) => !attemptedInThisCall.has(m) && (modelCooldownUntil.get(m) ?? 0) <= now,
     );
-    if (healthy.length > 0) return { model: healthy[0], waitedForRpm: false };
+    if (healthy.length > 0) {
+      return { model: healthy[0], waitedForRpm: false, allDailyExhausted: false };
+    }
 
-    const notTriedYet = pool.filter((m) => !attemptedInThisCall.has(m));
-    if (notTriedYet.length > 0) return { model: notTriedYet[0], waitedForRpm: false };
+    const notTriedYet = notDailyDead.filter((m) => !attemptedInThisCall.has(m));
+    if (notTriedYet.length > 0) {
+      return { model: notTriedYet[0], waitedForRpm: false, allDailyExhausted: false };
+    }
 
-    // All non-daily-dead models were tried once: reset call attempt set and pause for RPM window
+    // All remaining live models hit RPM in this cycle: reset once and wait for RPM window
     attemptedInThisCall.clear();
-    return { model: pool[0], waitedForRpm: true };
+    return { model: notDailyDead[0], waitedForRpm: true, allDailyExhausted: false };
   };
 
   for (let attempt = 1; attempt <= 12; attempt++) {
     const picked = pickModel();
+    if (picked.allDailyExhausted) {
+      throw new Error(
+        `Gemini quota exhausted across all available models (${allCandidates.join(", ")}). ${lastError ? String(lastError) : "Daily free-tier limit reached."}`,
+      );
+    }
     const activeModel = picked.model;
     if (picked.waitedForRpm) {
       console.warn(`[gemini] Todos los modelos ocupados o en pausa; esperando 10s antes de reintentar con ${activeModel}...`);

@@ -67,6 +67,7 @@ import {
   buildDeterministicScriptSegments,
   buildPureSvgSceneAsset,
   buildSvgStyleDirective,
+  chunkScenesForSvgBatch,
   clampScenePlanCount,
   evaluateMultiLayerSvgQuality,
   extractVisualAnchorFromSvg,
@@ -1933,6 +1934,19 @@ test("excludeLite keeps quality models only, normalizeSceneRaw removes zigzags/u
   );
   assert.ok(!qualityModels.some((m) => m.includes("lite")));
   assert.deepEqual(qualityModels, ["gemini-3.5-flash", "gemini-2.5-flash"]);
+
+  const preferQualityFallback = buildGeminiCandidateModels(
+    "gemini-3-flash-preview",
+    ["gemini-3-flash-preview", "gemini-2.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"],
+    { preferQuality: true },
+  );
+  assert.deepEqual(preferQualityFallback, [
+    "gemini-3-flash-preview",
+    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-2.5-flash-lite",
+  ]);
+  assert.equal(chunkScenesForSvgBatch([1, 2, 3, 4, 5, 6, 7], 3).length, 3);
 
   const calmed = normalizeSceneRaw(
     {
