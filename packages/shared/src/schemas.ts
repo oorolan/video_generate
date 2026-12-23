@@ -592,6 +592,14 @@ export type ScriptStageOutput = z.infer<typeof ScriptStageOutputSchema>;
 export const SilenceTrimModeSchema = z.enum(["off", "natural", "dynamic"]);
 export type SilenceTrimMode = z.infer<typeof SilenceTrimModeSchema>;
 
+export const VideoCameraEffectSchema = z.enum([
+  "none",
+  "punch_in",
+  "slow_zoom_in",
+  "slow_zoom_out",
+]);
+export type VideoCameraEffect = z.infer<typeof VideoCameraEffectSchema>;
+
 export const VisualEnrichmentModeSchema = z.enum([
   "none",
   "smart_mix",
@@ -622,6 +630,7 @@ export const ScenePlanItemSchema = z.object({
   transition: z.preprocess(normalizeTransition, z.enum(VALID_TRANSITIONS)).default("zoom_in"),
   pixelEffect: z.boolean().default(false),
   overlayText: z.string().optional(),
+  videoCameraEffect: VideoCameraEffectSchema.optional(),
   pipCard: ScenePipCardSchema.optional(),
   animation: SceneAnimationSpecSchema.optional(),
 });
@@ -648,6 +657,7 @@ export const ResolvedSceneAssetSchema = z.object({
   trimEndSec: z.number().min(0).optional(),
   preserveVideoAudio: z.boolean().optional(),
   jumpCutZoom: z.number().min(1).max(1.25).optional(),
+  videoCameraEffect: VideoCameraEffectSchema.optional(),
   pipCard: ScenePipCardSchema.optional(),
   fallbackColors: z.tuple([z.string(), z.string()]).default(["#0f172a", "#312e81"]),
 });
@@ -747,6 +757,7 @@ export const RemotionScenePropSchema = z.object({
   preserveVideoAudio: z.boolean().optional(),
   videoVolume: z.number().min(0).max(1.5).optional(),
   jumpCutZoom: z.number().min(1).max(1.25).optional(),
+  videoCameraEffect: VideoCameraEffectSchema.optional(),
   pipCard: ScenePipCardSchema.optional(),
   animation: SceneAnimationSpecSchema.optional(),
 });

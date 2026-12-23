@@ -166,67 +166,84 @@ const StorySceneV2: React.FC<{
   const isWide = width > height;
   const groundY = isWide ? height * 0.82 : height * 0.74;
 
-  // Multi-axis 2.5D camera beats (chained per-scene pan, tilt, dolly_forward, zoom_out)
+  // Multi-axis 2.5D camera beats (smooth single editorial trajectory on SVG scenes, avoiding whiplash reversals)
+  const isMultiLayerScene = Boolean(anim.sceneBackgroundSvg || anim.midgroundSvg || anim.svgMarkup);
   const camBeats = anim.cameraBeats ?? [];
-  const activeCamBeat = camBeats.find((cb) => ratio >= cb.startRatio && ratio <= cb.endRatio) ?? camBeats[camBeats.length - 1];
+  const primaryCamBeat =
+    isMultiLayerScene && camBeats.length > 1
+      ? { ...camBeats[0]!, startRatio: 0, endRatio: 1 }
+      : undefined;
+  const activeCamBeat =
+    primaryCamBeat ??
+    (camBeats.find((cb) => ratio >= cb.startRatio && ratio <= cb.endRatio) ?? camBeats[camBeats.length - 1]);
   const camIntent = anim.cameraIntent;
   const camMove = activeBeat?.cameraMove ?? activeCamBeat?.move ?? camIntent?.move ?? anim.cameraMove ?? "parallax_float";
   const windowStart = activeCamBeat?.startRatio ?? camIntent?.startRatio ?? 0;
   const windowEnd = activeCamBeat?.endRatio ?? camIntent?.endRatio ?? 1;
-  const camRatio = clamp((ratio - windowStart) / Math.max(0.12, windowEnd - windowStart));
-  const camStrength = activeCamBeat?.strength ?? camIntent?.strength ?? 0.72;
+  const camRatio = clamp((ratio - windowStart) / Math.max(0.15, windowEnd - windowStart));
+  const rawStrength = activeCamBeat?.strength ?? camIntent?.strength ?? 0.65;
+  const camStrength = isMultiLayerScene ? Math.min(0.85, rawStrength) : rawStrength;
 
-  const baseZoom =
-    anim.shotType === "close_up"
-      ? 1.54
+  const baseZoom = isMultiLayerScene
+    ? anim.shotType === "close_up"
+      ? 1.07
+      : camMove === "pan_left" || camMove === "pan_right" || camMove === "tilt_up" || camMove === "tilt_down"
+        ? 1.04
+        : 1.0
+    : anim.shotType === "close_up"
+      ? 1.32
       : anim.shotType === "establishing_wide"
-        ? 0.94
+        ? 0.96
         : anim.shotType === "low_angle_hero"
-          ? 1.22
+          ? 1.14
           : camMove === "pan_left" || camMove === "pan_right" || camMove === "tilt_up" || camMove === "tilt_down"
-            ? 1.22
-            : 1.04;
+            ? 1.12
+            : 1.02;
 
+  const zoomSpan = isMultiLayerScene ? 0.11 : 0.28;
   const moveZoomDelta =
     camMove === "dolly_forward"
-      ? interpolate(camRatio, [0, 1], [0.98, 1.02 + 0.64 * camStrength], { easing: easeInOut })
+      ? interpolate(camRatio, [0, 1], [1.0, 1.0 + zoomSpan * camStrength], { easing: easeInOut })
       : camMove === "punch_in"
-        ? interpolate(camRatio, [0, 1], [0.98, 1.02 + 0.44 * camStrength], { easing: easeInOut })
+        ? interpolate(camRatio, [0, 1], [1.0, 1.0 + zoomSpan * 0.85 * camStrength], { easing: easeInOut })
         : camMove === "zoom_out" || camMove === "pull_back"
-          ? interpolate(camRatio, [0, 1], [1.02 + 0.46 * camStrength, 0.96], { easing: easeInOut })
+          ? interpolate(camRatio, [0, 1], [1.0 + zoomSpan * 0.85 * camStrength, 0.99], { easing: easeInOut })
           : 1.0;
 
-  // Hook punch-in & zoom_through/whip_pan entrance energy
+  // Gentle hook emphasis without jarring pop
   const hookBoost =
-    sceneIndex === 0 && (anim.hookImpact ?? true) && frame < 16
-      ? interpolate(frame, [0, 16], [0.24, 0], { easing: easeOut })
+    sceneIndex === 0 && (anim.hookImpact ?? true) && frame < 14
+      ? interpolate(frame, [0, 14], [isMultiLayerScene ? 0.05 : 0.1, 0], { easing: easeOut })
       : 0;
   const zoomThroughBoost =
     anim.semanticTransition === "zoom_through" && frame < 10
-      ? interpolate(frame, [0, 10], [0.28, 0], { easing: easeOut })
+      ? interpolate(frame, [0, 10], [isMultiLayerScene ? 0.05 : 0.12, 0], { easing: easeOut })
       : 0;
   const whipPanOffset =
-    anim.semanticTransition === "whip_pan" && frame < 8
-      ? interpolate(frame, [0, 8], [width * 0.34, 0], { easing: easeOut })
+    !isMultiLayerScene && anim.semanticTransition === "whip_pan" && frame < 8
+      ? interpolate(frame, [0, 8], [width * 0.18, 0], { easing: easeOut })
       : 0;
 
   const zoom = baseZoom * moveZoomDelta + hookBoost + zoomThroughBoost;
 
+  const panMax = isMultiLayerScene ? 76 : 150;
+  const panFloatAmp = isMultiLayerScene ? 5 : 12;
   const panOffsetX =
     (camMove === "pan_left"
-      ? interpolate(camRatio, [0, 1], [290 * camStrength, -290 * camStrength], { easing: easeInOut })
+      ? interpolate(camRatio, [0, 1], [panMax * camStrength, -panMax * camStrength], { easing: easeInOut })
       : camMove === "pan_right"
-        ? interpolate(camRatio, [0, 1], [-290 * camStrength, 290 * camStrength], { easing: easeInOut })
-        : noise2D("pan-float", globalFrame * 0.015, sceneIndex) * 28) + whipPanOffset;
+        ? interpolate(camRatio, [0, 1], [-panMax * camStrength, panMax * camStrength], { easing: easeInOut })
+        : noise2D("pan-float", globalFrame * 0.009, sceneIndex) * panFloatAmp) + whipPanOffset;
 
+  const tiltMax = isMultiLayerScene ? 48 : 110;
   const tiltOffsetY =
     camMove === "tilt_up"
-      ? interpolate(camRatio, [0, 1], [-230 * camStrength, 230 * camStrength], { easing: easeInOut })
+      ? interpolate(camRatio, [0, 1], [-tiltMax * camStrength, tiltMax * camStrength], { easing: easeInOut })
       : camMove === "tilt_down"
-        ? interpolate(camRatio, [0, 1], [220 * camStrength, -220 * camStrength], { easing: easeInOut })
+        ? interpolate(camRatio, [0, 1], [tiltMax * camStrength, -tiltMax * camStrength], { easing: easeInOut })
         : leadPose === "looking_up"
-          ? interpolate(ratio, [0, 0.5, 1], [0, 180, 110])
-          : 12 * Math.sin(frame * 0.05);
+          ? interpolate(ratio, [0, 0.5, 1], [0, 120, 70])
+          : (isMultiLayerScene ? 3 : 6) * Math.sin(frame * 0.03);
 
   const worldSpeed = isRunning ? 38 : isWalking ? 14 : 3.2;
   const panWorldShift =
@@ -326,9 +343,16 @@ const StorySceneV2: React.FC<{
       scene.assetType !== "gradient" &&
       !scene.assetUrl.startsWith("gradient://"),
   );
+  const videoZoomEffect = scene.videoCameraEffect ?? "none";
   const externalScale =
     scene.assetType === "video"
-      ? (scene.jumpCutZoom ?? 1)
+      ? videoZoomEffect === "punch_in"
+        ? interpolate(Math.min(frame, 10), [0, 10], [1.0, 1.09], { easing: easeOut })
+        : videoZoomEffect === "slow_zoom_in"
+          ? interpolate(ratio, [0, 1], [1.0, 1.08], { easing: easeInOut })
+          : videoZoomEffect === "slow_zoom_out"
+            ? interpolate(ratio, [0, 1], [1.08, 1.0], { easing: easeInOut })
+            : (scene.jumpCutZoom ?? 1)
       : scene.assetType === "image"
         ? interpolate(ratio, [0, 1], [1.0, 1.07], { easing: easeInOut })
         : zoom;
@@ -540,7 +564,7 @@ const StorySceneV2: React.FC<{
 
         {badgeText && badgePop > 0.01 && (
           <g
-            transform={`translate(${width * 0.5} ${Math.round(captionsAtTop ? height * 0.19 : height * 0.08)}) scale(${0.75 + 0.25 * badgePop})`}
+            transform={`translate(${width * 0.5} ${Math.round(captionsAtTop ? (isWide ? height * 0.24 : height * 0.275) : height * 0.08)}) scale(${0.75 + 0.25 * badgePop})`}
             opacity={badgePop}
           >
             <rect

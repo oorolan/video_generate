@@ -4,17 +4,15 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 import { promisify } from "node:util";
-import { Type } from "@google/genai";
 import {
   isLocalAssetUri,
-  parseStructuredJsonResponse,
   type RemotionVideoProps,
   type SilenceTrimMode,
   type WordTiming,
 } from "@video-gen/shared";
 import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
 import { z } from "zod";
-import { buildGeminiCandidateModels, getGeminiClient } from "../agents/geminiClient.js";
+import { generateStructuredJson } from "../agents/geminiClient.js";
 import { workerEnv } from "../env.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 import { resolveFfmpegPath } from "./ffmpegPath.js";
@@ -503,7 +501,7 @@ export async function extractAudioChunksForStt(params: {
   await mkdir(params.outDir, { recursive: true });
   const activeKeys = getActiveUserKeys();
   const hasOpenAi = Boolean(activeKeys.openaiApiKey || workerEnv.openaiApiKey);
-  const chunkSec = params.chunkSec ?? (hasOpenAi ? 420 : 45);
+  const chunkSec = params.chunkSec ?? (hasOpenAi ? 420 : 120);
   const pattern = path.join(params.outDir, "chunk-%03d.mp3");
 
   await execFileAsync(ffmpegPath, [
@@ -588,98 +586,57 @@ async function transcribeChunkWithGemini(
   const activeKeys = getActiveUserKeys();
   if (!activeKeys.geminiApiKey) return null;
 
-  const ai = getGeminiClient();
   const audioBase64 = (await readFile(chunk.path)).toString("base64");
-  const models = buildGeminiCandidateModels(activeKeys.geminiModel, activeKeys.geminiAvailableModels);
+  try {
+    const { data: parsed } = await generateStructuredJson({
+      systemPrompt:
+        "Eres un transcriptor preciso palabra por palabra. Devuelve estrictamente JSON con 'text' y 'segments' ({startSec, endSec, text}).",
+      userPrompt: `Transcribe literalmente todo lo hablado en este tramo de ${chunk.durationSec.toFixed(1)}s (idioma esperado: ${language}). Si hay silencio o ruido sin voz, devuelve segmentos vacíos. Divide la transcripción en frases cortas de 1.5 a 3.5 segundos con startSec y endSec precisos (entre 0 y ${chunk.durationSec.toFixed(1)}) respecto al instante real en que se habla cada frase (sin incluir silencios largos).`,
+      schema: GeminiTranscriptionChunkSchema,
+      inlineParts: [{ mimeType: "audio/mp3", data: audioBase64 }],
+      temperature: 0.1,
+      maxOutputTokens: 8192,
+      timeoutMs: 90_000,
+    });
 
-  for (const model of models.slice(0, 4)) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                inlineData: {
-                  mimeType: "audio/mp3",
-                  data: audioBase64,
-                },
-              },
-              {
-                text: `Transcribe literalmente todo lo hablado en este tramo de ${chunk.durationSec.toFixed(1)}s (idioma esperado: ${language}). Si hay silencio o ruido sin voz, devuelve segmentos vacíos. Divide la transcripción en frases cortas de 1.5 a 3.5 segundos con "startSec" y "endSec" precisos respecto al instante en que se dice la primera y última palabra de cada frase (no incluyas pausas largas dentro del rango).`,
-              },
-            ],
-          },
-        ],
-        config: {
-          temperature: 0.1,
-          maxOutputTokens: 8192,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              text: { type: Type.STRING },
-              segments: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    startSec: { type: Type.NUMBER },
-                    endSec: { type: Type.NUMBER },
-                    text: { type: Type.STRING },
-                  },
-                  required: ["startSec", "endSec", "text"],
-                },
-              },
-            },
-            required: ["text", "segments"],
-          },
-          abortSignal: AbortSignal.timeout(90_000),
-        },
-      });
+    const offsetMs = Math.round(chunk.offsetSec * 1000);
+    const words: WordTiming[] = [];
 
-      const rawText = response.text;
-      if (!rawText) continue;
-      const parsed = parseStructuredJsonResponse(rawText, (val) =>
-        GeminiTranscriptionChunkSchema.parse(val),
-      );
-      const offsetMs = Math.round(chunk.offsetSec * 1000);
-      const words: WordTiming[] = [];
-
-      if (parsed.segments.length > 0) {
-        for (const seg of parsed.segments) {
-          const clean = seg.text.trim();
-          if (!clean) continue;
-          const clampedStart = Math.max(0, Math.min(chunk.durationSec, seg.startSec));
-          const clampedEnd = Math.max(clampedStart + 0.35, Math.min(chunk.durationSec, seg.endSec));
-          const localWords = estimateWordTimings(clean, clampedEnd - clampedStart);
-          const segBaseMs = offsetMs + Math.round(clampedStart * 1000);
-          for (const lw of localWords) {
-            words.push({
-              word: lw.word,
-              startMs: segBaseMs + lw.startMs,
-              endMs: segBaseMs + lw.endMs,
-            });
-          }
-        }
-      } else if (parsed.text.trim()) {
-        const localWords = estimateWordTimings(parsed.text.trim(), chunk.durationSec);
+    if (parsed.segments.length > 0) {
+      for (const seg of parsed.segments) {
+        const clean = seg.text.trim();
+        if (!clean) continue;
+        const clampedStart = Math.max(0, Math.min(chunk.durationSec, seg.startSec));
+        const clampedEnd = Math.max(clampedStart + 0.35, Math.min(chunk.durationSec, seg.endSec));
+        const localWords = estimateWordTimings(clean, clampedEnd - clampedStart);
+        const segBaseMs = offsetMs + Math.round(clampedStart * 1000);
         for (const lw of localWords) {
           words.push({
             word: lw.word,
-            startMs: offsetMs + lw.startMs,
-            endMs: offsetMs + lw.endMs,
+            startMs: segBaseMs + lw.startMs,
+            endMs: segBaseMs + lw.endMs,
           });
         }
       }
-
-      return { text: parsed.text.trim(), words };
-    } catch {
-      continue;
+    } else if (parsed.text.trim()) {
+      const localWords = estimateWordTimings(parsed.text.trim(), chunk.durationSec);
+      for (const lw of localWords) {
+        words.push({
+          word: lw.word,
+          startMs: offsetMs + lw.startMs,
+          endMs: offsetMs + lw.endMs,
+        });
+      }
     }
+
+    return { text: parsed.text.trim(), words };
+  } catch (err) {
+    console.warn(
+      "[stt] Chunk Gemini omitido tras reintentos:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
   }
-  return null;
 }
 
 export async function transcribeAudioChunksToWords(params: {
@@ -700,10 +657,13 @@ export async function transcribeAudioChunksToWords(params: {
   const results: Array<{ text: string; words: WordTiming[]; usedOpenAi: boolean } | null> =
     new Array(params.chunks.length).fill(null);
 
-  const CONCURRENCY = openaiKey ? 2 : 3;
+  const CONCURRENCY = 2;
   for (let start = 0; start < params.chunks.length; start += CONCURRENCY) {
     if (params.shouldCancel && (await params.shouldCancel())) {
       throw new Error("JOB_CANCELLED_BY_USER");
+    }
+    if (start > 0 && !openaiKey) {
+      await new Promise((r) => setTimeout(r, 700));
     }
     const slice = params.chunks.slice(start, start + CONCURRENCY);
     await Promise.all(
@@ -736,6 +696,111 @@ export async function transcribeAudioChunksToWords(params: {
     words: allWords,
     method: usedOpenAi ? "openai_whisper" : "estimated",
   };
+}
+
+/**
+ * Parses `showinfo` pts_time entries emitted after FFmpeg's `select='gt(scene,...)'`
+ * filter into clean sorted visual cut timestamps in seconds.
+ */
+export function parseSceneCutTimestamps(stderr: string, durationSec: number): number[] {
+  const raw: number[] = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    const m = line.match(/pts_time:\s*([\d.]+)/);
+    if (m) {
+      const t = Number(m[1]);
+      if (Number.isFinite(t) && t > 1.5 && t < durationSec - 1.5) {
+        raw.push(Number(t.toFixed(2)));
+      }
+    }
+  }
+  const deduped: number[] = [];
+  for (const t of raw.sort((a, b) => a - b)) {
+    const prev = deduped[deduped.length - 1];
+    if (prev === undefined || t - prev >= 3.5) {
+      deduped.push(t);
+    }
+  }
+  return deduped;
+}
+
+export async function detectVisualSceneCuts(params: {
+  absPath: string;
+  durationSec: number;
+  threshold?: number;
+}): Promise<number[]> {
+  const ffmpegPath = resolveFfmpegPath();
+  if (!ffmpegPath || params.durationSec < 5) return [];
+  const thr = params.threshold ?? 0.34;
+  let stderr = "";
+  try {
+    const res = await execFileAsync(ffmpegPath, [
+      "-v",
+      "info",
+      "-i",
+      params.absPath,
+      "-vf",
+      `fps=2,scale=320:-2,select='gt(scene,${thr})',showinfo`,
+      "-an",
+      "-f",
+      "null",
+      "-",
+    ]);
+    stderr = res.stderr || "";
+  } catch (err) {
+    stderr = String((err as { stderr?: string }).stderr || "");
+  }
+  return parseSceneCutTimestamps(stderr, params.durationSec);
+}
+
+/**
+ * Extracts lightweight 480px JPEG keyframes (`~20-35 KB` each) from local clips/images
+ * at target timeline timestamps so Gemini Vision actually SEES every video moment.
+ */
+export async function extractVisualKeyframesBase64(params: {
+  slots: Array<{ slotIndex: number; absPath: string; kind: "video" | "image"; atSec: number }>;
+  outDir: string;
+}): Promise<Map<number, string>> {
+  const outMap = new Map<number, string>();
+  const ffmpegPath = resolveFfmpegPath();
+  if (!ffmpegPath || params.slots.length === 0) return outMap;
+  await mkdir(params.outDir, { recursive: true });
+
+  const CONCURRENCY = 4;
+  for (let start = 0; start < params.slots.length; start += CONCURRENCY) {
+    const batch = params.slots.slice(start, start + CONCURRENCY);
+    await Promise.all(
+      batch.map(async (slot) => {
+        const dest = path.join(params.outDir, `kf-${slot.slotIndex}.jpg`);
+        try {
+          const args =
+            slot.kind === "video"
+              ? [
+                  "-y",
+                  "-ss",
+                  Math.max(0, slot.atSec).toFixed(2),
+                  "-i",
+                  slot.absPath,
+                  "-vframes",
+                  "1",
+                  "-vf",
+                  "scale=480:-2",
+                  "-q:v",
+                  "6",
+                  dest,
+                ]
+              : ["-y", "-i", slot.absPath, "-vframes", "1", "-vf", "scale=480:-2", "-q:v", "6", dest];
+          await execFileAsync(ffmpegPath, args);
+          const buf = await readFile(dest);
+          if (buf.byteLength > 500) {
+            outMap.set(slot.slotIndex, buf.toString("base64"));
+          }
+        } catch {
+          // Non-fatal: continue with remaining keyframes
+        }
+      }),
+    );
+  }
+  return outMap;
 }
 
 export async function startLocalMediaBridgeForProps(props: RemotionVideoProps): Promise<{

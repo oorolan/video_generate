@@ -431,7 +431,7 @@ const VALID_MUSIC_MOODS = new Set(["epic", "mystery", "calm", "tech", "dramatic"
 const VALID_VISUAL_TYPES = new Set(["ai_image", "stock_video", "stock_image", "gameplay_loop", "pixel_art"]);
 const VALID_AUDIO_EVENT_TYPES = new Set(["whoosh", "whip", "riser", "boom", "ding", "chime", "footsteps", "gasp"]);
 
-function normalizeSceneRaw(raw: unknown, fallbackBeatId: string, idx = 0): unknown {
+export function normalizeSceneRaw(raw: unknown, fallbackBeatId: string, idx = 0): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const sc = { ...(raw as Record<string, unknown>) };
   if (sc.id === undefined || sc.id === null || sc.id === "") {
@@ -480,13 +480,23 @@ function normalizeSceneRaw(raw: unknown, fallbackBeatId: string, idx = 0): unkno
       a.cameraIntent = ci;
     }
     if (Array.isArray(a.cameraBeats)) {
-      a.cameraBeats = a.cameraBeats.map((cb) => {
+      const normalizedBeats = a.cameraBeats.map((cb) => {
         if (!cb || typeof cb !== "object") return cb;
         const b = { ...(cb as Record<string, unknown>) };
-        b.move = coerceCameraMove(b.move);
+        const coerced = coerceCameraMove(b.move);
+        b.move = coerced === "shake_impact" ? "punch_in" : coerced;
         if (b.targetRegion && !VALID_REGIONS.has(String(b.targetRegion))) b.targetRegion = "center";
+        if (typeof b.strength === "number") {
+          b.strength = Math.min(0.85, Math.max(0.35, b.strength));
+        }
         return b;
       });
+      // Keep 1 single calm camera trajectory per scene so Shorts never whiplash left->right mid-clip
+      const firstBeat = normalizedBeats[0];
+      a.cameraBeats =
+        firstBeat && typeof firstBeat === "object"
+          ? [{ ...(firstBeat as Record<string, unknown>), startRatio: 0, endRatio: 1 }]
+          : normalizedBeats.slice(0, 1);
     }
     if (a.shotType !== undefined) {
       const st = String(a.shotType);
@@ -514,7 +524,15 @@ function normalizeSceneRaw(raw: unknown, fallbackBeatId: string, idx = 0): unkno
     if (a.cameraMove !== undefined) a.cameraMove = coerceCameraMove(a.cameraMove);
     a.character = "none";
     a.actors = [];
-    if (a.svgMotion !== undefined && !VALID_SVG_MOTIONS.has(String(a.svgMotion))) a.svgMotion = "hero_entrance";
+    const textForMotionCheck = `${String(sc.spokenText ?? "")} ${String(sc.imagePrompt ?? "")}`;
+    const allowsImpactShake = /(terremoto|sismo|temblor|explosi[oó]n|estruendo|choque|impacto|earthquake)/i.test(
+      textForMotionCheck,
+    );
+    if (a.svgMotion !== undefined && !VALID_SVG_MOTIONS.has(String(a.svgMotion))) {
+      a.svgMotion = "hero_entrance";
+    } else if (a.svgMotion === "shake" && !allowsImpactShake) {
+      a.svgMotion = "hero_entrance";
+    }
     if (a.semanticTransition !== undefined && !VALID_TRANSITIONS.has(String(a.semanticTransition))) a.semanticTransition = "fade";
     if (a.weather !== undefined && !VALID_WEATHERS.has(String(a.weather))) a.weather = "clear";
     if (a.visualStyle !== undefined && !VALID_VISUAL_STYLES.has(String(a.visualStyle))) a.visualStyle = "flat_vector";
@@ -548,10 +566,10 @@ export async function scenePlannerAgent(params: {
   const actualDurationSec = params.voice?.audioDurationSec ?? params.script.estimatedDurationSec;
   const desiredWindowCount =
     params.config.editingPace === "dynamic"
-      ? Math.max(6, Math.min(14, Math.round(actualDurationSec / 2.8)))
+      ? Math.max(5, Math.min(10, Math.round(actualDurationSec / 4.0)))
       : params.config.editingPace === "slow"
-        ? Math.max(4, Math.min(10, Math.round(actualDurationSec / 5.5)))
-        : Math.max(5, Math.min(12, Math.round(actualDurationSec / 3.8)));
+        ? Math.max(4, Math.min(7, Math.round(actualDurationSec / 6.0)))
+        : Math.max(5, Math.min(9, Math.round(actualDurationSec / 4.8)));
   const spokenWindows = params.voice?.words?.length
     ? buildSpokenSentenceWindows(params.voice.words, desiredWindowCount, actualDurationSec)
     : [];
@@ -560,10 +578,10 @@ export async function scenePlannerAgent(params: {
     spokenWindows.length > 0
       ? `EXACTAMENTE ${spokenWindows.length} escenas sincronizadas a las ventanas reales de audio adjuntas (total ${actualDurationSec.toFixed(2)}s)`
       : params.config.editingPace === "dynamic"
-        ? "10 a 14 escenas ágiles (~2.0s a 3.5s c/u)"
+        ? "6 a 10 escenas ágiles pero respirables (~3.8s a 5.0s c/u)"
         : params.config.editingPace === "slow"
-          ? "6 a 9 escenas pausadas (~4.5s a 7.0s c/u)"
-          : "8 a 12 escenas equilibradas (~3.0s a 5.0s c/u)";
+          ? "4 a 7 escenas pausadas (~5.5s a 7.5s c/u)"
+          : "5 a 9 escenas equilibradas (~4.2s a 5.8s c/u)";
   const customStyleRule = params.config.customVisualStyle
     ? `- INDICACIÓN VISUAL PERSONALIZADA DEL USUARIO (OBLIGATORIA): "${params.config.customVisualStyle}". Aplícala en visualBible.artStyle y en cada imagePrompt.`
     : "";
@@ -610,10 +628,10 @@ REGLAS ESTRICTAS DEL PLAN VISUAL:
    - "entities" (1 a 4 elementos): { id, kind: "character" | "object", label, role: "hero" | "supporting" | "prop" | "graphic" | "context", region: "left" | "center" | "right" | "upper_left" | "upper_right" }. (NO inventes otros valores para "role").
    - "actors": [] (el ilustrador SVG de 4 capas dibuja los personajes directamente con máxima expresividad en svgMarkup según visualBible.characters).
    - "character": "none".
-   - "cameraBeats" (2 pasos suaves y amplios por escena):
-     * Array de 2 objetos [{ startRatio: 0, endRatio: 0.5, move, targetRegion, strength: 0.7 }, { startRatio: 0.5, endRatio: 1, move, targetRegion, strength: 0.8 }]
-     * "move" válidos: "pan_left", "pan_right", "tilt_up", "tilt_down", "dolly_forward", "pull_back", "punch_in".
-     * PROHIBIDO usar "shake_impact", quakeIntensity > 0, "lightning" o lluvia/tormentas salvo que la frase mencione literalmente tormenta o terremoto; usa weather: "clear" por defecto.
+   - "cameraBeats" (1 único movimiento suave y continuo por escena — SIN zigzags ni inversiones bruscas izquierda/derecha):
+     * Array de 1 objeto [{ startRatio: 0, endRatio: 1, move, targetRegion, strength: 0.65 }]
+     * "move" válidos: "dolly_forward", "pull_back", "pan_left", "pan_right", "tilt_up", "tilt_down", "punch_in".
+     * PROHIBIDO usar "shake_impact", quakeIntensity > 0, "shake" en svgMotion, "lightning" o tormentas salvo que la frase mencione literalmente terremoto/explosión/tormenta; usa weather: "clear" y svgMotion: "hero_entrance" o "float" suave por defecto.
    - "cameraIntent": objeto { move: "dolly_forward"|"pan_left"|"pan_right"|"pull_back"|"punch_in", targetRegion: "center" } (NO envíes string suelto).
    - "semanticTransition": "cut" | "fade" | "zoom_in" | "zoom_out" | "slide" | "whip_pan" | "zoom_through" | "impact_flash".
    - "triggerPhrase": 1 a 3 palabras EXACTAS literales de "spokenText" donde ocurre el énfasis visual clave.
@@ -625,7 +643,7 @@ REGLAS ESTRICTAS DEL PLAN VISUAL:
    - "shotType": "establishing_wide" | "medium_shot" | "two_shot" | "over_shoulder" | "low_angle_hero" | "close_up" | "dynamic_action".
    - "mood": SOLO "celestial" | "mystery" | "energy" | "tech" | "nature" | "dramatic".
    - "sfxCue": SOLO "none" | "whoosh" | "whip" | "ding" | "vineBoom" | "uiSwitch".
-   - "svgMotion": "hero_entrance" | "float" | "walk_bob" | "pulse" | "shake".
+   - "svgMotion": "hero_entrance" | "float" | "walk_bob" | "pulse" (usa "hero_entrance" o "float" casi siempre; reserva "walk_bob" solo si alguien camina y NUNCA uses "shake" salvo impacto literal).
    - "cameraMove", "weather", "accentColor", "visualFx".
    - "dominantStyle": SOLO uno de ("flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard").
    - "musicMood": SOLO uno de ("epic" | "mystery" | "calm" | "tech" | "dramatic" | "upbeat").
@@ -639,6 +657,7 @@ Beats:
 ${JSON.stringify(params.script.beats, null, 2)}
 ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
       schema: ScenesStageOutputSchema,
+      excludeLite: true,
       preprocess: (raw) => {
         if (!raw || typeof raw !== "object") return raw;
         const obj = { ...(raw as Record<string, unknown>) };
@@ -699,8 +718,8 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     templateId: params.templateId,
   });
   const minRecommendedScenes =
-    isSvgStory && params.script.estimatedDurationSec >= 35 && params.config.editingPace !== "slow"
-      ? 8
+    isSvgStory && params.script.estimatedDurationSec >= 40 && params.config.editingPace === "dynamic"
+      ? 7
       : 0;
   const needsMoreScenes = minRecommendedScenes > 0 && data.scenes.length < minRecommendedScenes;
 
@@ -826,6 +845,7 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
       validated.plan.visualBible,
       params.config.aspectRatio,
       params.config.customVisualStyle,
+      params.config.narratorInstructions,
     )
     : validated.plan.scenes;
 
@@ -862,6 +882,7 @@ Frase narrada (${target.startSec}s–${target.endSec}s): ${target.spokenText ?? 
 Escena actual: ${JSON.stringify({ ...target, animation: { ...target.animation, svgProps: undefined, svgMarkup: undefined, sceneBackgroundSvg: undefined, midgroundSvg: undefined, foregroundSvg: undefined } })}
 Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "Hazla más expresiva, literal respecto a la frase narrada y con formas claras y animación interna."}`,
     schema: ScenePlanItemSchema,
+    excludeLite: true,
     preprocess: (raw) => normalizeSceneRaw(raw, String(target.beatId)),
   });
 
@@ -900,6 +921,7 @@ Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "H
     params.existingPlan.visualBible,
     params.config.aspectRatio,
     params.config.customVisualStyle,
+    params.config.narratorInstructions,
   );
 
   return {
@@ -1116,12 +1138,95 @@ const SplitSubjectLayerSchema = z.object({
   svgMarkup: z.string(),
 });
 
+function resolveAspectDimensions(aspectRatio: VideoAspectRatio = "9:16"): { width: number; height: number } {
+  if (aspectRatio === "16:9") return { width: 1920, height: 1080 };
+  if (aspectRatio === "1:1") return { width: 1080, height: 1080 };
+  return { width: 1080, height: 1920 };
+}
+
+/**
+ * Extracts dominant stop/fill palette colors and semantic group IDs from a valid SVG
+ * so subsequent scenes reuse consistent colors and character anatomy.
+ */
+export function extractVisualAnchorFromSvg(svg: string | undefined, maxColors = 8): {
+  colors: string[];
+  groups: string[];
+} {
+  if (!svg) return { colors: [], groups: [] };
+  const colorCounts = new Map<string, number>();
+  for (const m of svg.matchAll(/#[0-9a-fA-F]{6}\b/g)) {
+    const hex = m[0].toLowerCase();
+    colorCounts.set(hex, (colorCounts.get(hex) ?? 0) + 1);
+  }
+  const colors = [...colorCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, maxColors)
+    .map(([c]) => c);
+
+  const groups: string[] = [];
+  for (const m of svg.matchAll(/<g[^>]*\sid=["']([^"']+)["']/gi)) {
+    const id = m[1]?.trim();
+    if (id && !groups.includes(id) && groups.length < 8) {
+      groups.push(id);
+    }
+  }
+  return { colors, groups };
+}
+
+/**
+ * Evaluates whether a 4-layer SVG illustration has sufficient geometric detail,
+ * animation cues, and focal framing rather than primitive triangle/circle placeholders.
+ */
+export function evaluateMultiLayerSvgQuality(
+  layers: { bg?: string; mid?: string; subject?: string; fg?: string } | undefined,
+  aspectRatio: VideoAspectRatio = "9:16",
+): { ok: boolean; reasons: string[] } {
+  if (!layers) return { ok: false, reasons: ["sin capas SVG"] };
+  const reasons: string[] = [];
+  const subShapes = countSvgPrimitives(layers.subject);
+  const subAnims = countSvgInternalAnimations(layers.subject);
+  const bgShapes = countSvgPrimitives(layers.bg);
+  const midShapes = countSvgPrimitives(layers.mid);
+  const subLen = layers.subject?.length ?? 0;
+  const midLen = layers.mid?.length ?? 0;
+
+  if (!layers.bg || bgShapes < 8) reasons.push(`fondo pobre (${bgShapes} primitivas)`);
+  if (!layers.mid || midShapes < 10 || midLen < 650) {
+    reasons.push(`escenario midground pobre (${midShapes} primitivas, ${midLen} chars)`);
+  }
+  if (!layers.subject || subShapes < 14 || subLen < 1200) {
+    reasons.push(`sujeto demasiado simple (${subShapes} primitivas, ${subLen} chars)`);
+  }
+  if (subAnims < 2) {
+    reasons.push(`pocas animaciones SMIL internas (${subAnims})`);
+  }
+
+  // Reject compositions where >85% of subject Y-coordinates are trapped in bottom 22%
+  if (layers.subject) {
+    const { height } = resolveAspectDimensions(aspectRatio);
+    const yValues: number[] = [];
+    for (const m of layers.subject.matchAll(/\b(?:cy|y|y1|y2)=["']([\d.]+)["']/gi)) {
+      const y = Number(m[1]);
+      if (Number.isFinite(y) && y >= 0 && y <= height) yValues.push(y);
+    }
+    if (yValues.length >= 6) {
+      const heroBandCount = yValues.filter((y) => y >= height * 0.16 && y <= height * 0.78).length;
+      if (heroBandCount === 0) {
+        reasons.push("sujeto apilado en el borde inferior fuera del foco central");
+      }
+    }
+  }
+
+  return { ok: reasons.length === 0, reasons };
+}
+
 export async function enrichScenesWithMultiLayerSvgArt(
   scenes: ScenesStageOutput["scenes"],
   script: ScriptStageOutput,
   visualBible?: VisualBible,
   aspectRatio: VideoAspectRatio = "9:16",
   customVisualStyle?: string,
+  narratorInstructions?: string,
 ): Promise<ScenesStageOutput["scenes"]> {
   const targets = scenes.filter(
     (s) =>
@@ -1137,13 +1242,26 @@ export async function enrichScenesWithMultiLayerSvgArt(
       ? "Lienzo horizontal 1920x1080: deja libre el 16% inferior (y > 900) para subtítulos; sitúa el horizonte/piso en y=720..880 y la acción principal entre x=260..1660, y=140..860."
       : aspectRatio === "1:1"
         ? "Lienzo cuadrado 1080x1080: deja libre el 18% inferior (y > 885) para subtítulos; sitúa el horizonte/piso en y=720..860 y la acción principal entre x=140..940, y=120..850."
-        : "Lienzo vertical 1080x1920: deja libre el 18% superior (y: 0..345) abierto para subtítulos; sitúa el horizonte/suelo/mesa en y=1280..1580 y los personajes/objetos grandes y nítidos entre x=110..970, y=380..1620.";
+        : "Lienzo vertical 1080x1920: deja libre el 18% superior (y: 0..345) abierto para subtítulos; sitúa el horizonte/suelo en y=1320..1580 y los personajes/objetos GRANDES y centrados ocupando y=420..1460, x=110..970 (NUNCA apilados abajo en y>1500).";
 
   const svgModel = pickSvgArtModel();
   const svgMap = new Map<
     string,
     { bg?: string; mid?: string; subject?: string; fg?: string }
   >();
+  let visualAnchorHint = "";
+
+  const serializedBible = JSON.stringify(
+    visualBible ?? {
+      artStyle: customVisualStyle || "rich layered editorial 2D vector illustration",
+      palette: ["#0f172a", "#38bdf8", "#facc15", "#f8fafc"],
+      characters: [],
+      settings: [],
+    },
+  );
+  const creatorBriefLine = narratorInstructions?.trim()
+    ? `Pedido exacto del creador para este video: "${narratorInstructions.trim().slice(0, 400)}"`
+    : "";
 
   const buildBriefForScene = (s: ScenesStageOutput["scenes"][number]) => {
     const idx = scenes.findIndex((item) => item.id === s.id);
@@ -1207,43 +1325,48 @@ export async function enrichScenesWithMultiLayerSvgArt(
 
     const { data } = await generateStructuredJson({
       model: svgModel,
+      excludeLite: true,
       systemPrompt: `Eres un Ilustrador Editorial Vectorial Senior (nivel Kurzgesagt / Vox).
 Ilustra LA ESCENA "${s.id}" del video "${script.title}" en 4 CAPAS SVG coordinadas usando exactamente viewBox="${viewBox}" (SIN imágenes externas, SIN <script>, SIN bloques de texto largos).
+${creatorBriefLine}
 
 REGLA DE COMPRENSIÓN SIN AUDIO Y CONTINUIDAD AMBIENTAL (CRÍTICA):
-Quien vea esta ilustración SIN escuchar el audio debe entender qué ocurre en "spokenScriptSlice" y sentir un AMBIENTE rico, detallado y coherente con "visualBible.settings" y "previousSceneContext".
-Dibuja tanto la escena/objetos concretos como el entorno que los rodea (arquitectura, muebles, ventanas con luz, suelo con líneas de perspectiva, cielo o techo detallado).
+Quien vea esta ilustración SIN escuchar el audio debe reconocer al instante los personajes, animales y objetos concretos mencionados en "spokenScriptSlice" y sentir un AMBIENTE rico, detallado y coherente con "visualBible.settings" y "previousSceneContext".
+Dibuja tanto la escena/objetos concretos como el entorno que los rodea (arquitectura, muebles, ventanas con luz, suelo con líneas de perspectiva, árboles, cielo o techo detallado).
 
 ESTILO Y COORDENADAS:
 ${styleDirective}
 ${layoutGuide}
 
-BIBLIA VISUAL Y DE AMBIENTES OBLIGATORIA:
-${JSON.stringify(visualBible ?? { artStyle: "rich layered editorial 2D vector illustration", palette: ["#0f172a", "#38bdf8", "#facc15", "#f8fafc"], characters: [], settings: [] })}
+BIBLIA VISUAL Y DE AMBIENTES OBLIGATORIA (MANTÉN ROPA, COLORES Y RASGOS IDÉNTICOS EN TODAS LAS ESCENAS):
+${serializedBible}
+${visualAnchorHint ? `\nANCLA DE CONSISTENCIA DE ESCENA 1 (reutiliza estos tonos exactos y estilo): ${visualAnchorHint}` : ""}
 
-REQUISITOS DE FORMA, ANATOMÍA, AMBIENTE Y COLOR:
-- Si "spokenScriptSlice" o "entities" involucra personas, dibuja personajes completos conectados con torso/ropa con pliegues, cuello, cabeza proporcionada (~1/6 del cuerpo), peinado reconocible, cejas, ojos con pupilas y boca expresiva, brazos articulados con curvas suaves (Q/C) y manos sujetando o señalando props.
-- Si involucra objetos o metáforas concretas, constrúyelos con silueta inconfundible, textura e internals ricos (engranajes, manecillas, reflejos de cristal, sombras proyectadas).
-- AMBIENTE RICO EN DETALLES: el fondo y el plano medio NO pueden ser 3 rectángulos vacíos; agrega haces de luz, ventanas, estanterías, herramientas, arcos, sombras suaves y capas de profundidad.
-- USA TUS GRADIENTES: todo <linearGradient> o <radialGradient> declarado en <defs> debe aplicarse con fill="url(#...)" en las formas; añade brillos especulares y sombras de contacto con opacity="0.22".
+REQUISITOS ESTRICTOS DE ANATOMÍA, OBJETOS Y DETALLE (PROHIBIDO FORMAS ABSTRACTAS):
+- PROHIBIDO representar un personaje u animal con un solo círculo, óvalo o triángulo simple.
+  * Personas: torso con ropa/pliegues/bolsillos/cinturón, cuello, cabeza proporcionada (~1/6 del cuerpo), peinado/sombrero idéntico entre escenas, cejas, ojos con esclerótica y pupilas, expresión facial acorde, brazos curvos articulados y manos con dedos o agarrando props.
+  * Animales/seres (ej. león, gallina, gusano, ave, perro): silueta anatómica inconfundible con múltiples partes en <g> (ej. melena en capas, hocico, orejas, cuerpo, patas y cola; cresta, pico, ojo, ala emplumada y patas; cuerpo segmentado con sombrero/sombras).
+  * Objetos o metáforas concretas: detalles internos reales (pantalla luminosa, manecillas, engranajes, reflejos especulares, sombras de contacto con opacity="0.22").
+- AMBIENTE RICO EN DETALLES: el fondo y el plano medio NO pueden ser 3 rectángulos vacíos; agrega haces de luz, ramas, vegetación, estanterías, ventanas, sombras proyectadas y capas de profundidad.
+- USA TUS GRADIENTES: todo <linearGradient> o <radialGradient> declarado en <defs> debe aplicarse con fill="url(#...)".
 ${cueGuide}
 
-ANIMACIÓN INTERNA OBLIGATORIA (NO ESTATISMO):
-- En "svgMarkup" incluye OBLIGATORIAMENTE al menos 3 etiquetas <animateTransform> o <animate> (with repeatCount="indefinite", dur="1.5s" a "3.5s") sobre subgrupos <g> acordes a la acción (agujas, brazo, aura, balanza, chispas, luz).
+ANIMACIÓN INTERNA OBLIGATORIA PERO SUAVE (SIN MOVIMIENTOS BRUSCOS NI TEMBLORES):
+- En "svgMarkup" incluye OBLIGATORIAMENTE entre 3 y 5 etiquetas <animateTransform> o <animate> suaves (repeatCount="indefinite", dur="2.2s" a "4.5s", amplitud sutil) sobre subgrupos <g> acordes a la acción (parpadeo/mirada, hoja meciendo, aguja girando, aura pulsando suavemente). NUNCA hagas saltos bruscos de más de 12px ni rotaciones > 8 grados.
 ${extraHint ? `- CORRECCIÓN OBLIGATORIA RESPECTO AL INTENTO ANTERIOR: ${extraHint}` : ""}
 
 LAS 4 CAPAS (todas con viewBox="${viewBox}"):
-1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano atmosférico, 14-22 primitivas): cielo, paredes, techos, luces volumétricas y gradientes multi-parada cubriendo todo el viewBox.
-2. "midgroundSvg" (Capa 2 - Ambiente y escenario concreto de "spokenScriptSlice", 18-34 primitivas, FONDO TRANSPARENTE): habitación, taller, café, ciudad, estantes, muebles, árboles o arquitectura en perspectiva (SIN rectángulos opacos tapando el fondo).
-3. "svgMarkup" (Capa 3 - Sujetos, personajes y acción principal exacta, 24-46 primitivas + >=3 <animate>/<animateTransform>, FONDO TRANSPARENTE): encuadra grande y claro en el centro/tercio medio sin recuadro.
-4. "foregroundSvg" (Capa 4 - Primer plano 2.5D, 6-12 primitivas, FONDO TRANSPARENTE): siluetas desenfocables en bordes laterales/inferiores (esquina de mesa, marco, hojas, polvo luminoso cercano).
+1. "sceneBackgroundSvg" (Capa 1 - Fondo lejano atmosférico, 12-20 primitivas): cielo, paredes, iluminación volumétrica y gradientes cubriendo todo el viewBox.
+2. "midgroundSvg" (Capa 2 - Ambiente y escenario concreto de "spokenScriptSlice", 16-30 primitivas, >=900 caracteres, FONDO TRANSPARENTE): habitación, selva, taller, muebles o arquitectura en perspectiva (SIN rectángulos opacos tapando el fondo).
+3. "svgMarkup" (Capa 3 - Sujetos, personajes y acción principal exacta, 24-48 primitivas, >=1600 caracteres + >=3 <animate>/<animateTransform>, FONDO TRANSPARENTE): ocupa el área central del encuadre (NO apilado en el suelo).
+4. "foregroundSvg" (Capa 4 - Primer plano 2.5D, 6-10 primitivas, FONDO TRANSPARENTE): ramas, marco o siluetas en bordes laterales/inferiores.
 
 Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "midgroundSvg": "<svg viewBox=\\"${viewBox}\\">...</svg>", "svgMarkup": "<svg viewBox=\\"${viewBox}\\">...</svg>", "foregroundSvg": "..." }].`,
       userPrompt: JSON.stringify(brief),
       schema: MultiLayerSvgBatchSchema,
-      timeoutMs: 75_000,
+      timeoutMs: 85_000,
       maxOutputTokens: 16384,
-      temperature: 0.45,
+      temperature: 0.42,
     });
 
     const item = data.illustrations.find((it) => it.sceneId === s.id) ?? data.illustrations[0];
@@ -1274,19 +1397,26 @@ Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg
     const [envRes, subRes] = await Promise.all([
       generateStructuredJson({
         model: svgModel,
-        systemPrompt: `Eres Director de Escenarios SVG (viewBox="${viewBox}"). Genera ÚNICAMENTE las 3 capas de ambiente (sceneBackgroundSvg 14-22 primitivas, midgroundSvg 18-32 primitivas transparente, foregroundSvg 6-10 primitivas transparente) fieles a "${brief.spokenScriptSlice}" y ${JSON.stringify(visualBible?.settings ?? [])}. Estilo: ${styleDirective}.`,
+        excludeLite: true,
+        systemPrompt: `Eres Director de Escenarios SVG (viewBox="${viewBox}"). ${creatorBriefLine}
+Genera ÚNICAMENTE las 3 capas de ambiente (sceneBackgroundSvg 12-20 primitivas, midgroundSvg 16-30 primitivas >=900 chars transparente, foregroundSvg 6-10 primitivas transparente) fieles a "${brief.spokenScriptSlice}" y ${serializedBible}. Estilo: ${styleDirective}.`,
         userPrompt: JSON.stringify(brief),
         schema: SplitEnvironmentLayersSchema,
-        timeoutMs: 55_000,
+        timeoutMs: 65_000,
         maxOutputTokens: 10240,
         temperature: 0.4,
       }).catch(() => null),
       generateStructuredJson({
         model: svgModel,
-        systemPrompt: `Eres Ilustrador Principal SVG (viewBox="${viewBox}", fondo TRANSPARENTE). Dibuja únicamente "svgMarkup" (24-44 primitivas detalladas + >=3 <animateTransform>/<animate>) para "${brief.spokenScriptSlice}". ${layoutGuide} ${brief.svgCueReveals.length > 0 ? `Usa <g id="cue-1"> para elementos ligados a "${brief.svgCueReveals[0]?.phrase}".` : ""}`,
+        excludeLite: true,
+        systemPrompt: `Eres Ilustrador Principal SVG Senior (viewBox="${viewBox}", fondo TRANSPARENTE). ${creatorBriefLine}
+Dibuja "svgMarkup" (24-44 primitivas detalladas, >=1600 chars + >=3 <animateTransform>/<animate> suaves de dur="2.2s..4.2s") fiel a "${brief.spokenScriptSlice}".
+BIBLIA VISUAL OBLIGATORIA (mantén personajes/colores idénticos): ${serializedBible}
+${visualAnchorHint ? `ANCLA VISUAL DE ESCENA 1: ${visualAnchorHint}` : ""}
+PROHIBIDO simplificar personas/animales en 1 triángulo, óvalo o rectángulo: dibuja anatomía completa, ojos, ropa, patas/alas/melena y objetos detallados en el foco central. ${layoutGuide} ${brief.svgCueReveals.length > 0 ? `Usa <g id="cue-1"> para elementos ligados a "${brief.svgCueReveals[0]?.phrase}".` : ""}`,
         userPrompt: JSON.stringify(brief),
         schema: SplitSubjectLayerSchema,
-        timeoutMs: 55_000,
+        timeoutMs: 65_000,
         maxOutputTokens: 10240,
         temperature: 0.4,
       }).catch(() => null),
@@ -1320,50 +1450,50 @@ Devuelve JSON con: "illustrations": [{ "sceneId": "${s.id}", "sceneBackgroundSvg
     });
   };
 
-  const CONCURRENCY = 2;
-  for (let start = 0; start < targets.length; start += CONCURRENCY) {
-    if (start > 0) {
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    const batch = targets.slice(start, start + CONCURRENCY);
-    await Promise.all(
-      batch.map(async (sc) => {
-        try {
-          await requestSvgSingle(sc);
-          let got = svgMap.get(sc.id);
-          const subShapes = countSvgPrimitives(got?.subject);
-          const subAnims = countSvgInternalAnimations(got?.subject);
-          const bgShapes = countSvgPrimitives(got?.bg);
-          const midShapes = countSvgPrimitives(got?.mid);
+  const illustrateOneScene = async (sc: ScenesStageOutput["scenes"][number]) => {
+    try {
+      await requestSvgSingle(sc);
+      let got = svgMap.get(sc.id);
+      let quality = evaluateMultiLayerSvgQuality(got, aspectRatio);
 
-          if (
-            !got?.bg ||
-            !got?.mid ||
-            !got?.subject ||
-            subShapes < 20 ||
-            subAnims < 2 ||
-            bgShapes < 10 ||
-            midShapes < 14
-          ) {
-            await new Promise((r) => setTimeout(r, 350));
-            await requestSvgSingle(
-              sc,
-              `El intento anterior tuvo pocas formas o ambiente pobre (sujeto=${subShapes} primitivas, animaciones=${subAnims}, medio=${midShapes}, fondo=${bgShapes}). Dibuja figuras completas reconocibles y un ambiente detallado fiel a "${resolveSceneIllustratorPromptText(script, sc)}" con >=24 primitivas en svgMarkup, >=18 en midgroundSvg, >=14 en sceneBackgroundSvg, usando fill="url(#...)" y >=3 <animate>/<animateTransform> reales.`,
-            );
-            got = svgMap.get(sc.id);
-            if (!got?.bg || !got?.mid || !got?.subject) {
-              await requestSplitFallback(sc);
-            }
-          }
-        } catch (err) {
-          console.warn(
-            `[multiLayerSvg] Reintentando en modo dividido para ${sc.id}:`,
-            err instanceof Error ? err.message : String(err),
-          );
-          await requestSplitFallback(sc).catch(() => null);
+      if (!quality.ok) {
+        await new Promise((r) => setTimeout(r, 600));
+        await requestSvgSingle(
+          sc,
+          `El intento anterior falló por: ${quality.reasons.join(", ")}. Dibuja figuras completas reconocibles (NO triángulos ni óvalos sueltos) centradas en la escena y un ambiente detallado fiel a "${resolveSceneIllustratorPromptText(script, sc)}" con >=24 primitivas en svgMarkup (>=1600 chars), >=16 en midgroundSvg (>=900 chars), >=10 en sceneBackgroundSvg, usando fill="url(#...)" y >=3 <animate>/<animateTransform> suaves.`,
+        );
+        got = svgMap.get(sc.id);
+        quality = evaluateMultiLayerSvgQuality(got, aspectRatio);
+        if (!quality.ok) {
+          await new Promise((r) => setTimeout(r, 600));
+          await requestSplitFallback(sc);
         }
-      }),
-    );
+      }
+    } catch (err) {
+      console.warn(
+        `[multiLayerSvg] Reintentando en modo dividido para ${sc.id}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+      await requestSplitFallback(sc).catch(() => null);
+    }
+  };
+
+  // Illustrate scene 1 first to extract color & group anchor for consistent recurring characters across remaining scenes
+  if (targets[0]) {
+    await illustrateOneScene(targets[0]);
+    const anchorLayers = svgMap.get(targets[0].id);
+    const anchor = extractVisualAnchorFromSvg(anchorLayers?.subject);
+    if (anchor.colors.length > 0 || anchor.groups.length > 0) {
+      visualAnchorHint = `paleta=${anchor.colors.join(", ")}${anchor.groups.length > 0 ? ` | grupos=<${anchor.groups.join(", ")}>` : ""}`;
+    }
+  }
+
+  const remaining = targets.slice(1);
+  const CONCURRENCY = 2;
+  for (let start = 0; start < remaining.length; start += CONCURRENCY) {
+    await new Promise((r) => setTimeout(r, 750));
+    const batch = remaining.slice(start, start + CONCURRENCY);
+    await Promise.all(batch.map((sc) => illustrateOneScene(sc)));
   }
 
   return scenes.map((s) => {

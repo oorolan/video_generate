@@ -26,6 +26,9 @@ const BrollSlotDecisionSchema = z.object({
         chapterTitle: z.string().max(60).optional(),
         action: z.enum(["keep_as_is", "web_image", "web_video", "topic_card", "stat_card"]),
         displayMode: z.enum(["pip", "cutaway"]).default("pip"),
+        subjectSide: z.enum(["left", "center", "right"]).default("center"),
+        cameraEffect: z.enum(["none", "punch_in", "slow_zoom_in", "slow_zoom_out"]).default("none"),
+        sfxCue: z.enum(["none", "whoosh", "uiSwitch", "ding"]).default("none"),
         searchQuery: z.string().max(120).default(""),
         preferEditorial: z.boolean().default(false),
         cardBadge: z.string().max(26).optional(),
@@ -35,6 +38,40 @@ const BrollSlotDecisionSchema = z.object({
     )
     .default([]),
 });
+
+function pickOppositePipPosition(
+  subjectSide: "left" | "center" | "right" | undefined,
+  slotIdx: number,
+): "left" | "right" {
+  if (subjectSide === "left") return "right";
+  if (subjectSide === "right") return "left";
+  return slotIdx % 2 === 0 ? "right" : "left";
+}
+
+function withEditorialEffects(
+  sc: ScenePlanItem,
+  opts: {
+    chapterTitle?: string;
+    cameraEffect?: "none" | "punch_in" | "slow_zoom_in" | "slow_zoom_out";
+    sfxCue?: "none" | "whoosh" | "uiSwitch" | "ding";
+  },
+): ScenePlanItem {
+  const sfx = opts.sfxCue && opts.sfxCue !== "none" ? opts.sfxCue : undefined;
+  const nextAnimation =
+    sfx || sc.animation
+      ? SceneAnimationSpecSchema.parse({
+          ...(sc.animation ?? {}),
+          sfxCue: sfx ?? sc.animation?.sfxCue,
+        })
+      : undefined;
+  return {
+    ...sc,
+    chapterTitle: opts.chapterTitle,
+    videoCameraEffect:
+      opts.cameraEffect && opts.cameraEffect !== "none" ? opts.cameraEffect : sc.videoCameraEffect,
+    animation: nextAnimation,
+  };
+}
 
 type SlotDecision = z.infer<typeof BrollSlotDecisionSchema>["slots"][number];
 
@@ -187,6 +224,16 @@ export function buildTimelineFromNarrationOnly(params: {
  * - For user camera/vlog videos, prefers non-intrusive floating PiP cards unless an
  *   explicit cinematic B-Roll cutaway is justified.
  */
+export function pickCandidateSceneIndices(total: number, maxSlots = 18): number[] {
+  const limit = Math.min(maxSlots, Math.max(0, total));
+  const step = Math.max(1, Math.floor(total / Math.max(1, limit)));
+  const out: number[] = [];
+  for (let i = 0; i < total && out.length < limit; i += step) {
+    out.push(i);
+  }
+  return out;
+}
+
 export async function enrichCustomMediaScenes(params: {
   userId: string;
   projectId: string;
@@ -198,6 +245,7 @@ export async function enrichCustomMediaScenes(params: {
   scenes: ScenePlanItem[];
   sceneAssets: ResolvedSceneAsset[];
   hasUserVisuals: boolean;
+  keyframesBySceneIdx?: Map<number, string>;
   shouldCancel?: () => Promise<boolean>;
 }): Promise<{
   scenes: ScenePlanItem[];
@@ -212,13 +260,7 @@ export async function enrichCustomMediaScenes(params: {
   const aspectRatio: ImageAspectRatio = params.config.aspectRatio;
   const geminiKey = getActiveUserKeys().geminiApiKey;
 
-  const total = params.scenes.length;
-  const maxSlots = Math.min(18, total);
-  const step = Math.max(1, Math.floor(total / Math.max(1, maxSlots)));
-  const candidateIndices: number[] = [];
-  for (let i = 0; i < total && candidateIndices.length < maxSlots; i += step) {
-    candidateIndices.push(i);
-  }
+  const candidateIndices = pickCandidateSceneIndices(params.scenes.length, 18);
 
   const slotBriefs = candidateIndices.map((scIdx, slotIdx) => {
     const sc = params.scenes[scIdx]!;
@@ -249,10 +291,36 @@ export async function enrichCustomMediaScenes(params: {
 - Usa "topic_card" o "stat_card" (preferiblemente displayMode="pip") cuando haya una PREGUNTA nueva (Q&A), cambio de tema, lista de cosas o dato interesante.`
             : `No hay video del usuario (es un video narrado / blog): asigna "web_image", "web_video", "topic_card" o "stat_card" a cada tramo según lo que se explica.`;
 
+      const inlineParts: Array<{ mimeType: string; data: string; label?: string }> = [];
+      const visualSlotOrder: number[] = [];
+      for (const brief of slotBriefs) {
+        const b64 = params.keyframesBySceneIdx?.get(brief.sceneIndex);
+        if (b64 && inlineParts.length < 16) {
+          inlineParts.push({
+            mimeType: "image/jpeg",
+            data: b64,
+            label: `Fotograma slotIndex=${brief.sceneIndex} (${brief.startSec}s)`,
+          });
+          visualSlotOrder.push(brief.sceneIndex);
+        }
+      }
+
+      const visualNote =
+        visualSlotOrder.length > 0
+          ? `
+Se adjuntan ${visualSlotOrder.length} fotogramas reales del video en orden exacto para los slotIndex: [${visualSlotOrder.join(", ")}].
+Analiza cada fotograma:
+- subjectSide: "left", "center" o "right" según dónde esté el hablante/sujeto principal (para colocar PiP al lado OPUESTO sin tapar su rostro).
+- Si la toma ya muestra texto/gráfico en pantalla o plano muy cerrado, sé más conservador con tarjetas encima.
+- cameraEffect: usa "punch_in" para enfatizar frases clave/remates, "slow_zoom_in" para explicaciones o momentos íntimos, "slow_zoom_out" para cierres/transiciones, o "none". No pongas zoom en todos; alterna con criterio de editor profesional (~40-60% de los tramos).
+- sfxCue: usa "uiSwitch" al sacar "topic_card"/"stat_card", "whoosh" en cutaways o "punch_in" importantes, "ding" en datos/estadísticas, o "none".`
+          : "";
+
       const { data } = await generateStructuredJson({
-        systemPrompt: `Eres el Director Editorial de VideoForge AI para YouTube largo y Vlogs.
+        systemPrompt: `Eres el Director Editorial y Editor Jefe de VideoForge AI para YouTube largo y Vlogs.
 PROHIBIDO buscar fotos absurdas usando palabras sueltas del habla coloquial (nunca busques "hola amigos", "poquito raro", "pero por hoy").
 ${targetGuidance}
+${visualNote}
 Reglas estrictas por campo:
 - searchQuery: consulta limpia y específica en inglés o nombre propio exacto (ej. "Canon G5X camera", "Leonardo DiCaprio", "Mexico City Metro train"). Si action es "keep_as_is", "topic_card" o "stat_card", déjalo vacío "".
 - preferEditorial: true SOLO si es un nombre propio real, personaje famoso, marca/producto específico o lugar real (Wikipedia). false para B-Roll genérico (Pexels/Pixabay/Openverse).
@@ -261,11 +329,12 @@ Reglas estrictas por campo:
         userPrompt: `Tema: ${params.topic}
 Instrucción del creador: ${params.config.narratorInstructions || ""}
 ${params.config.referenceContext ? `Contexto/Blog extraído:\n${params.config.referenceContext.slice(0, 4500)}` : ""}
-Tramos del video:
+${visualSlotOrder.length > 0 ? `Fotogramas reales adjuntos para slotIndex: [${visualSlotOrder.join(", ")}]\n` : ""}Tramos del video:
 ${JSON.stringify(slotBriefs)}`,
         schema: BrollSlotDecisionSchema,
-        timeoutMs: 60_000,
-        maxOutputTokens: 4096,
+        inlineParts: inlineParts.length > 0 ? inlineParts : undefined,
+        timeoutMs: 75_000,
+        maxOutputTokens: 6144,
       });
 
       for (const s of data.slots) {
@@ -292,6 +361,9 @@ ${JSON.stringify(slotBriefs)}`,
             : undefined,
         action: params.hasUserVisuals ? "keep_as_is" : "topic_card",
         displayMode: params.hasUserVisuals ? "pip" : "cutaway",
+        subjectSide: "center",
+        cameraEffect: "none",
+        sfxCue: "none",
         searchQuery: "",
         preferEditorial: false,
         cardBadge: params.hasUserVisuals ? undefined : `BLOQUE ${brief.slotIndex + 1}`,
@@ -308,6 +380,9 @@ ${JSON.stringify(slotBriefs)}`,
       chapterTitle?: string;
       action: SlotDecision["action"];
       displayMode: "pip" | "cutaway";
+      subjectSide?: "left" | "center" | "right";
+      cameraEffect?: "none" | "punch_in" | "slow_zoom_in" | "slow_zoom_out";
+      sfxCue?: "none" | "whoosh" | "uiSwitch" | "ding";
       downloadedUri?: string;
       downloadedType?: "image" | "video";
       source?: "pexels" | "pixabay" | "openverse" | "wikimedia";
@@ -327,11 +402,14 @@ ${JSON.stringify(slotBriefs)}`,
       batch.map(async (brief) => {
         const dec = decisions.get(brief.slotIndex);
         if (!dec || dec.action === "keep_as_is") {
-          if (dec?.chapterTitle) {
+          if (dec && (dec.chapterTitle || dec.cameraEffect !== "none" || dec.sfxCue !== "none")) {
             resolvedBySceneIdx.set(brief.sceneIndex, {
               chapterTitle: dec.chapterTitle,
               action: "keep_as_is",
               displayMode: "pip",
+              subjectSide: dec.subjectSide,
+              cameraEffect: dec.cameraEffect,
+              sfxCue: dec.sfxCue,
             });
           }
           return;
@@ -355,6 +433,9 @@ ${JSON.stringify(slotBriefs)}`,
             chapterTitle: dec.chapterTitle,
             action: dec.action,
             displayMode: params.hasUserVisuals ? "pip" : dec.displayMode,
+            subjectSide: dec.subjectSide,
+            cameraEffect: dec.cameraEffect,
+            sfxCue: dec.sfxCue !== "none" ? dec.sfxCue : "uiSwitch",
             svgMarkup: scopedSvg,
             cardTitle: dec.cardBadge || cleanTitle,
             cardCaption: dec.cardPoints[0] || undefined,
@@ -386,6 +467,9 @@ ${JSON.stringify(slotBriefs)}`,
                 chapterTitle: dec.chapterTitle,
                 action: found.assetType === "video" ? "web_video" : "web_image",
                 displayMode: params.hasUserVisuals && found.assetType === "image" ? "pip" : dec.displayMode,
+                subjectSide: dec.subjectSide,
+                cameraEffect: dec.cameraEffect,
+                sfxCue: dec.sfxCue !== "none" ? dec.sfxCue : "whoosh",
                 downloadedUri: localUri,
                 downloadedType: found.assetType,
                 source: found.source,
@@ -411,14 +495,20 @@ ${JSON.stringify(slotBriefs)}`,
               chapterTitle: dec.chapterTitle,
               action: "topic_card",
               displayMode: "pip",
+              subjectSide: dec.subjectSide,
+              cameraEffect: dec.cameraEffect,
+              sfxCue: dec.sfxCue !== "none" ? dec.sfxCue : "uiSwitch",
               svgMarkup: cleanSvg,
               cardTitle: dec.cardTitle,
             });
-          } else if (dec.chapterTitle) {
+          } else if (dec.chapterTitle || dec.cameraEffect !== "none" || dec.sfxCue !== "none") {
             resolvedBySceneIdx.set(brief.sceneIndex, {
               chapterTitle: dec.chapterTitle,
               action: "keep_as_is",
               displayMode: "pip",
+              subjectSide: dec.subjectSide,
+              cameraEffect: dec.cameraEffect,
+              sfxCue: dec.sfxCue,
             });
           }
           return;
@@ -434,6 +524,9 @@ ${JSON.stringify(slotBriefs)}`,
           chapterTitle: dec.chapterTitle,
           action: "topic_card",
           displayMode: "cutaway",
+          subjectSide: dec.subjectSide,
+          cameraEffect: dec.cameraEffect,
+          sfxCue: dec.sfxCue !== "none" ? dec.sfxCue : "uiSwitch",
           svgMarkup: fallbackSvg,
           cardTitle: dec.cardTitle || params.topic,
         });
@@ -455,15 +548,18 @@ ${JSON.stringify(slotBriefs)}`,
     }
 
     if (!enr || enr.action === "keep_as_is") {
-      nextScenes.push({
-        ...sc,
-        chapterTitle: params.config.generateChapters ? enr?.chapterTitle ?? sc.chapterTitle : undefined,
-      });
+      nextScenes.push(
+        withEditorialEffects(sc, {
+          chapterTitle: params.config.generateChapters ? enr?.chapterTitle ?? sc.chapterTitle : undefined,
+          cameraEffect: enr?.cameraEffect,
+          sfxCue: enr?.sfxCue,
+        }),
+      );
       if (asset) nextAssets.push(asset);
       continue;
     }
 
-    const pos = i % 2 === 0 ? ("right" as const) : ("left" as const);
+    const pos = pickOppositePipPosition(enr.subjectSide, i);
     const isCardAction = enr.action === "topic_card" || enr.action === "stat_card";
     const pipCard = isCardAction
       ? {
@@ -484,8 +580,11 @@ ${JSON.stringify(slotBriefs)}`,
     // Keep speaker/user clip visible + overlay sleek PiP card when mode is pip_overlay or decision prefers pip
     if ((mode === "pip_overlay" || enr.displayMode === "pip") && params.hasUserVisuals && asset) {
       nextScenes.push({
-        ...sc,
-        chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
+        ...withEditorialEffects(sc, {
+          chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
+          cameraEffect: enr.cameraEffect,
+          sfxCue: enr.sfxCue,
+        }),
         pipCard,
       });
       nextAssets.push(asset);
@@ -495,13 +594,17 @@ ${JSON.stringify(slotBriefs)}`,
     // Pure narration/blog (no user footage): full-frame visual or SVG editorial scene
     if (!params.hasUserVisuals) {
       const updatedId = sc.id;
+      const baseNarrationScene = withEditorialEffects(sc, {
+        chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
+        cameraEffect: enr.cameraEffect,
+        sfxCue: enr.sfxCue,
+      });
       if (isCardAction) {
         nextScenes.push({
-          ...sc,
-          chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
+          ...baseNarrationScene,
           visualType: "ai_image",
           animation: SceneAnimationSpecSchema.parse({
-            ...(sc.animation ?? {}),
+            ...(baseNarrationScene.animation ?? {}),
             visualStyle: "flat_vector",
             sceneBackgroundSvg: `<svg viewBox="0 0 ${aspectRatio === "16:9" ? "1920 1080" : "1080 1920"}"><rect width="100%" height="100%" fill="#0b1120"/></svg>`,
             svgMarkup: enr.svgMarkup,
@@ -516,8 +619,7 @@ ${JSON.stringify(slotBriefs)}`,
         });
       } else {
         nextScenes.push({
-          ...sc,
-          chapterTitle: params.config.generateChapters ? enr.chapterTitle : undefined,
+          ...baseNarrationScene,
           visualType: enr.downloadedType === "video" ? "stock_video" : "ai_image",
         });
         nextAssets.push({
@@ -558,21 +660,30 @@ ${JSON.stringify(slotBriefs)}`,
       });
 
       const idB = `${sc.id}-broll`;
+      const cutawayScene = withEditorialEffects(
+        {
+          ...sc,
+          id: idB,
+          startSec: cutStart,
+          endSec: cutEnd,
+          visualType: isCardAction || enr.downloadedType !== "video" ? "ai_image" : "stock_video",
+          transition: "fade",
+        },
+        {
+          cameraEffect: enr.cameraEffect,
+          sfxCue: enr.sfxCue,
+        },
+      );
       nextScenes.push({
-        ...sc,
-        id: idB,
-        startSec: cutStart,
-        endSec: cutEnd,
-        visualType: isCardAction || enr.downloadedType !== "video" ? "ai_image" : "stock_video",
-        transition: "fade",
+        ...cutawayScene,
         animation: isCardAction
           ? SceneAnimationSpecSchema.parse({
-              ...(sc.animation ?? {}),
+              ...(cutawayScene.animation ?? {}),
               visualStyle: "flat_vector",
               sceneBackgroundSvg: `<svg viewBox="0 0 ${aspectRatio === "16:9" ? "1920 1080" : "1080 1920"}"><rect width="100%" height="100%" fill="#0b1120"/></svg>`,
               svgMarkup: enr.svgMarkup,
             })
-          : sc.animation,
+          : cutawayScene.animation,
       });
       nextAssets.push(
         isCardAction

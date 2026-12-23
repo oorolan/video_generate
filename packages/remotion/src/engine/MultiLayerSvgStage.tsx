@@ -186,18 +186,16 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
   const enter = spring({
     frame,
     fps,
-    config: { damping: 14, stiffness: 145, mass: 0.75 },
+    config: { damping: 18, stiffness: 135, mass: 0.85 },
   });
   const triggerElapsed = frame - Math.max(0, triggerOffsetFrames);
   const triggerPulse =
-    triggerOffsetFrames > 0 && triggerElapsed >= 0 && triggerElapsed <= 16
-      ? Math.sin((triggerElapsed / 16) * Math.PI) * 0.055
+    triggerOffsetFrames > 0 && triggerElapsed >= 0 && triggerElapsed <= 14
+      ? Math.sin((triggerElapsed / 14) * Math.PI) * 0.025
       : 0;
-  const bgSlowZoom = interpolate(frame, [0, Math.max(60, durationInFrames)], [1.04, 1.12], {
+  const bgSlowZoom = interpolate(frame, [0, Math.max(90, durationInFrames)], [1.01, 1.05], {
     extrapolateRight: "clamp",
   });
-  const midSway = Math.sin(frame / 20) * 8;
-  const fgDrift = Math.sin(frame / 18) * 10;
 
   let subDx = 0;
   let subDy = 0;
@@ -206,57 +204,62 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
 
   switch (svgMotion) {
     case "float":
-      subDy = Math.sin(frame / 15) * 16;
-      subDx = Math.cos(frame / 22) * 8;
-      subScale = 0.92 + enter * 0.08 + triggerPulse;
+      subDy = Math.sin(frame / 34) * 5;
+      subDx = 0;
+      subScale = 0.96 + enter * 0.04 + triggerPulse;
       subOpacity = enter;
       break;
     case "walk_bob":
-      subDx = interpolate(frame, [0, Math.max(30, durationInFrames)], [-24, 24]);
-      subDy = -Math.abs(Math.sin(frame * 0.25)) * 14;
-      subScale = 0.93 + enter * 0.07 + triggerPulse;
+      subDx = interpolate(frame, [0, Math.max(40, durationInFrames)], [-10, 10], {
+        extrapolateRight: "clamp",
+      });
+      subDy = -Math.abs(Math.sin(frame * 0.14)) * 5;
+      subScale = 0.96 + enter * 0.04 + triggerPulse;
       subOpacity = enter;
       break;
     case "pulse":
-      subScale = (0.92 + enter * 0.08) * (1 + Math.sin(frame * 0.19) * 0.038 + triggerPulse);
-      subDy = Math.sin(frame / 18) * 6;
+      subScale = (0.96 + enter * 0.04) * (1 + Math.sin(frame * 0.09) * 0.016 + triggerPulse);
+      subDy = Math.sin(frame / 34) * 3;
       subOpacity = enter;
       break;
-    case "shake":
-      subDx = noise2D("sub-sx", frame * 0.55, 1) * 12;
-      subDy = noise2D("sub-sy", frame * 0.55, 2) * 12;
-      subScale = 0.95 + enter * 0.05 + triggerPulse;
+    case "shake": {
+      // Micro-emphasis in the first 12 frames only; never shake across the whole scene
+      const impactDecay = frame < 12 ? 1 - frame / 12 : 0;
+      subDx = noise2D("sub-sx", frame * 0.4, 1) * 3.5 * impactDecay;
+      subDy = noise2D("sub-sy", frame * 0.4, 2) * 3.5 * impactDecay;
+      subScale = 0.97 + enter * 0.03 + triggerPulse;
       subOpacity = enter;
       break;
+    }
     case "none":
       subScale = 1 + triggerPulse;
       subOpacity = 1;
       break;
     case "hero_entrance":
     default:
-      subDy = (1 - enter) * 44 + Math.sin(frame / 16) * 7;
-      subScale = (0.86 + enter * 0.14) * (1 + Math.sin(frame / 20) * 0.014 + triggerPulse);
+      subDy = (1 - enter) * 24;
+      subScale = 0.94 + enter * 0.06 + triggerPulse;
       subOpacity = enter;
       break;
   }
 
   return (
     <div ref={stageRef} style={{ position: "absolute", inset: 0, overflow: "hidden", backgroundColor: "#070b1a" }}>
-      {/* Layer 1 (0.2x parallax): Sky, walls, distant terrain, lighting & atmosphere */}
+      {/* Layer 1 (0.1x parallax): Sky, walls, distant terrain, lighting & atmosphere */}
       {cleanBg && (
         <AbsoluteFill
           style={{
-            transform: `translate3d(${camPanX * 0.14 + shakeX * 0.25}px, ${camTiltY * 0.1 + shakeY * 0.25}px, 0) scale(${bgSlowZoom})`,
+            transform: `translate3d(${(camPanX * 0.08 + shakeX * 0.15).toFixed(2)}px, ${(camTiltY * 0.06 + shakeY * 0.15).toFixed(2)}px, 0) scale(${bgSlowZoom.toFixed(4)})`,
           }}
           dangerouslySetInnerHTML={{ __html: cleanBg }}
         />
       )}
 
-      {/* Layer 2 (0.55x parallax): Midground setting, architecture, furniture, room */}
+      {/* Layer 2 (0.2x parallax): Midground setting, architecture, furniture, room */}
       {cleanMid && (
         <AbsoluteFill
           style={{
-            transform: `translate3d(${camPanX * 0.32 + shakeX * 0.55 + midSway}px, ${camTiltY * 0.22 + shakeY * 0.55 + Math.cos(frame / 24) * 4}px, 0) scale(${1 + (camZoom - 1) * 0.35})`,
+            transform: `translate3d(${(camPanX * 0.18 + shakeX * 0.3).toFixed(2)}px, ${(camTiltY * 0.12 + shakeY * 0.3).toFixed(2)}px, 0) scale(${(1 + (camZoom - 1) * 0.25).toFixed(4)})`,
             zIndex: 8,
           }}
           dangerouslySetInnerHTML={{ __html: cleanMid }}
@@ -272,11 +275,11 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
         }}
       />
 
-      {/* Layer 3 (1.0x parallax): Script characters & primary subjects (transparent bg, no card box) */}
+      {/* Layer 3 (0.35x parallax): Script characters & primary subjects (transparent bg, no card box) */}
       {cleanSubject && (
         <AbsoluteFill
           style={{
-            transform: `translate3d(${camPanX * 0.5 + shakeX + subDx}px, ${camTiltY * 0.35 + shakeY + subDy}px, 0) rotate(${rollDeg}deg) scale(${(1 + (camZoom - 1) * 0.55) * subScale})`,
+            transform: `translate3d(${(camPanX * 0.28 + shakeX * 0.5 + subDx).toFixed(2)}px, ${(camTiltY * 0.2 + shakeY * 0.5 + subDy).toFixed(2)}px, 0) rotate(${rollDeg}deg) scale(${((1 + (camZoom - 1) * 0.4) * subScale).toFixed(4)})`,
             opacity: subOpacity,
             filter: "drop-shadow(0 18px 30px rgba(2, 6, 23, 0.45))",
             zIndex: 14,
@@ -285,13 +288,13 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
         />
       )}
 
-      {/* Layer 4 (1.28x parallax): Blurred foreground framing silhouettes & near depth props */}
+      {/* Layer 4 (0.5x parallax): Blurred foreground framing silhouettes & near depth props */}
       {cleanFg && (
         <AbsoluteFill
           style={{
-            transform: `translate3d(${camPanX * 0.72 + shakeX * 1.2}px, ${camTiltY * 0.48 + shakeY * 1.2 + fgDrift}px, 0) scale(${1 + (camZoom - 1) * 0.72})`,
+            transform: `translate3d(${(camPanX * 0.42 + shakeX * 0.65).toFixed(2)}px, ${(camTiltY * 0.28 + shakeY * 0.65).toFixed(2)}px, 0) scale(${(1 + (camZoom - 1) * 0.5).toFixed(4)})`,
             filter: "blur(2px)",
-            opacity: 0.92,
+            opacity: 0.9,
             zIndex: 18,
             pointerEvents: "none",
           }}

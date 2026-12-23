@@ -14,6 +14,7 @@ import {
   type TemplateId,
   type UploadedMediaItem,
   type VoiceSubtitlesStageOutput,
+  type WordTiming,
 } from "@video-gen/shared";
 import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
 import {
@@ -23,13 +24,16 @@ import {
 import {
   buildTimelineFromNarrationOnly,
   enrichCustomMediaScenes,
+  pickCandidateSceneIndices,
   type ChapterMarker,
 } from "./agents/webBrollDirectorAgent.js";
 import {
   buildCleanedTrimmedMedia,
   buildMasterAudioFromClips,
   detectSpokenSegmentsWithFfmpeg,
+  detectVisualSceneCuts,
   extractAudioChunksForStt,
+  extractVisualKeyframesBase64,
   probeMediaFileWithFfmpeg,
   transcribeAudioChunksToWords,
 } from "./media/localMediaProcessor.js";
@@ -83,11 +87,103 @@ const PALETTES: Array<[string, string]> = [
   ["#1e1b4b", "#1d4ed8"],
 ];
 
-function buildVisualTimelineFromMedia(params: {
+/** Resolves adaptive output resolution: avoids upscaling 360p/480p/720p footage to 1080p unless explicitly requested. */
+export function resolveAdaptiveCustomResolution(params: {
+  rawConfig: Record<string, unknown> | undefined;
+  configuredResolution: ProjectConfig["resolution"];
+  visuals: Array<{ width?: number; height?: number }>;
+}): ProjectConfig["resolution"] {
+  const explicitResolution =
+    typeof params.rawConfig?.resolution === "string" &&
+    params.rawConfig.resolution.trim().length > 0;
+  if (explicitResolution || params.visuals.length === 0) {
+    return params.configuredResolution;
+  }
+  const knownDims = params.visuals.filter(
+    (v) => (v.width ?? 0) > 0 && (v.height ?? 0) > 0,
+  );
+  if (knownDims.length === 0) {
+    return params.configuredResolution;
+  }
+  const allHd720OrSmaller = knownDims.every(
+    (v) => Math.max(v.width ?? 0, v.height ?? 0) <= 1280,
+  );
+  return allHd720OrSmaller ? "720p" : params.configuredResolution;
+}
+
+function pickNaturalSegmentDuration(params: {
+  localOffset: number;
+  remainingDur: number;
+  windowStartGlobalSec: number;
+  sceneCuts: number[];
+  words?: WordTiming[];
+  minSec?: number;
+  targetSec?: number;
+  maxSec?: number;
+}): number {
+  const minSec = params.minSec ?? 14;
+  const targetSec = params.targetSec ?? 22;
+  const maxSec = params.maxSec ?? 32;
+  if (params.remainingDur <= maxSec) {
+    return params.remainingDur;
+  }
+  const lo = params.localOffset + minSec;
+  const hi = Math.min(params.localOffset + maxSec, params.localOffset + params.remainingDur - 6);
+  if (hi <= lo) {
+    return Math.min(targetSec, params.remainingDur);
+  }
+  const ideal = params.localOffset + targetSec;
+
+  // 1. Prefer an actual visual camera cut near our ideal beat duration
+  const cutCandidates = params.sceneCuts.filter((t) => t >= lo && t <= hi);
+  if (cutCandidates.length > 0) {
+    const bestCut = cutCandidates.reduce((best, cur) =>
+      Math.abs(cur - ideal) < Math.abs(best - ideal) ? cur : best,
+    );
+    return Number((bestCut - params.localOffset).toFixed(3));
+  }
+
+  // 2. Otherwise align cut to sentence ending punctuation or largest speech pause
+  if (params.words && params.words.length > 1) {
+    const globalLo = params.windowStartGlobalSec + minSec;
+    const globalHi = params.windowStartGlobalSec + (hi - params.localOffset);
+    let bestBoundaryGlobal: number | undefined;
+    let bestScore = -Infinity;
+
+    for (let wIdx = 0; wIdx < params.words.length - 1; wIdx++) {
+      const w = params.words[wIdx]!;
+      const next = params.words[wIdx + 1]!;
+      const wEndSec = w.endMs / 1000;
+      const nextStartSec = next.startMs / 1000;
+      const boundary = (wEndSec + nextStartSec) / 2;
+      if (boundary < globalLo || boundary > globalHi) continue;
+      const endsSentence = /[.!?…]$/.test(w.word.trim());
+      const gap = Math.max(0, nextStartSec - wEndSec);
+      const distPenalty = Math.abs(boundary - (params.windowStartGlobalSec + targetSec)) * 0.08;
+      const score = (endsSentence ? 5 : 0) + gap * 4 - distPenalty;
+      if (score > bestScore) {
+        bestScore = score;
+        bestBoundaryGlobal = boundary;
+      }
+    }
+
+    if (bestBoundaryGlobal !== undefined) {
+      return Number(
+        Math.max(minSec, Math.min(maxSec, bestBoundaryGlobal - params.windowStartGlobalSec)).toFixed(3),
+      );
+    }
+  }
+
+  return targetSec;
+}
+
+export function buildVisualTimelineFromMedia(params: {
   visuals: ProbedVisualItem[];
   totalDurationSec: number;
   strictVideoLengths: boolean;
   templateId: TemplateId;
+  words?: WordTiming[];
+  sceneCutTimesByVisual?: Map<number, number[]>;
 }): {
   scenes: ScenesStageOutput["scenes"];
   sceneAssets: ResolvedSceneAsset[];
@@ -104,12 +200,26 @@ function buildVisualTimelineFromMedia(params: {
 
   if (params.strictVideoLengths) {
     // Keep exact sequence & clip lengths when preserving original video speech sync
-    for (const v of params.visuals) {
+    for (let vIdx = 0; vIdx < params.visuals.length; vIdx++) {
+      const v = params.visuals[vIdx]!;
       const totalClipDur = v.item.kind === "image" ? Math.max(4, v.durationSec || 6) : Math.max(0.5, v.durationSec);
-      const chunkMaxSec = 45;
+      const sceneCuts = params.sceneCutTimesByVisual?.get(vIdx) ?? [];
       let localOffset = 0;
       while (localOffset < totalClipDur - 0.05) {
-        const segDur = Math.min(chunkMaxSec, totalClipDur - localOffset);
+        const remainingDur = totalClipDur - localOffset;
+        const segDur =
+          v.item.kind === "video"
+            ? Math.min(
+                remainingDur,
+                pickNaturalSegmentDuration({
+                  localOffset,
+                  remainingDur,
+                  windowStartGlobalSec: cursorSec,
+                  sceneCuts,
+                  words: params.words,
+                }),
+              )
+            : Math.min(45, remainingDur);
         const id = `media-${++sceneIdx}`;
         const startSec = Number(cursorSec.toFixed(3));
         const endSec = Number((cursorSec + segDur).toFixed(3));
@@ -626,12 +736,35 @@ export async function runCustomMediaPipeline(params: {
     let assetsOut: AssetsStageOutput;
     let chapters: ChapterMarker[] = [];
 
+    const sceneCutTimesByVisual = new Map<number, number[]>();
+    if (probedVisuals.length > 0 && effectiveAudioMode === "original_video_audio") {
+      const cutDetections = await Promise.all(
+        probedVisuals.map(async (v, idx) => {
+          if (v.item.kind !== "video" || v.durationSec < 20) {
+            return { idx, cuts: [] as number[] };
+          }
+          const cuts = await detectVisualSceneCuts({
+            absPath: v.absPath,
+            durationSec: v.durationSec,
+          }).catch(() => [] as number[]);
+          return { idx, cuts };
+        }),
+      );
+      for (const { idx, cuts } of cutDetections) {
+        if (cuts.length > 0) {
+          sceneCutTimesByVisual.set(idx, cuts);
+        }
+      }
+    }
+
     if (probedVisuals.length > 0) {
       const timeline = buildVisualTimelineFromMedia({
         visuals: probedVisuals,
         totalDurationSec: voiceOut.audioDurationSec,
         strictVideoLengths: effectiveAudioMode === "original_video_audio",
         templateId: project.template_id,
+        words: voiceOut.words,
+        sceneCutTimesByVisual,
       });
       scenesOut = {
         templateId: project.template_id,
@@ -671,11 +804,46 @@ export async function runCustomMediaPipeline(params: {
       };
     }
 
+    let keyframesBySceneIdx: Map<number, string> | undefined;
+    if (probedVisuals.length > 0 && config.visualEnrichmentMode !== "none") {
+      const visualByUri = new Map(probedVisuals.map((v) => [v.item.localUri, v] as const));
+      const candidateSlots = pickCandidateSceneIndices(scenesOut.scenes.length, 16)
+        .map((sceneIdx) => {
+          const sc = scenesOut.scenes[sceneIdx];
+          const asset = sc ? assetsOut.sceneAssets.find((a) => a.sceneId === sc.id) : undefined;
+          const v = asset ? visualByUri.get(asset.url) : undefined;
+          if (!sc || !asset || !v || (v.item.kind !== "video" && v.item.kind !== "image")) return null;
+          const visualKind: "video" | "image" = v.item.kind === "video" ? "video" : "image";
+          const t0 = asset.trimStartSec ?? 0;
+          const t1 = asset.trimEndSec ?? Math.max(t0 + 1, sc.endSec - sc.startSec);
+          const atSec = visualKind === "video" ? Number(((t0 + t1) / 2).toFixed(2)) : 0;
+          return {
+            slotIndex: sceneIdx,
+            absPath: v.absPath,
+            kind: visualKind,
+            atSec,
+          };
+        })
+        .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+      if (candidateSlots.length > 0) {
+        await logJob(
+          job.id,
+          50,
+          `Analizando ${candidateSlots.length} fotogramas reales del video para edición inteligente...`,
+        );
+        keyframesBySceneIdx = await extractVisualKeyframesBase64({
+          slots: candidateSlots,
+          outDir: path.join(workDir, "keyframes"),
+        }).catch(() => undefined);
+      }
+    }
+
     if (probedVisuals.length === 0 || config.visualEnrichmentMode !== "none") {
       await logJob(
         job.id,
         52,
-        `Agente buscando imágenes reales de internet y creando SVGs (${config.visualEnrichmentMode})...`,
+        `Director multimodal evaluando fotogramas, cámara y apoyos (${config.visualEnrichmentMode})...`,
       );
       const enriched = await enrichCustomMediaScenes({
         userId: project.user_id,
@@ -688,6 +856,7 @@ export async function runCustomMediaPipeline(params: {
         scenes: scenesOut.scenes,
         sceneAssets: assetsOut.sceneAssets,
         hasUserVisuals: probedVisuals.length > 0,
+        keyframesBySceneIdx,
         shouldCancel: () => isJobCancelled(job.id),
       });
       scenesOut = { ...scenesOut, scenes: enriched.scenes };
@@ -724,10 +893,27 @@ export async function runCustomMediaPipeline(params: {
     });
 
     await throwIfJobCancelled(job.id);
+    const adaptiveResolution = resolveAdaptiveCustomResolution({
+      rawConfig: project.config,
+      configuredResolution: config.resolution,
+      visuals: probedVisuals,
+    });
+    const renderConfig =
+      adaptiveResolution === config.resolution
+        ? config
+        : { ...config, resolution: adaptiveResolution };
+    if (adaptiveResolution !== config.resolution) {
+      await logJob(
+        job.id,
+        58,
+        `Resolución adaptativa ajustada a ${adaptiveResolution} según tus clips subidos para renderizar sin pérdida y mucho más rápido.`,
+      );
+    }
+
     const remotionProps = params.buildProps({
       title: scriptOut.title || project.title,
       templateId: project.template_id,
-      config,
+      config: renderConfig,
       scenesPlan: scenesOut,
       assets: assetsOut,
       voice: voiceOut,

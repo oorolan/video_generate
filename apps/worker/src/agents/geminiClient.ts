@@ -80,24 +80,37 @@ function summarizeSchemaError(err: unknown): string {
 export function buildGeminiCandidateModels(
   primaryModel?: string,
   availableModels?: string[],
+  options?: { excludeLite?: boolean },
 ): string[] {
-  const base = Array.from(
-    new Set([
-      ...(primaryModel ? [primaryModel] : []),
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite",
-      "gemini-3.1-flash-lite",
-      "gemini-3.5-flash-lite",
-      "gemini-3.1-flash-lite-preview",
-      "gemini-flash-lite-latest",
-      "gemini-3-flash-preview",
-      "gemini-flash-latest",
-    ]),
-  );
+  const baseList = options?.excludeLite
+    ? [
+        ...(primaryModel ? [primaryModel] : []),
+        "gemini-3.5-flash",
+        "gemini-2.5-flash",
+        "gemini-3-flash-preview",
+        "gemini-flash-latest",
+      ]
+    : [
+        ...(primaryModel ? [primaryModel] : []),
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-3.5-flash-lite",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-flash-lite-latest",
+        "gemini-3-flash-preview",
+        "gemini-flash-latest",
+      ];
+  const base = Array.from(new Set(baseList));
   if (!availableModels || availableModels.length === 0) return base;
   const avail = new Set(availableModels);
   const filtered = base.filter((m) => avail.has(m) || m === primaryModel);
-  return filtered.length > 0 ? filtered : base;
+  if (filtered.length > 0) return filtered;
+  if (options?.excludeLite) {
+    const nonLite = availableModels.filter((m) => !m.includes("lite"));
+    if (nonLite.length > 0) return nonLite;
+  }
+  return base;
 }
 
 export async function generateStructuredJson<T>(params: {
@@ -105,10 +118,12 @@ export async function generateStructuredJson<T>(params: {
   userPrompt: string;
   schema: z.ZodType<T, z.ZodTypeDef, unknown>;
   model?: string;
+  excludeLite?: boolean;
   useSearchGrounding?: boolean;
   timeoutMs?: number;
   maxOutputTokens?: number;
   temperature?: number;
+  inlineParts?: Array<{ mimeType: string; data: string; label?: string }>;
   preprocess?: (raw: unknown) => unknown;
 }): Promise<{ data: T; groundingSources: Array<{ title: string; url?: string }> }> {
   const ai = getGeminiClient();
@@ -118,7 +133,9 @@ export async function generateStructuredJson<T>(params: {
     if (discovered.length > 0) activeKeys.geminiAvailableModels = discovered;
   }
   const primaryModel = params.model || activeKeys.geminiModel;
-  const allCandidates = buildGeminiCandidateModels(primaryModel, activeKeys.geminiAvailableModels);
+  const allCandidates = buildGeminiCandidateModels(primaryModel, activeKeys.geminiAvailableModels, {
+    excludeLite: params.excludeLite,
+  });
 
   let allowGrounding = Boolean(params.useSearchGrounding);
   let jsonParseError: unknown = null;
@@ -158,9 +175,24 @@ export async function generateStructuredJson<T>(params: {
     let response;
     try {
       const requestTimeoutMs = params.timeoutMs ?? (allowGrounding ? 75_000 : 60_000);
+      const contents =
+        params.inlineParts && params.inlineParts.length > 0
+          ? [
+              {
+                role: "user" as const,
+                parts: [
+                  ...params.inlineParts.flatMap((part) => [
+                    ...(part.label ? [{ text: part.label }] : []),
+                    { inlineData: { mimeType: part.mimeType, data: part.data } },
+                  ]),
+                  { text: promptWithHint },
+                ],
+              },
+            ]
+          : promptWithHint;
       response = await ai.models.generateContent({
         model: activeModel,
-        contents: promptWithHint,
+        contents,
         config: {
           abortSignal: AbortSignal.timeout(requestTimeoutMs),
           systemInstruction: params.systemPrompt,

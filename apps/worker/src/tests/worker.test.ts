@@ -1,14 +1,23 @@
+import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ProjectConfigSchema, ScenesStageOutputSchema, buildLocalAssetUri, validateSemanticScenePlan } from "@video-gen/shared";
+import {
+  buildVisualTimelineFromMedia,
+  resolveAdaptiveCustomResolution,
+} from "../customMediaPipeline.js";
 import { buildRemotionProps } from "../orchestrator.js";
 import { createAsyncSemaphore } from "../concurrency.js";
 import {
   buildCleanedTrimmedMedia,
   detectSpokenSegmentsWithFfmpeg,
+  detectVisualSceneCuts,
+  extractVisualKeyframesBase64,
+  parseSceneCutTimestamps,
   parseSilenceIntervalsFromFfmpeg,
   probeMediaFileWithFfmpeg,
   startLocalMediaBridgeForProps,
@@ -18,6 +27,7 @@ import {
   buildEditorialVectorCard,
   buildTimelineFromNarrationOnly,
   enrichCustomMediaScenes,
+  pickCandidateSceneIndices,
 } from "../agents/webBrollDirectorAgent.js";
 import { estimateWordTimings } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
@@ -33,6 +43,9 @@ import {
   buildPureSvgSceneAsset,
   buildSvgStyleDirective,
   clampScenePlanCount,
+  evaluateMultiLayerSvgQuality,
+  extractVisualAnchorFromSvg,
+  normalizeSceneRaw,
   resolveSceneIllustratorPromptText,
 } from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
@@ -1698,4 +1711,254 @@ test("createAsyncSemaphore serializes heavy renders and aborts waiting cancelled
       }),
     /JOB_CANCELLED_BY_USER/,
   );
+});
+
+const execFileAsync = promisify(execFile);
+
+test("parseSceneCutTimestamps, detectVisualSceneCuts, and extractVisualKeyframesBase64 work with FFmpeg", async () => {
+  const parsed = parseSceneCutTimestamps(
+    "[Parsed_showinfo_2 @ 000] n: 0 pts: 2000 pts_time:2.004 pos:12345 iskey:1\n[Parsed_showinfo_2 @ 000] n: 1 pts: 8000 pts_time:8.5 pos:222",
+    20,
+  );
+  assert.deepEqual(parsed, [2, 8.5]);
+
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "vf-cuts-test-"));
+  try {
+    const ffmpeg = resolveFfmpegPath();
+    const clipA = path.join(tmpDir, "a.mp4");
+    const clipB = path.join(tmpDir, "b.mp4");
+    const merged = path.join(tmpDir, "merged.mp4");
+
+    await execFileAsync(ffmpeg, [
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=#0f172a:s=320x180:d=3.0",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      clipA,
+    ]);
+    await execFileAsync(ffmpeg, [
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=#facc15:s=320x180:d=3.0",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      clipB,
+    ]);
+    await execFileAsync(ffmpeg, [
+      "-y",
+      "-i",
+      clipA,
+      "-i",
+      clipB,
+      "-filter_complex",
+      "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+      "-map",
+      "[v]",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      merged,
+    ]);
+
+    const cuts = await detectVisualSceneCuts({ absPath: merged, durationSec: 6.0, threshold: 0.25 });
+    assert.ok(cuts.some((t) => t >= 2.2 && t <= 3.8), `Expected cut near 3s, got ${JSON.stringify(cuts)}`);
+
+    const keyframes = await extractVisualKeyframesBase64({
+      slots: [
+        { slotIndex: 0, absPath: merged, kind: "video", atSec: 1.0 },
+        { slotIndex: 1, absPath: merged, kind: "video", atSec: 4.5 },
+      ],
+      outDir: path.join(tmpDir, "kf"),
+    });
+    assert.equal(keyframes.size, 2);
+    assert.ok((keyframes.get(0)?.length ?? 0) > 100);
+    assert.ok((keyframes.get(1)?.length ?? 0) > 100);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("buildVisualTimelineFromMedia aligns beats to scene cuts and sentence boundaries", () => {
+  const timeline = buildVisualTimelineFromMedia({
+    visuals: [
+      {
+        item: {
+          id: "v1",
+          kind: "video",
+          name: "vlog.mp4",
+          localUri: "local-asset://u1/vlog.mp4",
+        },
+        absPath: "/tmp/vlog.mp4",
+        durationSec: 65,
+        hasAudio: true,
+      },
+    ],
+    totalDurationSec: 65,
+    strictVideoLengths: true,
+    templateId: "animated_story",
+    sceneCutTimesByVisual: new Map([[0, [20.5]]]),
+    words: [
+      { word: "Hola", startMs: 500, endMs: 900 },
+      { word: "tema.", startMs: 42100, endMs: 42600 },
+      { word: "Seguimos", startMs: 43300, endMs: 43800 },
+    ],
+  });
+
+  assert.equal(timeline.scenes.length, 3);
+  assert.equal(timeline.scenes[0]!.endSec, 20.5);
+  assert.ok(timeline.scenes[1]!.endSec >= 42.4 && timeline.scenes[1]!.endSec <= 43.5);
+  assert.equal(timeline.scenes[2]!.endSec, 65);
+});
+
+test("resolveAdaptiveCustomResolution downscales 360p/720p uploads to 720p unless overridden, and buildRemotionProps forwards videoCameraEffect", () => {
+  assert.equal(
+    resolveAdaptiveCustomResolution({
+      rawConfig: { aspectRatio: "16:9" },
+      configuredResolution: "1080p",
+      visuals: [{ width: 640, height: 360 }],
+    }),
+    "720p",
+  );
+  assert.equal(
+    resolveAdaptiveCustomResolution({
+      rawConfig: { aspectRatio: "16:9", resolution: "1080p" },
+      configuredResolution: "1080p",
+      visuals: [{ width: 640, height: 360 }],
+    }),
+    "1080p",
+  );
+  assert.equal(
+    resolveAdaptiveCustomResolution({
+      rawConfig: { aspectRatio: "16:9" },
+      configuredResolution: "1080p",
+      visuals: [{ width: 1920, height: 1080 }],
+    }),
+    "1080p",
+  );
+
+  assert.deepEqual(pickCandidateSceneIndices(30, 6), [0, 5, 10, 15, 20, 25]);
+
+  const props = buildRemotionProps({
+    title: "Test Zoom",
+    templateId: "animated_story",
+    config: ProjectConfigSchema.parse({ aspectRatio: "16:9", resolution: "720p" }),
+    scenesPlan: ScenesStageOutputSchema.parse({
+      templateId: "animated_story",
+      musicMood: "documentary",
+      pixelIntensity: 0,
+      crtEffect: false,
+      scenes: [
+        {
+          id: "s1",
+          beatId: "s1",
+          startSec: 0,
+          endSec: 8,
+          visualType: "stock_video",
+          searchQuery: "vlog",
+          imagePrompt: "vlog",
+          transition: "cut",
+          pixelEffect: false,
+          videoCameraEffect: "punch_in",
+        },
+      ],
+    }),
+    assets: {
+      sceneAssets: [
+        {
+          sceneId: "s1",
+          assetType: "video",
+          url: "local-asset://u1/clip.mp4",
+          source: "library",
+          videoCameraEffect: "punch_in",
+          fallbackColors: ["#0f172a", "#1e293b"],
+        },
+      ],
+    },
+    voice: {
+      ttsProvider: "edge_tts",
+      voiceId: "es-MX-JorgeNeural",
+      audioUrl: "local-asset://u1/audio.mp3",
+      audioDurationSec: 8,
+      alignmentMethod: "estimated",
+      words: [],
+    },
+  });
+
+  assert.equal(props.width, 1280);
+  assert.equal(props.height, 720);
+  assert.equal(props.scenes[0]?.videoCameraEffect, "punch_in");
+});
+
+test("excludeLite keeps quality models only, normalizeSceneRaw removes zigzags/unprompted shake, and evaluateMultiLayerSvgQuality rejects triangle/blob placeholders", () => {
+  const qualityModels = buildGeminiCandidateModels(
+    "gemini-3.5-flash",
+    ["gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite"],
+    { excludeLite: true },
+  );
+  assert.ok(!qualityModels.some((m) => m.includes("lite")));
+  assert.deepEqual(qualityModels, ["gemini-3.5-flash", "gemini-2.5-flash"]);
+
+  const calmed = normalizeSceneRaw(
+    {
+      spokenText: "Un explorador conversa tranquilo en el bosque.",
+      imagePrompt: "Explorer standing peacefully in a lush green forest.",
+      animation: {
+        svgMotion: "shake",
+        cameraBeats: [
+          { startRatio: 0, endRatio: 0.5, move: "pan_left", targetRegion: "center", strength: 0.9 },
+          { startRatio: 0.5, endRatio: 1, move: "pan_right", targetRegion: "center", strength: 0.9 },
+        ],
+      },
+    },
+    "b1",
+    0,
+  ) as { animation: { svgMotion: string; cameraBeats: Array<{ startRatio: number; endRatio: number; strength: number; move: string }> } };
+
+  assert.equal(calmed.animation.svgMotion, "hero_entrance");
+  assert.equal(calmed.animation.cameraBeats.length, 1);
+  assert.equal(calmed.animation.cameraBeats[0]!.startRatio, 0);
+  assert.equal(calmed.animation.cameraBeats[0]!.endRatio, 1);
+  assert.equal(calmed.animation.cameraBeats[0]!.strength, 0.85);
+
+  const blobEval = evaluateMultiLayerSvgQuality(
+    {
+      bg: '<svg viewBox="0 0 1080 1920"><rect width="1080" height="1920" fill="#0f172a"/></svg>',
+      mid: '<svg viewBox="0 0 1080 1920"><path d="M0 1400 L1080 1400 L1080 1920 L0 1920 Z" fill="#1e293b"/></svg>',
+      subject:
+        '<svg viewBox="0 0 1080 1920"><circle cx="200" cy="1750" r="20" fill="#55efc4"/><rect x="300" y="1700" width="80" height="120" fill="#e17055"/></svg>',
+    },
+    "9:16",
+  );
+  assert.equal(blobEval.ok, false);
+  assert.ok(blobEval.reasons.length >= 3);
+
+  const richSubject = `<svg viewBox="0 0 1080 1920"><defs><linearGradient id="g1"><stop offset="0%" stop-color="#facc15"/><stop offset="100%" stop-color="#0284c7"/></linearGradient></defs><g id="hero-explorer">${Array.from(
+    { length: 16 },
+    (_, i) => `<rect x="${200 + i * 20}" y="${500 + i * 25}" width="80" height="90" rx="12" fill="url(#g1)"/>`,
+  ).join("")}<animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.95;1;0.95" dur="2.5s" repeatCount="indefinite"/></g></svg>`;
+  const richMid = `<svg viewBox="0 0 1080 1920">${Array.from(
+    { length: 12 },
+    (_, i) => `<path d="M${i * 80} 1300 Q ${i * 80 + 40} 1100 ${i * 80 + 80} 1300 L ${i * 80 + 80} 1920 Z" fill="#065f46" opacity="0.8"/>`,
+  ).join("")}</svg>`;
+  const richBg = `<svg viewBox="0 0 1080 1920">${Array.from(
+    { length: 9 },
+    (_, i) => `<circle cx="${120 * i}" cy="${200 + i * 60}" r="140" fill="#1e3a8a" opacity="0.35"/>`,
+  ).join("")}</svg>`;
+
+  const goodEval = evaluateMultiLayerSvgQuality({ bg: richBg, mid: richMid, subject: richSubject }, "9:16");
+  assert.equal(goodEval.ok, true, `Expected rich SVG to pass, got: ${goodEval.reasons.join(", ")}`);
+
+  const anchor = extractVisualAnchorFromSvg(richSubject);
+  assert.deepEqual(anchor.groups, ["hero-explorer"]);
+  assert.ok(anchor.colors.includes("#facc15"));
 });
