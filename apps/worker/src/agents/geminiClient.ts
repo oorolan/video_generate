@@ -77,10 +77,36 @@ function summarizeSchemaError(err: unknown): string {
   return String(err).slice(0, 300);
 }
 
+// Cache models that reject systemInstruction or JSON responseMimeType so retries adapt seamlessly.
+const modelsWithoutSystemInstruction = new Set<string>();
+const modelsWithoutJsonMode = new Set<string>();
+
+export function classifyModelConfigError(
+  err: unknown,
+): "no_system" | "no_json_mode" | "unsupported_model" | null {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/Developer instruction is not enabled|system[_ ]?instruction/i.test(msg)) {
+    return "no_system";
+  }
+  if (/JSON mode is not enabled|response_?mime_?type/i.test(msg)) {
+    return "no_json_mode";
+  }
+  if (
+    /INVALID_ARGUMENT|not enabled for this model|not supported for generateContent|does not support/i.test(
+      msg,
+    )
+  ) {
+    return "unsupported_model";
+  }
+  return null;
+}
+
 function isDiscoveredTextModel(name: string): boolean {
   return (
     /^gemini-\d/i.test(name) &&
-    !/(tts|image|audio|robotics|computer-use|embedding|customtools|live)/i.test(name)
+    !/(tts|image|audio|robotics|computer-use|embedding|customtools|live|nano|exp|thinking|deep-research|veo|imagen|lyria)/i.test(
+      name,
+    )
   );
 }
 
@@ -210,6 +236,12 @@ export async function generateStructuredJson<T>(params: {
     let response;
     try {
       const requestTimeoutMs = params.timeoutMs ?? (allowGrounding ? 75_000 : 60_000);
+      const supportsSystem =
+        !modelsWithoutSystemInstruction.has(activeModel) && !/^gemma-/i.test(activeModel);
+      const supportsJsonMode = !modelsWithoutJsonMode.has(activeModel);
+      const effectivePromptText = supportsSystem
+        ? promptWithHint
+        : `${params.systemPrompt}\n\n---\n${promptWithHint}`;
       const contents =
         params.inlineParts && params.inlineParts.length > 0
           ? [
@@ -220,18 +252,18 @@ export async function generateStructuredJson<T>(params: {
                     ...(part.label ? [{ text: part.label }] : []),
                     { inlineData: { mimeType: part.mimeType, data: part.data } },
                   ]),
-                  { text: promptWithHint },
+                  { text: effectivePromptText },
                 ],
               },
             ]
-          : promptWithHint;
+          : effectivePromptText;
       response = await ai.models.generateContent({
         model: activeModel,
         contents,
         config: {
           abortSignal: AbortSignal.timeout(requestTimeoutMs),
-          systemInstruction: params.systemPrompt,
-          responseMimeType: allowGrounding ? undefined : "application/json",
+          ...(supportsSystem ? { systemInstruction: params.systemPrompt } : {}),
+          responseMimeType: allowGrounding || !supportsJsonMode ? undefined : "application/json",
           tools: allowGrounding ? [{ googleSearch: {} }] : undefined,
           temperature: jsonParseError ? 0.2 : (params.temperature ?? 0.65),
           ...(params.maxOutputTokens ? { maxOutputTokens: params.maxOutputTokens } : {}),
@@ -239,6 +271,24 @@ export async function generateStructuredJson<T>(params: {
       });
     } catch (apiErr) {
       lastError = apiErr;
+      const modelCfgErr = classifyModelConfigError(apiErr);
+      if (modelCfgErr === "no_system") {
+        modelsWithoutSystemInstruction.add(activeModel);
+        console.warn(`[gemini] ${activeModel} no admite systemInstruction; reintentando dentro del mensaje principal.`);
+        continue;
+      }
+      if (modelCfgErr === "no_json_mode") {
+        modelsWithoutJsonMode.add(activeModel);
+        console.warn(`[gemini] ${activeModel} no admite responseMimeType=application/json; reintentando sin JSON mode.`);
+        continue;
+      }
+      if (modelCfgErr === "unsupported_model") {
+        dailyExhaustedModels.set(activeModel, Date.now() + 60 * 60_000);
+        attemptedInThisCall.add(activeModel);
+        console.warn(`[gemini] ${activeModel} incompatible con la solicitud; rotando al siguiente modelo.`);
+        if (allowGrounding) allowGrounding = false;
+        continue;
+      }
       const quota = classifyQuotaError(apiErr);
       if (quota?.kind === "dead") {
         dailyExhaustedModels.set(activeModel, Date.now() + quota.skipMs);

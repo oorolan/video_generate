@@ -76,7 +76,7 @@ import {
 } from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
-import { buildGeminiCandidateModels, classifyQuotaError } from "../agents/geminiClient.js";
+import { buildGeminiCandidateModels, classifyModelConfigError, classifyQuotaError } from "../agents/geminiClient.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
 test("resolveChromiumGl uses swangle on GPU-less Linux servers and honors REMOTION_GL", () => {
@@ -1947,6 +1947,14 @@ test("excludeLite keeps quality models only, normalizeSceneRaw removes zigzags/u
     "gemini-2.5-flash-lite",
   ]);
   assert.equal(chunkScenesForSvgBatch([1, 2, 3, 4, 5, 6, 7], 3).length, 3);
+  assert.equal(
+    classifyModelConfigError(new Error('{"error":{"code":400,"message":"Developer instruction is not enabled for this model"}}')),
+    "no_system",
+  );
+  assert.equal(
+    classifyModelConfigError(new Error("JSON mode is not enabled for this model")),
+    "no_json_mode",
+  );
 
   const calmed = normalizeSceneRaw(
     {
