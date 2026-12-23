@@ -9,7 +9,7 @@ export interface SanitizeVectorSvgOptions {
  */
 export function countSvgPrimitives(svg: string | undefined | null): number {
   if (!svg || typeof svg !== "string") return 0;
-  return (svg.match(/<(path|circle|ellipse|rect|polygon|polyline|line)\b/gi) ?? []).length;
+  return (svg.match(/<(path|circle|ellipse|rect|polygon|polyline|line|use)\b/gi) ?? []).length;
 }
 
 /**

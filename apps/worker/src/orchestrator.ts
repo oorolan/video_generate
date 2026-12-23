@@ -37,6 +37,8 @@ import {
   validateCompositionBeforeRender,
   type MediaQaInspection,
 } from "./media/qaValidator.js";
+import { enrichPropsForHyperframes } from "./hyperframes/director.js";
+import { renderHyperframesVideo } from "./media/hyperframesRenderer.js";
 import { renderAndPostProcessVideo } from "./media/renderer.js";
 import { synthesizeVoice } from "./media/tts.js";
 import { alignAudioSubtitles, measureAudioDurationSec } from "./media/whisper.js";
@@ -176,6 +178,7 @@ export function buildRemotionProps(params: {
     brandLogo: params.config.brandLogo,
     words: params.voice.words,
     scenes: remotionScenes,
+    hyperframesTheme: params.config.hyperframesTheme,
   };
 }
 
@@ -230,6 +233,7 @@ async function runVoiceStage(params: {
 async function runRenderStage(params: {
   project: ProjectRow;
   props: RemotionVideoProps;
+  config?: ProjectConfig;
   musicDb?: number;
   jobId?: string;
 }): Promise<{
@@ -238,7 +242,16 @@ async function runRenderStage(params: {
   thumbnailUrl: string;
   mediaQa: MediaQaInspection;
 }> {
-  const preflight = await validateCompositionBeforeRender(params.props);
+  const activeProps =
+    params.props.templateId === "hyperframes_motion" && !params.props.hyperframesPlan?.length
+      ? await enrichPropsForHyperframes({
+          props: params.props,
+          config: params.config ?? ProjectConfigSchema.parse({}),
+          scriptText: params.props.scenes.map((s) => s.spokenText || s.overlayText || "").join(" "),
+        })
+      : params.props;
+
+  const preflight = await validateCompositionBeforeRender(activeProps);
   if (preflight.warnings.length > 0 && params.jobId) {
     await logJob(params.jobId, 62, `Pre-flight visual: ${preflight.warnings.join(" | ")}`, "warn");
   }
@@ -272,10 +285,17 @@ async function runRenderStage(params: {
     let lastLoggedPct = -1;
     let rendered: { finalVideoPath: string; thumbnailPath: string };
     try {
-      rendered = await renderAndPostProcessVideo({
-        props: params.props,
+      const renderFn =
+        activeProps.templateId === "hyperframes_motion"
+          ? renderHyperframesVideo
+          : renderAndPostProcessVideo;
+      rendered = await renderFn({
+        props: activeProps,
         workDir: tmpDir,
         musicDb: params.musicDb,
+        voicePolish: params.config?.voicePolish ?? true,
+        cinemaFinish: params.config?.cinemaFinish ?? false,
+        burnSubtitles: params.config?.burnSubtitles ?? false,
         shouldCancel: () => (params.jobId ? isJobCancelled(params.jobId) : Promise.resolve(false)),
         onProgress: async (pct) => {
           const bucket = Math.floor(pct / 5) * 5;
@@ -299,7 +319,7 @@ async function runRenderStage(params: {
       releaseRenderSlot = null;
     }
 
-    const expectedSec = Math.max(1, params.props.durationInFrames / (params.props.fps || 30));
+    const expectedSec = Math.max(1, activeProps.durationInFrames / (activeProps.fps || 30));
     const mediaQa = await inspectRenderedMedia(rendered.finalVideoPath, expectedSec);
     if (mediaQa.motion && params.jobId) {
       await logJob(
@@ -821,7 +841,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       if (!scenesPlan || !assets || !voice) {
         throw new Error("Faltan etapas previas (escenas, assets o voz) para renderizar.");
       }
-      const props = buildRemotionProps({
+      const rawProps = buildRemotionProps({
         title: project.title,
         templateId: project.template_id,
         config,
@@ -829,9 +849,18 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         assets,
         voice,
       });
+      const props =
+        project.template_id === "hyperframes_motion"
+          ? await enrichPropsForHyperframes({
+              props: rawProps,
+              config,
+              scriptText: rawProps.scenes.map((s) => s.spokenText || s.overlayText || "").join(" "),
+            })
+          : rawProps;
       const rendered = await runRenderStage({
         project,
         props,
+        config,
         musicDb: config.musicDb,
         jobId: job.id,
       });
@@ -840,7 +869,10 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         userId: project.user_id,
         stageName: "render",
         status: "completed",
-        agentName: "Remotion & FFmpeg Renderer",
+        agentName:
+          project.template_id === "hyperframes_motion"
+            ? "HyperFrames GSAP & FFmpeg Renderer"
+            : "Remotion & FFmpeg Renderer",
         output: rendered,
         incrementVersion: true,
       });
@@ -1042,7 +1074,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     });
 
     await throwIfJobCancelled(job.id);
-    const remotionProps = buildRemotionProps({
+    const rawRemotionProps = buildRemotionProps({
       title: scriptOut.title,
       templateId: project.template_id,
       config,
@@ -1050,6 +1082,14 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       assets: assetsOut,
       voice: voiceOut,
     });
+    const remotionProps =
+      project.template_id === "hyperframes_motion"
+        ? await enrichPropsForHyperframes({
+            props: rawRemotionProps,
+            config,
+            scriptText: scriptOut.fullNarration,
+          })
+        : rawRemotionProps;
     await supabase
       .from("projects")
       .update({
@@ -1059,21 +1099,28 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         current_stage: "render",
       })
       .eq("id", project.id);
+    const renderAgentLabel =
+      project.template_id === "hyperframes_motion"
+        ? "HyperFrames GSAP & FFmpeg Renderer"
+        : "Remotion & FFmpeg Renderer";
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,
       stageName: "render",
       status: "running",
-      agentName: "Remotion & FFmpeg Renderer",
+      agentName: renderAgentLabel,
     });
     await logJob(
       job.id,
       65,
-      `Renderizando MP4 ${config.aspectRatio} (${remotionProps.width}x${remotionProps.height}) con Remotion + FFmpeg...`,
+      `Renderizando MP4 ${config.aspectRatio} (${remotionProps.width}x${remotionProps.height}) con ${
+        project.template_id === "hyperframes_motion" ? "HyperFrames GSAP" : "Remotion"
+      } + FFmpeg...`,
     );
     const renderOut = await runRenderStage({
       project,
       props: remotionProps,
+      config,
       musicDb: config.musicDb,
       jobId: job.id,
     });
@@ -1082,7 +1129,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       userId: project.user_id,
       stageName: "render",
       status: "completed",
-      agentName: "Remotion & FFmpeg Renderer",
+      agentName: renderAgentLabel,
       output: renderOut,
     });
 

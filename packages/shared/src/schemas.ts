@@ -4,6 +4,7 @@ export const TemplateIdSchema = z.enum([
   "animated_story",
   "narrative_scenes",
   "gameplay_pixelated",
+  "hyperframes_motion",
 ]);
 export type TemplateId = z.infer<typeof TemplateIdSchema>;
 
@@ -75,6 +76,7 @@ export const MotionVisualStyleSchema = z.enum([
   "infographics",
   "whiteboard",
   "vector_characters",
+  "motion_graphics",
 ]);
 export type MotionVisualStyle = z.infer<typeof MotionVisualStyleSchema>;
 
@@ -468,6 +470,7 @@ export const VisualPresetIdSchema = z.enum([
   "line_art",
   "documentary_realistic",
   "pixel_gameplay",
+  "hyperframes_editorial",
   "custom",
 ]);
 export type VisualPresetId = z.infer<typeof VisualPresetIdSchema>;
@@ -763,6 +766,88 @@ export const RemotionScenePropSchema = z.object({
 });
 export type RemotionSceneProp = z.infer<typeof RemotionScenePropSchema>;
 
+export const HyperframesThemeIdSchema = z.enum([
+  "editorial_glass",
+  "paper_halftone",
+  "blueprint_tech",
+  "documentary_board",
+  "cosmos_vector",
+  "stickman_mentality",
+]);
+export type HyperframesThemeId = z.infer<typeof HyperframesThemeIdSchema>;
+
+export const StickmanPoseSchema = z.enum([
+  "digging",
+  "typing",
+  "lifting",
+  "climbing",
+  "sprinting",
+  "sitting_anxious",
+  "standing_focus",
+  "watching",
+  "lying_bed",
+  "reaching_alarm",
+  "drinking_water",
+]);
+export type StickmanPose = z.infer<typeof StickmanPoseSchema>;
+
+export const StickmanEnvironmentSchema = z.enum([
+  "bedroom",
+  "desk",
+  "gym",
+  "cliff",
+  "soil",
+  "track",
+]);
+export type StickmanEnvironment = z.infer<typeof StickmanEnvironmentSchema>;
+
+export const HyperframesBlockTypeSchema = z.enum([
+  "typography_hero",
+  "ui_feature_card",
+  "stat_callout",
+  "timeline_steps",
+  "svg_stage_beat",
+  "broll_split",
+  "quote_frame",
+  "evidence_board",
+  "animated_counter",
+  "stacked_split",
+  "versus_split",
+  "iceberg_roots",
+  "cliff_climb",
+  "spotlight_desk",
+]);
+export type HyperframesBlockType = z.infer<typeof HyperframesBlockTypeSchema>;
+
+export const HyperframesMetricSchema = z.object({
+  label: z.string().min(1).max(32),
+  value: z.string().min(1).max(24),
+});
+export type HyperframesMetric = z.infer<typeof HyperframesMetricSchema>;
+
+export const HyperframesSceneSpecSchema = z.object({
+  sceneId: z.string().min(1),
+  blockType: HyperframesBlockTypeSchema.default("typography_hero"),
+  kicker: z.string().max(48).optional(),
+  headline: z.string().min(1).max(120),
+  subline: z.string().max(220).optional(),
+  accentColor: z.string().default("#38BDF8"),
+  metrics: z.array(HyperframesMetricSchema).max(3).default([]),
+  bullets: z.array(z.string().max(90)).max(4).default([]),
+  leftLabel: z.string().max(40).optional(),
+  rightLabel: z.string().max(40).optional(),
+  leftPose: StickmanPoseSchema.optional(),
+  rightPose: StickmanPoseSchema.optional(),
+  anchorWord: z.string().max(32).optional(),
+  metricLabel: z.string().max(24).optional(),
+  calloutTag: z.string().max(28).optional(),
+  topBubble: z.string().max(48).optional(),
+  bottomBubble: z.string().max(48).optional(),
+  environment: StickmanEnvironmentSchema.optional(),
+  counterSteps: z.array(z.string().max(12)).max(6).optional(),
+});
+export type HyperframesSceneSpec = z.infer<typeof HyperframesSceneSpecSchema>;
+
 export const RemotionVideoPropsSchema = z.object({
   templateId: TemplateIdSchema,
   animationLevel: AnimationLevelSchema.optional(),
@@ -783,6 +868,8 @@ export const RemotionVideoPropsSchema = z.object({
   brandLogo: BrandLogoOverlaySchema.optional(),
   words: z.array(WordTimingSchema).default([]),
   scenes: z.array(RemotionScenePropSchema).default([]),
+  hyperframesTheme: HyperframesThemeIdSchema.optional(),
+  hyperframesPlan: z.array(HyperframesSceneSpecSchema).optional(),
 });
 export type RemotionVideoProps = z.infer<typeof RemotionVideoPropsSchema>;
 
@@ -793,6 +880,10 @@ export const ProjectConfigSchema = z.object({
   silenceTrimMode: SilenceTrimModeSchema.default("off"),
   denoiseAudio: z.boolean().default(false),
   optimizeHeavyClips: z.boolean().default(true),
+  hyperframesTheme: HyperframesThemeIdSchema.default("editorial_glass"),
+  voicePolish: z.boolean().default(true),
+  cinemaFinish: z.boolean().default(false),
+  burnSubtitles: z.boolean().default(false),
   subtitlesEnabled: z.boolean().default(true),
   includeBackgroundMusic: z.boolean().default(true),
   generateChapters: z.boolean().default(true),
@@ -847,6 +938,7 @@ export const StudioPreferencesSchema = z.object({
   musicDb: z.number().min(-36).max(-4).default(-16),
   sfxVolume: z.number().min(0).max(1).default(0.28),
   crtEffect: z.boolean().default(false),
+  hyperframesTheme: HyperframesThemeIdSchema.default("editorial_glass"),
 });
 export type StudioPreferences = z.infer<typeof StudioPreferencesSchema>;
 
@@ -884,6 +976,8 @@ export function resolveVisualPresetMapping(preset: VisualPresetId): {
       return { templateId: "narrative_scenes", dominantStyle: "flat_vector", pixelIntensity: 0 };
     case "pixel_gameplay":
       return { templateId: "gameplay_pixelated", dominantStyle: "flat_vector", pixelIntensity: 6 };
+    case "hyperframes_editorial":
+      return { templateId: "hyperframes_motion", dominantStyle: "motion_graphics", pixelIntensity: 0 };
     case "custom":
     case "2d_flat":
     default:
@@ -921,6 +1015,8 @@ export const CreateFromPromptInputSchema = z.object({
   useSavedPublishMode: z.boolean().optional(),
   decision: PromptExecutionDecisionSchema.optional(),
   seriesCount: z.number().int().min(2).max(12).optional(),
+  templateId: TemplateIdSchema.optional(),
+  hyperframesTheme: HyperframesThemeIdSchema.optional(),
 });
 
 export const BulkProjectsActionSchema = z.object({

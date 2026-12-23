@@ -341,7 +341,7 @@ REGLAS ESTRICTAS DE CALIDAD:
 ${params.config.narratorInstructions ? `- Instrucciones de estilo de voz/narrador del usuario: ${params.config.narratorInstructions}` : ""}
 - Duración objetivo: ~${params.config.targetDurationSec} segundos (aprox ${Math.round(params.config.targetDurationSec * 2.4)} palabras en fullNarration).
 - PROHIBIDO copiar texto crudo con viñetas (), anotaciones entre corchetes [como estas], comandos del prompt ("genera video de este tema...") ni iniciar o terminar frases cortadas. Reescribe TODO en prosa natural, fluida y didáctica.
-- Estructura narrativa OBLIGATORIA en 5 beats (la suma de durationSec ~ ${params.config.targetDurationSec}s):
+${params.config.hyperframesTheme === "stickman_mentality" ? "- ESTILO STICKMAN MENTALITY ACTIVO: estructura el guion con contrastes psicológicos memorables (Iniciador vs Terminador, Motivación vs Disciplina, Esfuerzo invisible vs Resultado) y frases breves reflexivas ideales para comparar dos stickmen o metáforas visuales en fondo oscuro.\n" : ""}- Estructura narrativa OBLIGATORIA en 5 beats (la suma de durationSec ~ ${params.config.targetDurationSec}s):
   1. "hook": Apertura magnética VISUAL e impactante diseñada para retener en los primeros 1.5s–2.0s con un contraste inmediato, paradoja o pregunta visual potente sin decir "Hola chicos" ni rodeos lentos.
   2. "context": Puesta en contexto obligatoria (presenta quién, cuándo, qué obra/pasaje o fenómeno se analiza para que cualquier persona entienda la base desde cero).
   3. "body": Desarrollo profundo y bien conectado de los puntos clave (explica citas o datos con lenguaje claro, mostrando progresión lógica).
@@ -426,7 +426,12 @@ function coerceCameraMove(val: unknown): string {
   return "parallax_float";
 }
 
-const VALID_TEMPLATES = new Set(["animated_story", "narrative_scenes", "gameplay_pixelated"]);
+const VALID_TEMPLATES = new Set([
+  "animated_story",
+  "narrative_scenes",
+  "gameplay_pixelated",
+  "hyperframes_motion",
+]);
 const VALID_MUSIC_MOODS = new Set(["epic", "mystery", "calm", "tech", "dramatic", "upbeat"]);
 const VALID_VISUAL_TYPES = new Set(["ai_image", "stock_video", "stock_image", "gameplay_loop", "pixel_art"]);
 const VALID_AUDIO_EVENT_TYPES = new Set(["whoosh", "whip", "riser", "boom", "ding", "chime", "footsteps", "gasp"]);
@@ -560,7 +565,9 @@ export async function scenePlannerAgent(params: {
   feedbackPrompt?: string;
 }): Promise<ScenesStageOutput> {
   const isSvgStory =
-    params.templateId === "animated_story" || params.templateId === "narrative_scenes";
+    params.templateId === "animated_story" ||
+    params.templateId === "narrative_scenes" ||
+    params.templateId === "hyperframes_motion";
   const isPixel = params.templateId === "gameplay_pixelated";
 
   const actualDurationSec = params.voice?.audioDurationSec ?? params.script.estimatedDurationSec;
@@ -589,6 +596,10 @@ export async function scenePlannerAgent(params: {
     params.config.aspectRatio && params.config.aspectRatio !== "9:16"
       ? `- Relación de aspecto objetivo: ${params.config.aspectRatio}.`
       : "";
+  const stickmanThemeNote =
+    params.config.hyperframesTheme === "stickman_mentality"
+      ? "- ESTILO STICKMAN MENTALITY (OBLIGATORIO): ambientación noir oscura con focos de luz cálida, personajes stickman blancos con trazo limpio y contrastes visuales directos (dos personajes comparados, escalada de metas o raíces subterráneas)."
+      : "";
   const dominantStyleHint = params.config.dominantStyle
     ? `- Estilo dominante preferido por el usuario: "${params.config.dominantStyle}".`
     : "";
@@ -606,6 +617,7 @@ REGLAS DE REPRESENTACIÓN LITERAL POR FRASE:
 - Si "spokenText" habla de CONCEPTOS abstractos o ideas (ej. "disponibilidad total", "ansiedad vs autenticidad", "cambias el juego"): tradúcelo a una ESCENA VISUAL CONCRETA e inconfundible (ej. persona abrumada frente a un smartphone gigante lleno de notificaciones y hojas volando; balanza física detallada con pesas sombrías de cadenas/relojes vs un corazón luminoso elevándose; tablero completo de ajedrez con pieza dorada haciendo jaque). PROHIBIDO dibujar círculos vacíos o nodos abstractos sin contexto.
 
 PLANTILLA ACTIVA: ${params.templateId}.
+${stickmanThemeNote}
 ${dominantStyleHint}
 ${customStyleRule}
 ${aspectNote}
@@ -1348,6 +1360,10 @@ REQUISITOS ESTRICTOS DE ANATOMÍA, OBJETOS Y DETALLE (PROHIBIDO FORMAS ABSTRACTA
   * Animales/seres (ej. león, gallina, gusano, ave, perro): silueta anatómica inconfundible con múltiples partes en <g> (ej. melena en capas, hocico, orejas, cuerpo, patas y cola; cresta, pico, ojo, ala emplumada y patas; cuerpo segmentado con sombrero/sombras).
   * Objetos o metáforas concretas: detalles internos reales (pantalla luminosa, manecillas, engranajes, reflejos especulares, sombras de contacto con opacity="0.22").
 - AMBIENTE RICO EN DETALLES: el fondo y el plano medio NO pueden ser 3 rectángulos vacíos; agrega haces de luz, ramas, vegetación, estanterías, ventanas, sombras proyectadas y capas de profundidad.
+- ARQUITECTURA VECTORIAL MODULAR (PIEZAS REUTILIZABLES + ARTICULACIÓN):
+  * Cuando existan elementos simétricos o repetidos (alas, brazos, hojas, flores, engranajes, estrellas, ventanas), define la pieza detallada UNA sola vez dentro de <defs><g id="pieza-...">...</g></defs> y colócala/espéjala con <use href="#pieza-..." transform="translate(...) rotate(...) scale(...)"/>.
+  * Estructura cada personaje u objeto móvil con <g data-object-id="hero" data-role="object"> y envuelve sus piezas articulables (alas, brazos, cabeza, péndulos, ruedas) en subgrupos <g data-role="part" transform="translate(px,py)"> para animar alrededor de su pivote real tanto en SMIL como en GSAP.
+  * Acabado de 3 sub-capas por objeto: gradiente base (<linearGradient> o <radialGradient>), trazos/vetas internas sutiles con opacity="0.32" y contorno fino de contraste (stroke-width="1.2" a "2.5").
 - USA TUS GRADIENTES: todo <linearGradient> o <radialGradient> declarado en <defs> debe aplicarse con fill="url(#...)".
 ${cueGuide}
 

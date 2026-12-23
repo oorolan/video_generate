@@ -4,6 +4,7 @@ import {
   PublishModeSchema,
   StudioPreferencesSchema,
   SubtitleStyleSchema,
+  TemplateIdSchema,
   TtsProviderSchema,
   composeToneDescription,
   findCuratedVoice,
@@ -19,7 +20,7 @@ const PreferencesPutBodySchema = z.object({
   default_niche: z.string().min(2).max(200).optional(),
   default_tts_provider: TtsProviderSchema.optional(),
   default_voice_id: z.string().min(1).max(120).optional(),
-  default_template: z.enum(["animated_story", "narrative_scenes", "gameplay_pixelated"]).optional(),
+  default_template: TemplateIdSchema.optional(),
   default_pixel_intensity: z.number().int().min(0).max(16).optional(),
   default_subtitle_style: SubtitleStyleSchema.partial().optional(),
   default_platforms: z.array(PlatformSchema).min(1).optional(),
@@ -76,10 +77,7 @@ export async function GET() {
       .upsert({ user_id: user.id }, { onConflict: "user_id", ignoreDuplicates: true });
   }
 
-  const studioSettings = StudioPreferencesSchema.parse({
-    ...(data?.studio_settings ?? {}),
-    visualPreset: "2d_characters",
-  });
+  const studioSettings = StudioPreferencesSchema.parse(data?.studio_settings ?? {});
   const subtitleStyle = SubtitleStyleSchema.parse({
     ...(data?.default_subtitle_style ?? {}),
     position: "top",
@@ -90,7 +88,10 @@ export async function GET() {
 
   return NextResponse.json({
     preferences: {
-      default_template: "animated_story",
+      default_template:
+        studioSettings.visualPreset === "hyperframes_editorial"
+          ? "hyperframes_motion"
+          : (data?.default_template ?? "animated_story"),
       default_language: data?.default_language ?? "es",
       default_tone:
         data?.default_tone ??
@@ -127,9 +128,9 @@ export async function PUT(req: Request) {
 
   const body = parsed.data;
   const studio = body.studio_settings
-    ? StudioPreferencesSchema.parse({ ...body.studio_settings, visualPreset: "2d_characters" })
+    ? StudioPreferencesSchema.parse(body.studio_settings)
     : undefined;
-  const presetMap = resolveVisualPresetMapping("2d_characters");
+  const presetMap = studio ? resolveVisualPresetMapping(studio.visualPreset) : undefined;
   const subtitleStyle = SubtitleStyleSchema.parse({
     ...(body.default_subtitle_style ?? {}),
     position: "top",

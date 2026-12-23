@@ -737,3 +737,102 @@ test("local-media URI helpers enforce strict path confinement and support 30-min
   const longPref = StudioPreferencesSchema.parse({ targetDurationSec: 1800 });
   assert.equal(longPref.targetDurationSec, 1800);
 });
+
+test("Stickman Mentality theme and blocks compile with articulated joints and readcheck clean zones", async () => {
+  const {
+    HyperframesThemeIdSchema,
+    HyperframesBlockTypeSchema,
+    renderHyperframesHtmlDocument,
+  } = await import("../index.js");
+
+  assert.equal(HyperframesThemeIdSchema.parse("stickman_mentality"), "stickman_mentality");
+  assert.equal(HyperframesBlockTypeSchema.parse("stacked_split"), "stacked_split");
+  assert.equal(HyperframesBlockTypeSchema.parse("versus_split"), "versus_split");
+  assert.equal(HyperframesBlockTypeSchema.parse("iceberg_roots"), "iceberg_roots");
+  assert.equal(HyperframesBlockTypeSchema.parse("cliff_climb"), "cliff_climb");
+  assert.equal(HyperframesBlockTypeSchema.parse("spotlight_desk"), "spotlight_desk");
+
+  const doc = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Iniciador vs Terminador",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 240,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [],
+      scenes: [
+        {
+          id: "sm-1",
+          startFrame: 0,
+          endFrame: 60,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Mientras el sobrepensador pospone la alarma, el ejecutor avanza",
+        },
+        {
+          id: "sm-2",
+          startFrame: 60,
+          endFrame: 120,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Nada pasa hasta que las raíces crecen bajo tierra",
+        },
+        {
+          id: "sm-3",
+          startFrame: 120,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Escalar hacia la cima mientras la multitud observa",
+        },
+        {
+          id: "sm-4",
+          startFrame: 180,
+          endFrame: 240,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Trabajar bajo la lámpara del escritorio",
+        },
+      ],
+    },
+  });
+
+  assert.ok(doc.html.includes('data-hf-theme="stickman_mentality"'));
+  assert.ok(doc.html.includes('data-joint="arm_l"'));
+  assert.ok(doc.html.includes('data-joint="roots"'));
+  assert.ok(doc.html.includes("stick-limb-grad"));
+  assert.ok(doc.html.includes("hf-wave-draw"));
+  assert.ok(doc.html.includes("hf-stick-bubble"));
+  assert.ok(doc.html.includes("hf-tick-step"));
+  assert.ok(doc.html.includes("cyan-roots"));
+  assert.ok(doc.html.includes("hf-stick-canvas"));
+});

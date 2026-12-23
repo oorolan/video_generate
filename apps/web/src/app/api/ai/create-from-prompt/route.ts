@@ -61,7 +61,7 @@ const SEMANTIC_RESPONSE_SCHEMA = {
     recommendedVoiceId: { type: Type.STRING },
     recommendedTemplate: {
       type: Type.STRING,
-      enum: ["animated_story", "narrative_scenes", "gameplay_pixelated"],
+      enum: ["animated_story", "narrative_scenes", "gameplay_pixelated", "hyperframes_motion"],
     },
     adaptationNote: { type: Type.STRING },
     summary: { type: Type.STRING },
@@ -120,7 +120,7 @@ const SERIES_META_SCHEMA = {
     recommendedVoiceId: { type: Type.STRING },
     recommendedTemplate: {
       type: Type.STRING,
-      enum: ["animated_story", "narrative_scenes", "gameplay_pixelated"],
+      enum: ["animated_story", "narrative_scenes", "gameplay_pixelated", "hyperframes_motion"],
     },
     summary: { type: Type.STRING },
     hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -166,7 +166,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: message }, { status: 400 });
   }
 
-  const { prompt, publishMode: requestedPublishMode, useSavedPublishMode, decision, seriesCount } = parsed.data;
+  const {
+    prompt,
+    publishMode: requestedPublishMode,
+    useSavedPublishMode,
+    decision,
+    seriesCount,
+    templateId: requestedTemplateId,
+    hyperframesTheme: requestedHyperframesTheme,
+  } = parsed.data;
   const cleanedSource = sanitizeSourceTextForPrompt(prompt) || prompt.trim();
   const explicitVerbatim = detectExplicitVerbatimIntent(prompt);
   const textAnalysis = analyzeTextLength(cleanedSource);
@@ -223,10 +231,7 @@ export async function POST(req: Request) {
 
   const prefs = prefsRes.data;
   const hasActiveYoutube = Boolean(ytRes.data?.id);
-  const studio = StudioPreferencesSchema.parse({
-    ...(prefs?.studio_settings ?? {}),
-    visualPreset: "2d_characters",
-  });
+  const studio = StudioPreferencesSchema.parse(prefs?.studio_settings ?? {});
   const subtitleStyle = SubtitleStyleSchema.parse({
     ...(prefs?.default_subtitle_style ?? {}),
     position: "top",
@@ -349,7 +354,7 @@ Devuelve JSON con:
     const language =
       studio.preferenceMode === "strict" ? defaultLanguage : meta?.language || defaultLanguage;
     const tone = studio.preferenceMode === "strict" ? defaultTone : meta?.tone || defaultTone;
-    const templateId = presetMap.templateId;
+    const templateId = requestedTemplateId || presetMap.templateId;
     const hashtags = meta?.hashtags?.length ? meta.hashtags : ["#Shorts", "#Historia"];
 
     const { data: batch, error: batchErr } = await supabase
@@ -411,6 +416,7 @@ Devuelve JSON con:
             editingPace: studio.editingPace,
             animationLevel: studio.animationLevel,
             dominantStyle: presetMap.dominantStyle,
+          hyperframesTheme: requestedHyperframesTheme || studio.hyperframesTheme,
             customVisualStyle: studio.customVisualStyle,
             pixelIntensity:
               templateId === "gameplay_pixelated"
@@ -564,7 +570,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
     studio.preferenceMode === "strict" ? defaultLanguage : plan.language || defaultLanguage;
   const resolvedTone =
     studio.preferenceMode === "strict" ? defaultTone : plan.tone || defaultTone;
-  const resolvedTemplate = presetMap.templateId;
+  const resolvedTemplate = requestedTemplateId || presetMap.templateId;
 
   const isSingleSummary = decision === "single_summary";
   const isFullVideo = decision === "full_video";
@@ -652,6 +658,7 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
           editingPace: studio.editingPace,
           animationLevel: studio.animationLevel,
           dominantStyle: presetMap.dominantStyle,
+          hyperframesTheme: requestedHyperframesTheme || studio.hyperframesTheme,
           customVisualStyle: studio.customVisualStyle,
           pixelIntensity:
             resolvedTemplate === "gameplay_pixelated"

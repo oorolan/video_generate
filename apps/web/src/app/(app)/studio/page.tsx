@@ -25,6 +25,7 @@ import {
 import {
   analyzeTextLength,
   formatDurationLabel,
+  type HyperframesThemeId,
   type TextLengthAnalysis,
 } from "@video-gen/shared";
 import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
@@ -130,6 +131,8 @@ export default function StudioDashboardPage() {
   // Create composer state
   const [studioTab, setStudioTab] = useState<"short" | "custom">("short");
   const [prompt, setPrompt] = useState("");
+  const [engineMode, setEngineMode] = useState<"auto" | "hyperframes_motion">("auto");
+  const [hyperframesTheme, setHyperframesTheme] = useState<HyperframesThemeId>("editorial_glass");
   const [publishMode, setPublishMode] = useState<"review_first" | "auto_publish">("review_first");
   const [submitting, setSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -266,6 +269,8 @@ export default function StudioDashboardPage() {
           publishMode,
           decision,
           seriesCount: decision === "series" ? chosenCount : undefined,
+          templateId: engineMode === "hyperframes_motion" ? "hyperframes_motion" : undefined,
+          hyperframesTheme: engineMode === "hyperframes_motion" ? hyperframesTheme : undefined,
         }),
       });
       const json = (await res.json()) as {
@@ -669,6 +674,49 @@ export default function StudioDashboardPage() {
                       </button>
                     ))}
                   </div>
+
+                  <span className="hidden text-gray-300 sm:inline">|</span>
+
+                  <div className="inline-flex items-center rounded-lg border border-gray-200 bg-gray-100 p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setEngineMode("auto")}
+                      className={`rounded-md px-2 py-1 transition ${
+                        engineMode === "auto"
+                          ? "bg-white text-gray-900 shadow-sm"
+                          : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      SVG / Predet.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEngineMode("hyperframes_motion")}
+                      className={`rounded-md px-2 py-1 transition ${
+                        engineMode === "hyperframes_motion"
+                          ? "bg-zinc-900 text-amber-300 shadow-sm"
+                          : "text-gray-600 hover:text-gray-900"
+                      }`}
+                    >
+                      HyperFrames GSAP
+                    </button>
+                  </div>
+
+                  {engineMode === "hyperframes_motion" && (
+                    <select
+                      aria-label="Estilo visual HyperFrames"
+                      value={hyperframesTheme}
+                      onChange={(e) => setHyperframesTheme(e.target.value as HyperframesThemeId)}
+                      className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-gray-800"
+                    >
+                      <option value="editorial_glass">Estilo: Editorial Glass</option>
+                      <option value="paper_halftone">Estilo: Paper &amp; Halftone (Vox)</option>
+                      <option value="blueprint_tech">Estilo: Blueprint Técnico</option>
+                      <option value="documentary_board">Estilo: Board Documental (Spotlight)</option>
+                      <option value="cosmos_vector">Estilo: Cosmos Vectorial</option>
+                      <option value="stickman_mentality">Estilo: Stickman Mentality (Viral)</option>
+                    </select>
+                  )}
 
                   <span className="hidden text-gray-300 sm:inline">|</span>
 

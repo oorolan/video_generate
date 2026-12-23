@@ -25,18 +25,20 @@ import {
   resolveDimensionsFromFormat,
   type AnimationLevel,
   type EditingPace,
+  type HyperframesThemeId,
   type PrimaryToneId,
   type PublishMode,
   type SecondaryToneTrait,
   type StudioPreferences,
   type SubtitleStyle,
+  type TemplateId,
   type TtsProvider,
   type VideoAspectRatio,
   type VideoResolution,
 } from "@video-gen/shared";
 
 export interface PreferencesPayloadState {
-  default_template: "animated_story" | "narrative_scenes" | "gameplay_pixelated";
+  default_template: TemplateId;
   default_language: string;
   default_tone: string;
   default_niche: string;
@@ -139,7 +141,7 @@ export function VideoPreferencesPanel({
   onGoToKeysTab,
 }: Props) {
   const studio = useMemo(
-    () => StudioPreferencesSchema.parse({ ...prefs.studio_settings, visualPreset: "2d_characters" }),
+    () => StudioPreferencesSchema.parse(prefs.studio_settings ?? {}),
     [prefs.studio_settings],
   );
 
@@ -153,11 +155,13 @@ export function VideoPreferencesPanel({
     const nextStudio = StudioPreferencesSchema.parse({
       ...studio,
       ...patch,
-      visualPreset: "2d_characters",
     });
     onChange({
       ...prefs,
-      default_template: "animated_story",
+      default_template:
+        nextStudio.visualPreset === "hyperframes_editorial"
+          ? "hyperframes_motion"
+          : "animated_story",
       studio_settings: nextStudio,
     });
   };
@@ -261,17 +265,101 @@ export function VideoPreferencesPanel({
         </div>
       )}
 
-      {/* Aviso de estilo automático v2 */}
-      <div className="flex items-start gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3.5 text-xs text-blue-950">
-        <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
-        <div className="min-w-0">
-          <div className="font-semibold">Motor visual activo: SVG Multi-Capa guiado por guion</div>
-          <p className="mt-0.5 text-blue-900/80">
-            Cada video genera automáticamente sus propios personajes, escenarios en 4 capas SVG,
-            efectos climáticos, cámara y audio según el guion planeado o dictado.
-          </p>
+      {/* Selector de motor visual activo */}
+      <SectionCard
+        icon={<Sparkles className="h-4 w-4" />}
+        title="Motor visual y de renderizado"
+        subtitle="Elige entre escenas SVG multicapa (Remotion) o Motion Graphics editorial (HyperFrames GSAP + Whisper)."
+        badge={studio.visualPreset === "hyperframes_editorial" ? "HyperFrames GSAP" : "Remotion SVG"}
+      >
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() =>
+              onChange({
+                ...prefs,
+                default_template: "animated_story",
+                studio_settings: { ...studio, visualPreset: "2d_characters" },
+              })
+            }
+            className={`rounded-xl border p-3.5 text-left transition ${
+              studio.visualPreset !== "hyperframes_editorial"
+                ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
+                : "border-gray-200 hover:border-gray-300"
+            }`}
+          >
+            <div className="text-sm font-semibold text-gray-900">SVG Multi-Capa (Remotion)</div>
+            <p className="mt-1 text-xs text-gray-600">
+              Escenarios ilustrados en 4 capas SVG, personajes y clima sincronizados al guion.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onChange({
+                ...prefs,
+                default_template: "hyperframes_motion",
+                studio_settings: { ...studio, visualPreset: "hyperframes_editorial" },
+              })
+            }
+            className={`rounded-xl border p-3.5 text-left transition ${
+              studio.visualPreset === "hyperframes_editorial"
+                ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
+                : "border-gray-200 hover:border-gray-300"
+            }`}
+          >
+            <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
+              <span>HyperFrames Motion (GSAP)</span>
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                Nuevo
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-gray-600">
+              Tipografía cinética, tarjetas UI, métricas, SVGs y B-roll renderizados con Chromium + FFmpeg.
+            </p>
+          </button>
         </div>
-      </div>
+
+        {studio.visualPreset === "hyperframes_editorial" && (
+          <div className="mt-4 border-t border-gray-100 pt-3.5">
+            <div className="text-xs font-semibold text-gray-700">
+              Tema visual predeterminado para HyperFrames
+            </div>
+            <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {(
+                [
+                  { id: "editorial_glass", label: "Editorial Glass", hint: "Oscuro moderno" },
+                  { id: "paper_halftone", label: "Paper Halftone", hint: "Estilo Vox / papel" },
+                  { id: "blueprint_tech", label: "Blueprint", hint: "Plano técnico" },
+                  { id: "documentary_board", label: "Board Spotlight", hint: "Documental 1-Take" },
+                  { id: "cosmos_vector", label: "Cosmos Vector", hint: "Espacial / SVG" },
+                  { id: "stickman_mentality", label: "Stickman Mentality", hint: "Noir viral / contraste" },
+                ] as const
+              ).map((themeOpt: { id: HyperframesThemeId; label: string; hint: string }) => {
+                const active = (studio.hyperframesTheme ?? "editorial_glass") === themeOpt.id;
+                return (
+                  <button
+                    key={themeOpt.id}
+                    type="button"
+                    onClick={() => updateStudio({ hyperframesTheme: themeOpt.id })}
+                    className={`rounded-xl border px-3 py-2 text-left transition ${
+                      active
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-gray-200 bg-white text-gray-800 hover:border-gray-300"
+                    }`}
+                  >
+                    <div className="truncate text-xs font-semibold">{themeOpt.label}</div>
+                    <div className={`truncate text-[10px] ${active ? "text-zinc-300" : "text-gray-500"}`}>
+                      {themeOpt.hint}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </SectionCard>
 
       {/* Comportamiento inteligente + Idioma */}
       <SectionCard

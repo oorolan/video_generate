@@ -5,7 +5,19 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ProjectConfigSchema, ScenesStageOutputSchema, buildLocalAssetUri, validateSemanticScenePlan } from "@video-gen/shared";
+import {
+  HyperframesThemeIdSchema,
+  ProjectConfigSchema,
+  ScenesStageOutputSchema,
+  TemplateIdSchema,
+  buildLocalAssetUri,
+  countSvgPrimitives,
+  detectHyperframesBoxCollisions,
+  renderHyperframesHtmlDocument,
+  resolveVisualPresetMapping,
+  sanitizeVectorSvg,
+  validateSemanticScenePlan,
+} from "@video-gen/shared";
 import {
   buildVisualTimelineFromMedia,
   resolveAdaptiveCustomResolution,
@@ -41,6 +53,14 @@ import {
   resolveChromiumGl,
 } from "../media/renderer.js";
 import { resolveFfmpegPath, resolveFfprobePath } from "../media/ffmpegPath.js";
+import { stageHyperframesProjectDir } from "../hyperframes/staging.js";
+import { enrichPropsForHyperframes } from "../hyperframes/director.js";
+import {
+  assertCompatibleHyperframesNodeVersion,
+  buildHyperframesChildEnv,
+  buildHyperframesCliArgs,
+  resolveHyperframesNodeBinary,
+} from "../media/hyperframesRenderer.js";
 import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
 import {
   alignScenesToSpokenWindows,
@@ -66,9 +86,10 @@ test("resolveChromiumGl uses swangle on GPU-less Linux servers and honors REMOTI
 });
 
 test("resolveFfmpegPath falls back to system ffmpeg when bundled binary is missing", () => {
-  assert.equal(resolveFfmpegPath("/opt/ffmpeg", () => true), "/opt/ffmpeg");
-  assert.equal(resolveFfmpegPath("/missing/ffmpeg", () => false), "ffmpeg");
-  assert.equal(resolveFfmpegPath(null, () => true), "ffmpeg");
+  assert.equal(resolveFfmpegPath("/opt/ffmpeg", () => true, ""), "/opt/ffmpeg");
+  assert.equal(resolveFfmpegPath("/missing/ffmpeg", () => false, ""), "ffmpeg");
+  assert.equal(resolveFfmpegPath(null, () => true, ""), "ffmpeg");
+  assert.equal(resolveFfmpegPath(null, (p: string) => p === "/env/ffmpeg", "/env/ffmpeg"), "/env/ffmpeg");
 });
 
 test("estimateWordTimings distributes words across audio duration", () => {
@@ -1974,10 +1995,10 @@ test("resolveFfprobePath resolves env override, sibling ffprobe binary, and PATH
     "C:\\custom\\ffprobe.exe",
   );
   assert.equal(
-    resolveFfprobePath("C:\\tools\\ffmpeg.exe", (p) => p === "C:\\tools\\ffprobe.exe"),
+    resolveFfprobePath("C:\\tools\\ffmpeg.exe", (p: string) => p === "C:\\tools\\ffprobe.exe", ""),
     "C:\\tools\\ffprobe.exe",
   );
-  assert.equal(resolveFfprobePath("/missing/ffmpeg", () => false), "ffprobe");
+  assert.equal(resolveFfprobePath("/missing/ffmpeg", () => false, ""), "ffprobe");
 });
 
 test("parseWhisperCppJsonTokens filters bracket tags and extracts millisecond timings", () => {
@@ -2021,4 +2042,532 @@ test("buildAssSubtitlesFromWords and buildVoicePolishFilterChain generate valid 
   assert.ok(polish.includes("equalizer="));
   assert.ok(polish.includes("acompressor="));
   assert.equal(buildVoicePolishFilterChain(false), "");
+});
+
+test("TemplateIdSchema and renderHyperframesHtmlDocument support hyperframes_motion with escaping and window.__hf", () => {
+  assert.equal(TemplateIdSchema.parse("hyperframes_motion"), "hyperframes_motion");
+  const mapped = resolveVisualPresetMapping("hyperframes_editorial");
+  assert.equal(mapped.templateId, "hyperframes_motion");
+  const cfg = ProjectConfigSchema.parse({});
+  assert.equal(cfg.voicePolish, true);
+
+  const compiled = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      animationLevel: "animated_v2",
+      title: "Demo <script>alert(1)</script>",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 180,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitlesEnabled: true,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [
+        { word: "Hola", startMs: 0, endMs: 400 },
+        { word: "HyperFrames", startMs: 450, endMs: 1200 },
+      ],
+      scenes: [
+        {
+          id: "scene-1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "image",
+          assetUrl: "local://media/test.png",
+          fallbackColors: ["#0f172a", "#312e81"],
+          transition: "zoom_in",
+          pixelEffect: false,
+          spokenText: "Hola HyperFrames en vivo",
+          overlayText: "Impacto <script>x</script>",
+          animation: {
+            narratorVisible: false,
+            character: "none",
+            characterPose: "explaining",
+            actors: [],
+            visualStyle: "motion_graphics",
+            celestialBody: "none",
+            sceneProp: "none",
+            crowdCount: 0,
+            svgMotif: "story_spark",
+            infographicData: [],
+            mood: "tech",
+            accentColor: "#38BDF8",
+            cameraMove: "parallax_float",
+            sfxCue: "whoosh",
+            visualFx: "none",
+            svgMarkup: "<svg viewBox=\"0 0 200 200\"><script>bad()</script><circle cx=\"100\" cy=\"100\" r=\"40\" fill=\"#38BDF8\"/></svg>",
+          },
+        },
+        {
+          id: "scene-2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#1e1b4b", "#0f172a"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Datos claros en movimiento",
+        },
+      ],
+      hyperframesPlan: [
+        {
+          sceneId: "scene-1",
+          blockType: "svg_stage_beat",
+          kicker: "01 / VISIÓN",
+          headline: "Hola HyperFrames",
+          subline: "Motor GSAP determinístico",
+          accentColor: "#38BDF8",
+          metrics: [{ label: "FPS", value: "30" }],
+          bullets: ["Sincronía palabra a palabra"],
+        },
+        {
+          sceneId: "scene-2",
+          blockType: "stat_callout",
+          kicker: "02 / DATOS",
+          headline: "100% Preciso",
+          subline: "Whisper.cpp + FFmpeg",
+          accentColor: "#FACC15",
+          metrics: [{ label: "Latencia", value: "0ms" }],
+          bullets: ["Offline en Windows"],
+        },
+      ],
+    },
+    rewriteAssetUrl: (uri: string) =>
+      uri.startsWith("local://") ? `/api/assets?uri=${encodeURIComponent(uri)}` : uri,
+    gsapScriptSrc: "/vendor/gsap.min.js",
+  });
+
+  assert.equal(compiled.durationSec, 6);
+  assert.ok(compiled.html.includes("--hf-width: 1080px"));
+  assert.ok(compiled.html.includes("--hf-height: 1920px"));
+  assert.ok(compiled.html.includes("data-start="));
+  assert.ok(compiled.html.includes("gsap.timeline({ paused: true })"));
+  assert.ok(compiled.html.includes("window.__hf"));
+  assert.ok(compiled.html.includes("/api/assets?uri=local%3A%2F%2Fmedia%2Ftest.png"));
+  assert.ok(!compiled.html.includes("<script>alert(1)</script>"));
+  assert.ok(!compiled.html.includes("bad()"));
+  assert.ok(compiled.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+});
+
+test("stageHyperframesProjectDir copies local assets and builds offline HTML project", async () => {
+  const work = mkdtempSync(path.join(os.tmpdir(), "vf-hf-stage-"));
+  const imgFile = path.join(work, "sample.svg");
+  writeFileSync(imgFile, '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="#38bdf8"/></svg>');
+  try {
+    const outDir = path.join(work, "hf-out");
+    const staged = await stageHyperframesProjectDir({
+      outDir,
+      props: {
+        templateId: "hyperframes_motion",
+        title: "Offline Staging Test",
+        width: 1920,
+        height: 1080,
+        fps: 30,
+        durationInFrames: 120,
+        musicVolume: 0.14,
+        sfxVolume: 0.28,
+        pixelIntensity: 0,
+        crtEffect: false,
+        subtitleStyle: {
+          fontFamily: "Inter, system-ui, sans-serif",
+          fontSize: 64,
+          highlightColor: "#FACC15",
+          textColor: "#FFFFFF",
+          strokeColor: "#000000",
+          backgroundColor: "rgba(0,0,0,0.45)",
+          position: "bottom",
+          wordsPerLine: 3,
+          uppercase: true,
+        },
+        words: [{ word: "Prueba", startMs: 0, endMs: 500 }],
+        scenes: [
+          {
+            id: "s1",
+            startFrame: 0,
+            endFrame: 120,
+            assetType: "image",
+            assetUrl: imgFile,
+            fallbackColors: ["#0f172a", "#312e81"],
+            transition: "fade",
+            pixelEffect: false,
+            spokenText: "Prueba de render local",
+          },
+        ],
+      },
+    });
+    assert.ok(staged.indexPath.endsWith("index.html"));
+    assert.ok(staged.html.includes("assets/"));
+    assert.ok(!staged.html.includes('src="https://'));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+});
+
+test("enrichPropsForHyperframes produces deterministic hyperframesPlan without Gemini key", async () => {
+  const enriched = await enrichPropsForHyperframes({
+    props: {
+      templateId: "hyperframes_motion",
+      title: "Guion Test",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 180,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [],
+      scenes: [
+        {
+          id: "scene-1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#0f172a", "#312e81"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "El 85% de los videos mejora con ritmo claro",
+        },
+        {
+          id: "scene-2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#111827", "#065f46"],
+          transition: "zoom_in",
+          pixelEffect: false,
+          spokenText: "Aplica tres pasos simples hoy mismo",
+        },
+      ],
+    },
+    config: ProjectConfigSchema.parse({}),
+    scriptText: "El 85% de los videos mejora con ritmo claro. Aplica tres pasos simples hoy mismo.",
+  });
+  assert.ok(Array.isArray(enriched.hyperframesPlan));
+  assert.equal(enriched.hyperframesPlan!.length, 2);
+});
+
+test("assertCompatibleHyperframesNodeVersion, resolveHyperframesNodeBinary, and buildHyperframesCliArgs", () => {
+  assert.equal(assertCompatibleHyperframesNodeVersion("v22.19.0"), true);
+  assert.equal(assertCompatibleHyperframesNodeVersion("22.24.0"), true);
+  assert.equal(assertCompatibleHyperframesNodeVersion("24.1.0"), true);
+  assert.equal(assertCompatibleHyperframesNodeVersion("v22.15.0"), false);
+  assert.equal(assertCompatibleHyperframesNodeVersion("v20.18.1"), false);
+
+  assert.equal(
+    resolveHyperframesNodeBinary({
+      envBin: "C:\\custom\\node22\\node.exe",
+      currentVersion: "v20.18.0",
+      currentExecPath: "C:\\electron\\electron.exe",
+      fileExists: (p: string) => p === "C:\\custom\\node22\\node.exe",
+    }),
+    "C:\\custom\\node22\\node.exe",
+  );
+  assert.equal(
+    resolveHyperframesNodeBinary({
+      currentVersion: "v22.24.0",
+      currentExecPath: "C:\\nodejs\\node.exe",
+      fileExists: () => false,
+    }),
+    "C:\\nodejs\\node.exe",
+  );
+  assert.throws(() =>
+    resolveHyperframesNodeBinary({
+      currentVersion: "v20.18.1",
+      currentExecPath: "C:\\electron\\electron.exe",
+      fileExists: () => false,
+    }),
+  );
+
+  const cliArgs = buildHyperframesCliArgs({
+    cliEntry: "C:\\repo\\node_modules\\hyperframes\\bin\\hyperframes.mjs",
+    projectDir: "C:\\tmp\\hf-project",
+    outputPath: "C:\\tmp\\raw.mp4",
+    fps: 30,
+  });
+  assert.ok(cliArgs.includes("render"));
+  assert.ok(cliArgs.includes("C:\\tmp\\raw.mp4"));
+  assert.ok(cliArgs.includes("--fps"));
+  assert.ok(cliArgs.includes("30"));
+  assert.ok(cliArgs.includes("--quality"));
+
+  const childEnv = buildHyperframesChildEnv({});
+  assert.ok(Boolean(childEnv.HYPERFRAMES_FFMPEG_PATH));
+  assert.ok(Boolean(childEnv.HYPERFRAMES_FFPROBE_PATH));
+});
+
+test("countSvgPrimitives counts <use> instances and HyperFrames animates data-role=part + 4 SVG layers", () => {
+  const modularSvg = `<svg viewBox="0 0 800 800"><defs><g id="leaf"><path d="M0 0 C10 20 20 40 0 60 Z" fill="#22c55e"/></g></defs><g data-object-id="plant" data-role="object"><g data-role="part" transform="translate(200,300)"><use href="#leaf"/></g><use href="#leaf" transform="translate(240,300) scale(-1,1)"/></g></svg>`;
+  assert.equal(countSvgPrimitives(modularSvg), 3);
+
+  const sanitized = sanitizeVectorSvg(modularSvg, { idPrefix: "sc1" });
+  assert.ok(sanitized && sanitized.includes('id="sc1-leaf"'));
+  assert.ok(sanitized && sanitized.includes('href="#sc1-leaf"'));
+  assert.ok(sanitized && sanitized.includes('data-role="part"'));
+
+  const compiled = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      title: "SVG Articulated Test",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 150,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [{ word: "brote", startMs: 1200, endMs: 1600 }],
+      scenes: [
+        {
+          id: "s1",
+          startFrame: 0,
+          endFrame: 150,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#0f172a", "#065f46"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "El brote crece",
+          animation: {
+            narratorVisible: false,
+            character: "none",
+            characterPose: "explaining",
+            actors: [],
+            visualStyle: "motion_graphics",
+            celestialBody: "none",
+            sceneProp: "none",
+            crowdCount: 0,
+            svgMotif: "story_spark",
+            infographicData: [],
+            mood: "nature",
+            accentColor: "#34D399",
+            cameraMove: "parallax_float",
+            sfxCue: "whoosh",
+            visualFx: "none",
+            svgMarkup: modularSvg,
+            midgroundSvg: '<svg viewBox="0 0 1080 1920"><rect x="0" y="1400" width="1080" height="520" fill="#064e3b"/></svg>',
+            foregroundSvg: '<svg viewBox="0 0 1080 1920"><circle cx="80" cy="1800" r="90" fill="#022c22"/></svg>',
+            svgCueReveals: [{ cueId: "leaf", phrase: "brote", defaultRatio: 0.35 }],
+          },
+        },
+      ],
+      hyperframesPlan: [
+        {
+          sceneId: "s1",
+          blockType: "svg_stage_beat",
+          headline: "El brote crece",
+          accentColor: "#34D399",
+          metrics: [],
+          bullets: [],
+        },
+      ],
+    },
+  });
+
+  assert.ok(compiled.html.includes("hf-mid-svg"));
+  assert.ok(compiled.html.includes("hf-fg-svg"));
+  assert.ok(compiled.html.includes('[data-role="part"]'));
+  assert.ok(compiled.html.includes('"cues":['));
+});
+
+test("HyperframesThemeIdSchema, paper_halftone / documentary_board blocks, and detectHyperframesBoxCollisions work cleanly", () => {
+  assert.equal(HyperframesThemeIdSchema.parse("paper_halftone"), "paper_halftone");
+  assert.equal(HyperframesThemeIdSchema.parse("documentary_board"), "documentary_board");
+  const cfg = ProjectConfigSchema.parse({});
+  assert.equal(cfg.hyperframesTheme, "editorial_glass");
+
+  const doc = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "documentary_board",
+      title: "Historia del Cine",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 180,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [],
+      scenes: [
+        {
+          id: "s1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#141518", "#27272a"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "1895 marcó el inicio del cine",
+        },
+        {
+          id: "s2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#141518", "#27272a"],
+          transition: "zoom_in",
+          pixelEffect: false,
+          spokenText: "Millones de espectadores en todo el mundo",
+        },
+      ],
+      hyperframesPlan: [
+        {
+          sceneId: "s1",
+          blockType: "evidence_board",
+          kicker: "ARCHIVO / 1895",
+          headline: "Los hermanos Lumière",
+          subline: "Primera proyección pública en París",
+          accentColor: "#EF4444",
+          metrics: [],
+          bullets: ["Cinematógrafo portátil"],
+        },
+        {
+          sceneId: "s2",
+          blockType: "animated_counter",
+          kicker: "IMPACTO GLOBAL",
+          headline: "Expansión inmediata",
+          accentColor: "#FACC15",
+          metrics: [{ label: "AÑO CLAVE", value: "1895" }],
+          bullets: [],
+        },
+      ],
+    },
+  });
+
+  assert.ok(doc.html.includes('data-hf-theme="documentary_board"'));
+  assert.ok(doc.html.includes("hf-evidence-pin"));
+  assert.ok(doc.html.includes("hf-counter-val"));
+  assert.ok(doc.html.includes("__HF_READCHECK__"));
+
+  const cleanIssues = detectHyperframesBoxCollisions(
+    [
+      { text: "Título", x0: 100, y0: 200, x1: 980, y1: 360, alpha: 1 },
+      { text: "Subtítulo", x0: 140, y0: 1650, x1: 940, y1: 1760, alpha: 1 },
+    ],
+    1080,
+    1920,
+  );
+  assert.equal(cleanIssues.length, 0);
+
+  const badIssues = detectHyperframesBoxCollisions(
+    [
+      { text: "A", x0: 100, y0: 400, x1: 700, y1: 560, alpha: 1 },
+      { text: "B", x0: 120, y0: 420, x1: 680, y1: 550, alpha: 1 },
+      { text: "Fuera", x0: -20, y0: 100, x1: 300, y1: 200, alpha: 1 },
+    ],
+    1080,
+    1920,
+  );
+  assert.ok(badIssues.length >= 2);
+});
+
+test("enrichPropsForHyperframes maps Stickman Mentality theme deterministically", async () => {
+  const { enrichPropsForHyperframes } = await import("../hyperframes/director.js");
+  const cfg = ProjectConfigSchema.parse({ hyperframesTheme: "stickman_mentality" });
+  assert.equal(cfg.hyperframesTheme, "stickman_mentality");
+
+  const enriched = await enrichPropsForHyperframes({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Motivación vs Disciplina",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 180,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: cfg.subtitleStyle,
+      words: [],
+      scenes: [
+        {
+          id: "st-1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Motivación vs disciplina en el día uno",
+        },
+        {
+          id: "st-2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Las raíces invisibles sostienen tu éxito en la cima",
+        },
+      ],
+    },
+    config: cfg,
+    scriptText: "Motivación vs disciplina en el día uno. Las raíces invisibles sostienen tu éxito en la cima.",
+  });
+
+  assert.equal(enriched.hyperframesPlan?.length, 2);
+  assert.equal(enriched.hyperframesPlan?.[0]?.blockType, "stacked_split");
+  assert.equal(enriched.hyperframesPlan?.[0]?.leftLabel, "MOTIVACIÓN");
+  assert.equal(enriched.hyperframesPlan?.[0]?.rightLabel, "DISCIPLINA");
+  assert.equal(enriched.hyperframesPlan?.[0]?.environment, "gym");
+  assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "iceberg_roots");
 });

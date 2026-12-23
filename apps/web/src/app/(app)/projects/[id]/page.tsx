@@ -45,6 +45,18 @@ const LazyRemotionPreview = dynamic(
   },
 );
 
+const LazyHyperframesPreview = dynamic(
+  () => import("@/components/HyperframesPreview").then((m) => m.HyperframesPreview),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex aspect-[9/16] w-full items-center justify-center rounded-2xl border border-gray-200 bg-zinc-950 text-xs text-gray-300">
+        Cargando HyperFrames GSAP...
+      </div>
+    ),
+  },
+);
+
 interface ProjectDetail {
   id: string;
   title: string;
@@ -461,7 +473,11 @@ export default function ProjectDetailPage() {
                       Volver al MP4
                     </button>
                   </div>
-                  <LazyRemotionPreview props={livePreview.props} />
+                  {livePreview.props.templateId === "hyperframes_motion" ? (
+                    <LazyHyperframesPreview props={livePreview.props} />
+                  ) : (
+                    <LazyRemotionPreview props={livePreview.props} />
+                  )}
                 </div>
               ) : project.final_video_url ? (
                 <>
