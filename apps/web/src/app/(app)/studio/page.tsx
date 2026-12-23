@@ -207,6 +207,31 @@ export default function StudioDashboardPage() {
 
   useEffect(() => {
     void loadData();
+    void fetch("/api/preferences")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          json: {
+            preferences?: {
+              default_template?: string;
+              studio_settings?: { visualPreset?: string; hyperframesTheme?: HyperframesThemeId };
+            };
+          } | null,
+        ) => {
+          const studioSettings = json?.preferences?.studio_settings;
+          if (!studioSettings) return;
+          if (studioSettings.hyperframesTheme) {
+            setHyperframesTheme(studioSettings.hyperframesTheme);
+          }
+          if (
+            studioSettings.visualPreset === "hyperframes_editorial" ||
+            json?.preferences?.default_template === "hyperframes_motion"
+          ) {
+            setEngineMode("hyperframes_motion");
+          }
+        },
+      )
+      .catch(() => undefined);
     const supabase = createSupabaseBrowserClient();
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const scheduleRefresh = () => {

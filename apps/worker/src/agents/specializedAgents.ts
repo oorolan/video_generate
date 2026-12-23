@@ -850,16 +850,21 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     console.info(`[semanticValidator] ${validated.warnings.join(" | ")}`);
   }
 
-  const withSvgArt = isSvgStory
-    ? await enrichScenesWithMultiLayerSvgArt(
-      validated.plan.scenes,
-      params.script,
-      validated.plan.visualBible,
-      params.config.aspectRatio,
-      params.config.customVisualStyle,
-      params.config.narratorInstructions,
-    )
-    : validated.plan.scenes;
+  const skipHeavyMultiLayerSvg =
+    params.templateId === "hyperframes_motion" &&
+    params.config.hyperframesTheme === "stickman_mentality";
+
+  const withSvgArt =
+    isSvgStory && !skipHeavyMultiLayerSvg
+      ? await enrichScenesWithMultiLayerSvgArt(
+          validated.plan.scenes,
+          params.script,
+          validated.plan.visualBible,
+          params.config.aspectRatio,
+          params.config.customVisualStyle,
+          params.config.narratorInstructions,
+        )
+      : validated.plan.scenes;
 
   return {
     ...validated.plan,

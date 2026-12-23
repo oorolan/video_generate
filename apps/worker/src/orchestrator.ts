@@ -670,6 +670,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     editingPace: studio.editingPace,
     animationLevel: studio.animationLevel,
     dominantStyle: presetMap.dominantStyle,
+    hyperframesTheme: studio.hyperframesTheme,
     customVisualStyle: studio.customVisualStyle,
     musicEnabled: studio.musicEnabled,
     musicDb: studio.musicDb,
