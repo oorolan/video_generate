@@ -26,7 +26,7 @@ export interface DesktopUpdateState {
 interface DesktopUpdaterBridge {
   getState: () => Promise<DesktopUpdateState>;
   checkForUpdates: () => Promise<DesktopUpdateState>;
-  installUpdate: () => Promise<DesktopUpdateState>;
+  installUpdate: (opts?: { force?: boolean }) => Promise<DesktopUpdateState>;
   onStateChange: (cb: (state: DesktopUpdateState) => void) => () => void;
 }
 
@@ -82,15 +82,17 @@ export function DesktopUpdateControl({ compact = false }: { compact?: boolean })
   if (state.status === "downloaded") {
     if (state.pendingInstallOnJobsComplete && (state.activeJobs ?? 0) > 0) {
       return (
-        <span
-          title="Esperando a que finalice el video en curso para reiniciar e instalar la actualización"
-          className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 ${fullWidthCls}`}
+        <button
+          type="button"
+          onClick={() => void bridge.installUpdate({ force: true })}
+          title="Esperando a que finalice el video en curso para reiniciar e instalar la actualización. Haz clic si ya cancelaste o eliminaste tus videos para instalar ahora."
+          className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 ${fullWidthCls}`}
         >
           <RotateCw className="h-3.5 w-3.5 shrink-0 animate-spin" />
           <span className={compact ? "hidden sm:inline" : "truncate"}>
-            Actualizará al terminar ({state.activeJobs})
+            Actualizará al terminar ({state.activeJobs}) · Instalar ya
           </span>
-        </span>
+        </button>
       );
     }
 

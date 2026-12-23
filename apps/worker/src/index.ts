@@ -78,8 +78,10 @@ async function runSingleClaimedJob(job: JobRow): Promise<void> {
 function launchJobInPool(job: JobRow): void {
   const promise = runSingleClaimedJob(job).finally(() => {
     inFlightJobs.delete(job.id);
+    console.log(`[worker] ACTIVE_JOBS=${inFlightJobs.size}`);
   });
   inFlightJobs.set(job.id, promise);
+  console.log(`[worker] ACTIVE_JOBS=${inFlightJobs.size}`);
 }
 
 async function runLoop(): Promise<void> {

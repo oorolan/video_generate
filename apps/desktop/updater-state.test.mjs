@@ -33,12 +33,16 @@ test("updater state transitions through checking, downloading, downloaded, and a
   assert.equal(store.getSnapshot().status, "downloaded");
   assert.equal(store.getSnapshot().percent, 100);
 
-  // While a render job is active, install must defer until completion
+  // While a render job is active, install must defer until completion unless forced
   store.setActiveJobsCount(1);
   const canInstallNow = store.requestInstall();
   assert.equal(canInstallNow, false);
   assert.equal(store.getSnapshot().pendingInstallOnJobsComplete, true);
+  assert.equal(store.requestInstall({ force: true }), true);
+  assert.equal(store.getSnapshot().pendingInstallOnJobsComplete, false);
 
+  store.setActiveJobsCount(1);
+  assert.equal(store.requestInstall(), false);
   // Once job finishes, store signals ready for immediate deferred install
   const shouldAutoInstall = store.setActiveJobsCount(0);
   assert.equal(shouldAutoInstall, true);

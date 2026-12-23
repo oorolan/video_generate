@@ -189,6 +189,11 @@ function syncActiveJobsCount() {
 
 function handleWorkerLine(line) {
   log(`[worker] ${line}`);
+  const countMatch = line.match(/ACTIVE_JOBS=(\d+)/i);
+  if (countMatch && Number(countMatch[1]) === 0 && activeJobs.size > 0) {
+    activeJobs.clear();
+    syncActiveJobsCount();
+  }
   const startMatch = line.match(/Ejecutando job ([0-9a-f-]+)/i);
   if (startMatch) {
     activeJobs.add(startMatch[1]);
@@ -325,9 +330,9 @@ const updateStore = createUpdaterStateStore({
   onEmit: broadcastUpdateState,
 });
 
-function installDownloadedUpdate() {
+function installDownloadedUpdate(opts) {
   if (!autoUpdater || !app.isPackaged) return false;
-  if (!updateStore.requestInstall()) return false;
+  if (!updateStore.requestInstall(opts)) return false;
   isQuitting = true;
   killProcessTree(workerProc);
   killProcessTree(webProc);
@@ -345,7 +350,7 @@ function initAutoUpdater(combinedEnv) {
     info: (m) => log(`[updater] ${m}`),
     warn: (m) => log(`[updater:warn] ${m}`),
     error: (m) => log(`[updater:err] ${m}`),
-    debug: () => {},
+    debug: () => { },
   };
 
   const customFeedUrl = (combinedEnv.DESKTOP_UPDATE_URL || process.env.DESKTOP_UPDATE_URL || "").trim();
@@ -522,9 +527,9 @@ function startServices() {
     REMOTION_SERVE_URL: remotionBundleDir,
     ...(chromeExe
       ? {
-          REMOTION_BROWSER_EXECUTABLE: chromeExe,
-          HYPERFRAMES_BROWSER_PATH: chromeExe,
-        }
+        REMOTION_BROWSER_EXECUTABLE: chromeExe,
+        HYPERFRAMES_BROWSER_PATH: chromeExe,
+      }
       : {}),
     ...(fs.existsSync(node22Path) ? { HYPERFRAMES_NODE_BIN: node22Path } : {}),
     ...(fs.existsSync(ffmpegPath)
@@ -682,8 +687,8 @@ if (!gotLock) {
 
     ipcMain.handle("desktop:get-update-state", () => updateStore.getSnapshot());
     ipcMain.handle("desktop:check-updates", () => checkForDesktopUpdates(false));
-    ipcMain.handle("desktop:install-update", () => {
-      installDownloadedUpdate();
+    ipcMain.handle("desktop:install-update", (_event, opts) => {
+      installDownloadedUpdate(opts);
       return updateStore.getSnapshot();
     });
     ipcMain.handle("desktop:sync-session", (_event, sessionPayload) =>

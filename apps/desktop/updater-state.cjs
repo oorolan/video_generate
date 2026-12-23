@@ -88,9 +88,9 @@ function createUpdaterStateStore({ supported, currentVersion, onEmit }) {
       if (changed) emit();
       return shouldInstallNow;
     },
-    requestInstall() {
+    requestInstall(opts = {}) {
       if (state.status !== "downloaded") return false;
-      if (state.activeJobs > 0) {
+      if (!opts.force && state.activeJobs > 0) {
         state.pendingInstallOnJobsComplete = true;
         emit();
         return false;
