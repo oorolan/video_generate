@@ -16,7 +16,11 @@ import { generateStructuredJson } from "../agents/geminiClient.js";
 import { workerEnv } from "../env.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 import { resolveFfmpegPath } from "./ffmpegPath.js";
-import { estimateWordTimings, measureAudioDurationSec } from "./whisper.js";
+import {
+  estimateWordTimings,
+  measureAudioDurationSec,
+  transcribeAudioWithWhisperCpp,
+} from "./whisper.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -646,29 +650,49 @@ export async function transcribeAudioChunksToWords(params: {
 }): Promise<{
   text: string;
   words: WordTiming[];
-  method: "openai_whisper" | "estimated";
+  method: "whisper_cpp" | "openai_whisper" | "estimated";
 }> {
   const activeKeys = getActiveUserKeys();
   const openaiKey = activeKeys.openaiApiKey || workerEnv.openaiApiKey;
   const fullTexts: string[] = [];
   const allWords: WordTiming[] = [];
+  let usedWhisperCpp = false;
   let usedOpenAi = false;
 
-  const results: Array<{ text: string; words: WordTiming[]; usedOpenAi: boolean } | null> =
-    new Array(params.chunks.length).fill(null);
+  const results: Array<{
+    text: string;
+    words: WordTiming[];
+    usedWhisperCpp?: boolean;
+    usedOpenAi: boolean;
+  } | null> = new Array(params.chunks.length).fill(null);
+
+  const useLocalWhisper =
+    workerEnv.whisperMode === "local_whisper" &&
+    Boolean(workerEnv.whisperCppBin && workerEnv.whisperCppModel && existsSync(workerEnv.whisperCppBin) && existsSync(workerEnv.whisperCppModel));
 
   const CONCURRENCY = 2;
   for (let start = 0; start < params.chunks.length; start += CONCURRENCY) {
     if (params.shouldCancel && (await params.shouldCancel())) {
       throw new Error("JOB_CANCELLED_BY_USER");
     }
-    if (start > 0 && !openaiKey) {
+    if (start > 0 && !openaiKey && !useLocalWhisper) {
       await new Promise((r) => setTimeout(r, 700));
     }
     const slice = params.chunks.slice(start, start + CONCURRENCY);
     await Promise.all(
       slice.map(async (chunk, idx) => {
         const slot = start + idx;
+        if (useLocalWhisper) {
+          const wh = await transcribeAudioWithWhisperCpp({
+            audioPath: chunk.path,
+            language: params.language,
+            offsetMs: Math.round(chunk.offsetSec * 1000),
+          });
+          if (wh && wh.words.length > 0) {
+            results[slot] = { ...wh, usedWhisperCpp: true, usedOpenAi: false };
+            return;
+          }
+        }
         if (openaiKey) {
           const oa = await transcribeChunkWithOpenAi(chunk, params.language, openaiKey);
           if (oa) {
@@ -686,6 +710,7 @@ export async function transcribeAudioChunksToWords(params: {
 
   for (const r of results) {
     if (!r) continue;
+    if (r.usedWhisperCpp) usedWhisperCpp = true;
     if (r.usedOpenAi) usedOpenAi = true;
     if (r.text) fullTexts.push(r.text);
     allWords.push(...r.words);
@@ -694,7 +719,7 @@ export async function transcribeAudioChunksToWords(params: {
   return {
     text: fullTexts.join(" ").trim(),
     words: allWords,
-    method: usedOpenAi ? "openai_whisper" : "estimated",
+    method: usedWhisperCpp ? "whisper_cpp" : usedOpenAi ? "openai_whisper" : "estimated",
   };
 }
 

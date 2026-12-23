@@ -588,7 +588,7 @@ export async function runCustomMediaPipeline(params: {
 
       let transcriptText = "";
       let words: VoiceSubtitlesStageOutput["words"] = [];
-      let method: "openai_whisper" | "estimated" = "estimated";
+      let method: VoiceSubtitlesStageOutput["alignmentMethod"] = "estimated";
 
       if (config.subtitlesEnabled) {
         await logJob(

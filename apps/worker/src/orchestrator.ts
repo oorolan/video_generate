@@ -203,6 +203,7 @@ async function runVoiceStage(params: {
       text: params.script.fullNarration,
       durationSec,
       wordBoundaries: ttsRes.wordBoundaries,
+      language: params.config.language,
     });
     const uploaded = await uploadRenderAsset({
       userId: params.project.user_id,

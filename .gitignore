@@ -18,5 +18,6 @@ renders
 .DS_Store
 apps/desktop/stage
 apps/desktop/dist
+.tools
 *.exe
 runtime.env

@@ -29,13 +29,18 @@ import {
   enrichCustomMediaScenes,
   pickCandidateSceneIndices,
 } from "../agents/webBrollDirectorAgent.js";
-import { estimateWordTimings } from "../media/whisper.js";
+import { estimateWordTimings, parseWhisperCppJsonTokens } from "../media/whisper.js";
 import { alignWordsToScript, chunkWordsForCaptions } from "../media/captionAligner.js";
 import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
 import { synthesizeSceneSfxWav } from "../media/sfxSynthesizer.js";
 import { analyzeRawGrayMotionFrames, parseFfmpegMediaInspection } from "../media/qaValidator.js";
-import { buildAudioMixFilterGraph, resolveChromiumGl } from "../media/renderer.js";
-import { resolveFfmpegPath } from "../media/ffmpegPath.js";
+import {
+  buildAssSubtitlesFromWords,
+  buildAudioMixFilterGraph,
+  buildVoicePolishFilterChain,
+  resolveChromiumGl,
+} from "../media/renderer.js";
+import { resolveFfmpegPath, resolveFfprobePath } from "../media/ffmpegPath.js";
 import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
 import {
   alignScenesToSpokenWindows,
@@ -1961,4 +1966,59 @@ test("excludeLite keeps quality models only, normalizeSceneRaw removes zigzags/u
   const anchor = extractVisualAnchorFromSvg(richSubject);
   assert.deepEqual(anchor.groups, ["hero-explorer"]);
   assert.ok(anchor.colors.includes("#facc15"));
+});
+
+test("resolveFfprobePath resolves env override, sibling ffprobe binary, and PATH fallback", () => {
+  assert.equal(
+    resolveFfprobePath("C:\\tools\\ffmpeg.exe", (p) => p === "C:\\custom\\ffprobe.exe", "C:\\custom\\ffprobe.exe"),
+    "C:\\custom\\ffprobe.exe",
+  );
+  assert.equal(
+    resolveFfprobePath("C:\\tools\\ffmpeg.exe", (p) => p === "C:\\tools\\ffprobe.exe"),
+    "C:\\tools\\ffprobe.exe",
+  );
+  assert.equal(resolveFfprobePath("/missing/ffmpeg", () => false), "ffprobe");
+});
+
+test("parseWhisperCppJsonTokens filters bracket tags and extracts millisecond timings", () => {
+  const words = parseWhisperCppJsonTokens({
+    transcription: [
+      {
+        tokens: [
+          { text: "[_BEG_]", offsets: { from: 0, to: 10 } },
+          { text: " Hola", offsets: { from: 120, to: 420 } },
+          { text: " mundo", offsets: { from: 430, to: 850 } },
+          { text: "[BLANK_AUDIO]", offsets: { from: 900, to: 1200 } },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(words, [
+    { word: "Hola", startMs: 120, endMs: 420 },
+    { word: "mundo", startMs: 430, endMs: 850 },
+  ]);
+});
+
+test("buildAssSubtitlesFromWords and buildVoicePolishFilterChain generate valid FFmpeg assets", () => {
+  const ass = buildAssSubtitlesFromWords(
+    [
+      { word: "Esto", startMs: 0, endMs: 320 },
+      { word: "funciona", startMs: 320, endMs: 820 },
+      { word: "genial", startMs: 820, endMs: 1350 },
+    ],
+    1080,
+    1920,
+  );
+  assert.ok(ass.includes("[Script Info]"));
+  assert.ok(ass.includes("PlayResX: 1080"));
+  assert.ok(ass.includes("PlayResY: 1920"));
+  assert.ok(ass.includes("Dialogue:"));
+  assert.ok(ass.includes("{\\k"));
+  assert.ok(ass.replace(/\{[^}]+\}/g, "").includes("Esto funciona genial"));
+
+  const polish = buildVoicePolishFilterChain(true);
+  assert.ok(polish.includes("highpass=f=75"));
+  assert.ok(polish.includes("equalizer="));
+  assert.ok(polish.includes("acompressor="));
+  assert.equal(buildVoicePolishFilterChain(false), "");
 });

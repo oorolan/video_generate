@@ -1,5 +1,8 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { promisify } from "node:util";
 import type { WordTiming } from "@video-gen/shared";
 import { resolveFfmpegPath } from "./ffmpegPath.js";
@@ -8,6 +11,98 @@ import { getActiveUserKeys } from "../userKeysContext.js";
 import { alignWordsToScript } from "./captionAligner.js";
 
 const execFileAsync = promisify(execFile);
+
+export interface WhisperCppJsonPayload {
+  transcription?: Array<{
+    text?: string;
+    tokens?: Array<{
+      text?: string;
+      offsets?: { from: number; to: number };
+    }>;
+  }>;
+}
+
+/**
+ * Parses `whisper.cpp` `-ojf` JSON output into clean word timings, stripping
+ * control tokens like `[_BEG_]` or `[BLANK_AUDIO]`.
+ */
+export function parseWhisperCppJsonTokens(
+  parsed: WhisperCppJsonPayload,
+  offsetMs = 0,
+): WordTiming[] {
+  const words: WordTiming[] = [];
+  for (const seg of parsed.transcription ?? []) {
+    for (const tok of seg.tokens ?? []) {
+      const raw = typeof tok.text === "string" ? tok.text.trim() : "";
+      if (!raw || raw.startsWith("[") || raw.endsWith("]") || !tok.offsets) continue;
+      const startMs = offsetMs + Math.max(0, Math.round(tok.offsets.from));
+      const endMs =
+        offsetMs + Math.max(Math.round(tok.offsets.from) + 60, Math.round(tok.offsets.to));
+      words.push({ word: raw, startMs, endMs });
+    }
+  }
+  return words;
+}
+
+/**
+ * Transcodes input audio to 16kHz mono PCM WAV via FFmpeg and runs offline
+ * `whisper.cpp` (`whisper-cli.exe`) to extract exact millisecond word timings.
+ */
+export async function transcribeAudioWithWhisperCpp(params: {
+  audioPath: string;
+  language?: string;
+  offsetMs?: number;
+  binPath?: string;
+  modelPath?: string;
+}): Promise<{ text: string; words: WordTiming[] } | null> {
+  const binPath = params.binPath?.trim() || workerEnv.whisperCppBin;
+  const modelPath = params.modelPath?.trim() || workerEnv.whisperCppModel;
+  if (!binPath || !modelPath || !existsSync(binPath) || !existsSync(modelPath)) {
+    return null;
+  }
+
+  const ffmpegPath = resolveFfmpegPath();
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), "vf-whisper-"));
+  const wavPath = path.join(tmpDir, "audio16k.wav");
+  const outBase = path.join(tmpDir, "out");
+  const lang = (params.language || "es").slice(0, 2).toLowerCase() || "auto";
+
+  try {
+    await execFileAsync(
+      ffmpegPath,
+      ["-y", "-i", params.audioPath, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wavPath],
+      { timeout: 60_000 },
+    );
+
+    await execFileAsync(
+      binPath,
+      ["-m", modelPath, "-f", wavPath, "-l", lang, "-ojf", "-of", outBase],
+      { timeout: 120_000 },
+    );
+
+    const jsonRaw = await readFile(`${outBase}.json`, "utf8");
+    const parsed = JSON.parse(jsonRaw) as WhisperCppJsonPayload;
+    const words = parseWhisperCppJsonTokens(parsed, params.offsetMs ?? 0);
+    if (words.length === 0) return null;
+
+    const fullText =
+      (parsed.transcription ?? [])
+        .map((s) => (s.text || "").trim())
+        .filter(Boolean)
+        .join(" ")
+        .trim() || words.map((w) => w.word).join(" ");
+
+    return { text: fullText, words };
+  } catch (err) {
+    console.warn(
+      "[whisper.cpp] Error al transcribir localmente, usando fallback:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
 
 export async function measureAudioDurationSec(audioPath: string): Promise<number> {
   const ffmpegPath = resolveFfmpegPath();
@@ -55,10 +150,24 @@ export async function alignAudioSubtitles(params: {
   text: string;
   durationSec: number;
   wordBoundaries: WordTiming[];
+  language?: string;
 }): Promise<{
   alignmentMethod: "whisper_cpp" | "openai_whisper" | "estimated";
   words: WordTiming[];
 }> {
+  if (workerEnv.whisperMode === "local_whisper") {
+    const localRes = await transcribeAudioWithWhisperCpp({
+      audioPath: params.audioPath,
+      language: params.language,
+    });
+    if (localRes && localRes.words.length > 0) {
+      return {
+        alignmentMethod: "whisper_cpp",
+        words: alignWordsToScript(params.text, localRes.words, params.durationSec),
+      };
+    }
+  }
+
   const openaiKey = getActiveUserKeys().openaiApiKey || workerEnv.openaiApiKey;
   if (openaiKey && (workerEnv.whisperMode === "openai_whisper" || workerEnv.whisperMode === "estimated")) {
     try {
@@ -91,52 +200,6 @@ export async function alignAudioSubtitles(params: {
             };
           }
         }
-      }
-    } catch {
-      // Fallback below
-    }
-  }
-
-  if (
-    workerEnv.whisperMode === "local_whisper" &&
-    workerEnv.whisperCppBin &&
-    workerEnv.whisperCppModel
-  ) {
-    try {
-      const outBase = params.audioPath.replace(/\.[^.]+$/, "");
-      await execFileAsync(workerEnv.whisperCppBin, [
-        "-m",
-        workerEnv.whisperCppModel,
-        "-f",
-        params.audioPath,
-        "-ojf",
-        "-of",
-        outBase,
-      ]);
-      const jsonRaw = await readFile(`${outBase}.json`, "utf8");
-      const parsed = JSON.parse(jsonRaw) as {
-        transcription?: Array<{
-          tokens?: Array<{ text: string; offsets?: { from: number; to: number } }>;
-        }>;
-      };
-      const words: WordTiming[] = [];
-      for (const seg of parsed.transcription ?? []) {
-        for (const tok of seg.tokens ?? []) {
-          const clean = tok.text.trim();
-          if (clean && !clean.startsWith("[") && tok.offsets) {
-            words.push({
-              word: clean,
-              startMs: tok.offsets.from,
-              endMs: Math.max(tok.offsets.from + 60, tok.offsets.to),
-            });
-          }
-        }
-      }
-      if (words.length > 0) {
-        return {
-          alignmentMethod: "whisper_cpp",
-          words: alignWordsToScript(params.text, words, params.durationSec),
-        };
       }
     } catch {
       // Fallback below
