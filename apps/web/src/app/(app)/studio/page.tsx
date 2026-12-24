@@ -76,10 +76,6 @@ const EXAMPLES = [
     text: "Creame un video sobre 3 secretos ocultos de los océanos profundos",
   },
   {
-    label: "Lote de 3",
-    text: "Creame 3 videos sobre historias reales de inventos accidentales que cambiaron el mundo",
-  },
-  {
     label: "Guion propio",
     text: "Usa este guion exacto: ¿Sabías que los pulpos tienen tres corazones? Dos bombean sangre a las branquias y uno al resto del cuerpo. Pero cuando nadan, ese corazón se detiene. ¡Suscríbete para más datos así!",
   },
@@ -681,7 +677,7 @@ export default function StudioDashboardPage() {
                 maxLength={50000}
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Escribe una idea, pide varios videos (ej. 3 videos sobre...), pega tu guion o un enlace de YouTube..."
+                placeholder="Escribe un tema o idea, pega tu guion completo o un enlace de YouTube..."
                 className="w-full rounded-xl border border-gray-300 bg-gray-50/60 px-3.5 py-2.5 text-sm text-gray-900 placeholder-gray-500 transition focus:border-blue-600 focus:bg-white"
               />
 

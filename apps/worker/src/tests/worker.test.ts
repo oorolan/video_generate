@@ -65,6 +65,7 @@ import { evaluateSlideshowRisk } from "../agents/antiSlideshowGate.js";
 import {
   alignScenesToSpokenWindows,
   buildDeterministicScriptSegments,
+  buildProceduralSceneBackdropSvg,
   buildPureSvgSceneAsset,
   buildSvgStyleDirective,
   chunkScenesForSvgBatch,
@@ -73,6 +74,7 @@ import {
   extractVisualAnchorFromSvg,
   normalizeSceneRaw,
   resolveSceneIllustratorPromptText,
+  selectSvgArtModel,
 } from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
@@ -2748,4 +2750,55 @@ test("Stickman Phase 2-3: director maps acting beats/new metaphors and sfxSynthe
     if (val > maxAbsSample) maxAbsSample = val;
   }
   assert.ok(maxAbsSample > 1500, `Expected audible Stickman diegetic SFX, got peak=${maxAbsSample}`);
+});
+
+test("selectSvgArtModel prioritizes user quality model and stable GA models over preview, and buildProceduralSceneBackdropSvg emits mood-coherent layers", () => {
+  assert.equal(
+    selectSvgArtModel({
+      geminiModel: "gemini-2.5-pro",
+      geminiAvailableModels: ["gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-pro"],
+    }),
+    "gemini-2.5-pro",
+  );
+  assert.equal(
+    selectSvgArtModel({
+      geminiModel: "gemini-3.1-flash-lite",
+      geminiAvailableModels: ["gemini-3-flash-preview", "gemini-2.5-flash"],
+    }),
+    "gemini-2.5-flash",
+  );
+  assert.equal(
+    selectSvgArtModel({
+      geminiModel: "gemini-2.5-flash",
+      geminiAvailableModels: [],
+    }),
+    "gemini-2.5-flash",
+  );
+
+  const scene = ScenesStageOutputSchema.parse({
+    templateId: "animated_story",
+    musicMood: "mystery",
+    scenes: [
+      {
+        id: "sc-ocean",
+        beatId: "b1",
+        startSec: 0,
+        endSec: 4,
+        spokenText: "En las fosas marinas habitan criaturas luminosas.",
+        visualType: "ai_image",
+        searchQuery: "deep ocean glow",
+        imagePrompt: "Deep abyss with bioluminescent sea creatures",
+        animation: {
+          atmosphere: "space_cosmos",
+          mood: "mystery",
+          accentColor: "#22D3EE",
+        },
+      },
+    ],
+  }).scenes[0]!;
+
+  const fallback = buildProceduralSceneBackdropSvg(scene, "9:16");
+  assert.ok(fallback.bg.includes("<linearGradient"));
+  assert.ok(fallback.bg.includes("#22D3EE"));
+  assert.ok(fallback.mid.includes('viewBox="0 0 1080 1920"'));
 });

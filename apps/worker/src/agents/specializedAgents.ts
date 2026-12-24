@@ -340,6 +340,8 @@ REGLAS ESTRICTAS DE CALIDAD:
 - Tono narrativo: ${params.config.tone}.
 ${params.config.narratorInstructions ? `- Instrucciones de estilo de voz/narrador del usuario: ${params.config.narratorInstructions}` : ""}
 - Duración objetivo: ~${params.config.targetDurationSec} segundos (aprox ${Math.round(params.config.targetDurationSec * 2.4)} palabras en fullNarration).
+- REGLA VISUAL POR ORACIÓN (CRÍTICA PARA ESCENAS SVG): redacta CADA frase de forma pictórica y concreta (sujetos reales, objetos físicos, criaturas, lugares o acciones visibles en pantalla). EVITA frases genéricas sin imagen mental (ej. "pero esto es muy importante", "la historia cambió para siempre") sin explicar qué ocurre visualmente. Así cada segmento del guion genera una ilustración única y fiel.
+- Estilo visual activo: ${params.config.dominantStyle || "flat_vector"}${params.config.customVisualStyle ? ` (${params.config.customVisualStyle})` : ""}.
 - PROHIBIDO copiar texto crudo con viñetas (), anotaciones entre corchetes [como estas], comandos del prompt ("genera video de este tema...") ni iniciar o terminar frases cortadas. Reescribe TODO en prosa natural, fluida y didáctica.
 ${params.config.hyperframesTheme === "stickman_mentality" ? "- ESTILO STICKMAN MENTALITY ACTIVO: estructura el guion con contrastes psicológicos memorables (Iniciador vs Terminador, Motivación vs Disciplina, Esfuerzo invisible vs Resultado) y frases breves reflexivas ideales para comparar dos stickmen o metáforas visuales en fondo oscuro.\n" : ""}- Estructura narrativa OBLIGATORIA en 5 beats (la suma de durationSec ~ ${params.config.targetDurationSec}s):
   1. "hook": Apertura magnética VISUAL e impactante diseñada para retener en los primeros 1.5s–2.0s con un contraste inmediato, paradoja o pregunta visual potente sin decir "Hola chicos" ni rodeos lentos.
@@ -601,7 +603,9 @@ export async function scenePlannerAgent(params: {
       ? "- ESTILO STICKMAN MENTALITY (OBLIGATORIO): ambientación noir oscura con focos de luz cálida, personajes stickman blancos con trazo limpio y contrastes visuales directos (dos personajes comparados, escalada de metas o raíces subterráneas)."
       : "";
   const dominantStyleHint = params.config.dominantStyle
-    ? `- Estilo dominante preferido por el usuario: "${params.config.dominantStyle}".`
+    ? params.config.dominantStyle === "vector_characters"
+      ? `- Estilo dominante preferido: "vector_characters" (usa visualStyle="flat_vector" centrado en PERSONAJES expresivos de cuerpo entero definidos en visualBible.characters ejecutando acciones concretas).`
+      : `- Estilo dominante preferido por el usuario: "${params.config.dominantStyle}".`
     : "";
 
   const runPlannerCall = async (extraFeedback?: string) => {
@@ -1113,20 +1117,64 @@ Devuelve JSON: { "props": [{ "sceneId": "...", "propId": "...", "svgMarkup": "<s
   });
 }
 
-function pickSvgArtModel(): string | undefined {
-  const keys = getActiveUserKeys();
-  const avail = new Set(keys.geminiAvailableModels ?? []);
+export function selectSvgArtModel(keys?: {
+  geminiModel?: string;
+  geminiAvailableModels?: string[];
+}): string | undefined {
+  const available = keys?.geminiAvailableModels ?? [];
+  const avail = new Set(available);
+  const userChoice = keys?.geminiModel?.trim();
+
+  if (userChoice && !userChoice.includes("lite") && (avail.size === 0 || avail.has(userChoice))) {
+    return userChoice;
+  }
+
   for (const candidate of [
-    "gemini-3-flash-preview",
+    "gemini-2.5-pro",
     "gemini-2.5-flash",
     "gemini-flash-latest",
-    "gemini-2.5-pro",
+    "gemini-3-flash-preview",
     "gemini-3.1-flash-lite-preview",
     "gemini-3.1-flash-lite",
   ]) {
     if (avail.has(candidate)) return candidate;
   }
-  return keys.geminiModel || undefined;
+  return userChoice || undefined;
+}
+
+function pickSvgArtModel(): string | undefined {
+  return selectSvgArtModel(getActiveUserKeys());
+}
+
+/**
+ * Synthesizes a clean style-and-mood-coherent 2-layer backdrop (`bg`, `mid`) specific to a
+ * single scene when AI generation drops only background layers, avoiding cross-scene copying.
+ */
+export function buildProceduralSceneBackdropSvg(
+  scene: ScenesStageOutput["scenes"][number],
+  aspectRatio: VideoAspectRatio = "9:16",
+): { bg: string; mid: string } {
+  const viewBox = resolveAspectViewBox(aspectRatio);
+  const { width, height } = resolveAspectDimensions(aspectRatio);
+  const anim = scene.animation;
+  const accent = /^#[0-9a-fA-F]{3,8}$/.test(anim?.accentColor || "") ? anim!.accentColor : "#38BDF8";
+  const mood = anim?.mood ?? "dramatic";
+  const [topCol, midCol, botCol] =
+    mood === "celestial"
+      ? ["#0c1445", "#1e1b4b", "#090d1e"]
+      : mood === "nature"
+        ? ["#052e16", "#064e3b", "#041612"]
+        : mood === "tech"
+          ? ["#04182b", "#0f172a", "#020617"]
+          : mood === "energy"
+            ? ["#2e1065", "#4c1d95", "#090d1a"]
+            : ["#090d1f", "#1e293b", "#050814"];
+
+  const horizonY = Math.round(height * 0.72);
+  const bg = `<svg viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="proc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${topCol}"/><stop offset="58%" stop-color="${midCol}"/><stop offset="100%" stop-color="${botCol}"/></linearGradient><radialGradient id="proc-glow" cx="50%" cy="38%" r="48%"><stop offset="0%" stop-color="${accent}" stop-opacity="0.32"/><stop offset="100%" stop-color="${accent}" stop-opacity="0"/></radialGradient></defs><rect width="${width}" height="${height}" fill="url(#proc-sky)"/><circle cx="${Math.round(width * 0.5)}" cy="${Math.round(height * 0.38)}" r="${Math.round(width * 0.45)}" fill="url(#proc-glow)"/></svg>`;
+
+  const mid = `<svg viewBox="${viewBox}" xmlns="http://www.w3.org/2000/svg"><path d="M0 ${horizonY} Q${Math.round(width * 0.25)} ${horizonY - 90} ${Math.round(width * 0.5)} ${horizonY - 25} T${width} ${horizonY - 15} L${width} ${height} L0 ${height} Z" fill="${botCol}" opacity="0.86"/><path d="M0 ${horizonY + 60} Q${Math.round(width * 0.35)} ${horizonY + 10} ${width} ${horizonY + 55} L${width} ${height} L0 ${height} Z" fill="${midCol}" opacity="0.52"/><line x1="0" y1="${horizonY + 60}" x2="${width}" y2="${horizonY + 60}" stroke="${accent}" stroke-width="3" opacity="0.35"/></svg>`;
+  return { bg, mid };
 }
 
 export function chunkScenesForSvgBatch<T>(items: T[], batchSize = 3): T[][] {
@@ -1545,24 +1593,26 @@ PROHIBIDO simplificar personas/animales/objetos en 1 triángulo, óvalo o rectá
     }
   }
 
-  // 2. Illustrate remaining scenes in batches of 3 (cuts Gemini Free Tier RPD usage by ~70%)
-  const remainingBatches = chunkScenesForSvgBatch(targets.slice(1), 3);
-  for (const batch of remainingBatches) {
-    await new Promise((r) => setTimeout(r, 650));
-    try {
-      await requestSvgBatch(batch);
-    } catch (err) {
-      lastGenerationError = err;
-      console.warn(
-        `[multiLayerSvg] Error en lote [${batch.map((b) => b.id).join(", ")}]:`,
-        err instanceof Error ? err.message : String(err),
-      );
-    }
-    for (const sc of batch) {
-      if (!evaluateMultiLayerSvgQuality(svgMap.get(sc.id), aspectRatio).ok) {
-        await repairWeakScene(sc);
-      }
-    }
+  // 2. Illustrate remaining scenes 1 scene per JSON call in concurrent pairs (prevents 3-in-1 SVG detail dilution)
+  const remainingPairs = chunkScenesForSvgBatch(targets.slice(1), 2);
+  for (const pair of remainingPairs) {
+    await new Promise((r) => setTimeout(r, 350));
+    await Promise.all(
+      pair.map(async (sc) => {
+        try {
+          await requestSvgBatch([sc]);
+        } catch (err) {
+          lastGenerationError = err;
+          console.warn(
+            `[multiLayerSvg] Error en escena ${sc.id}:`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+        if (!evaluateMultiLayerSvgQuality(svgMap.get(sc.id), aspectRatio).ok) {
+          await repairWeakScene(sc);
+        }
+      }),
+    );
   }
 
   // Never silently render empty 0/0/0 placeholder stickmen when ZERO SVG scenes were generated
@@ -1580,16 +1630,13 @@ PROHIBIDO simplificar personas/animales/objetos en 1 triángulo, óvalo o rectá
     );
   }
 
-  // Inherit background/midground ambiance from nearest valid scene for any partial hit so scenes never drop into empty grid fallback
-  const fallbackAmbient = validGeneratedScenes
-    .map((v) => svgMap.get(v.id))
-    .find((l) => Boolean(l?.bg && l?.mid));
-
   return scenes.map((s) => {
     const layers = svgMap.get(s.id);
     if (!s.animation) return s;
-    const mergedBg = layers?.bg ?? s.animation.sceneBackgroundSvg ?? fallbackAmbient?.bg;
-    const mergedMid = layers?.mid ?? s.animation.midgroundSvg ?? fallbackAmbient?.mid;
+    const proc =
+      !layers?.bg || !layers?.mid ? buildProceduralSceneBackdropSvg(s, aspectRatio) : null;
+    const mergedBg = layers?.bg ?? s.animation.sceneBackgroundSvg ?? proc?.bg;
+    const mergedMid = layers?.mid ?? s.animation.midgroundSvg ?? proc?.mid;
     const mergedSub = layers?.subject ?? s.animation.svgMarkup;
     const mergedFg = layers?.fg ?? s.animation.foregroundSvg;
     if (!mergedBg && !mergedMid && !mergedSub) return s;
