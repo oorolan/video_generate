@@ -914,6 +914,20 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     }
   }
 
+  const stageCache = new Map<StageName, { status: string; output: unknown }>();
+  const getStageFromCache = async <T>(stage: StageName): Promise<T | null> => {
+    if (!stageCache.has(stage)) {
+      const cached = await getStageOutput<unknown>(project.id, stage);
+      stageCache.set(stage, cached ? { status: "completed", output: cached } : { status: "missing", output: null });
+    }
+    const entry = stageCache.get(stage)!;
+    return entry.status === "completed" ? (entry.output as T) : null;
+  };
+  const userFeedback =
+    (job.payload?.feedbackPrompt as string | undefined) ||
+    (typeof config.referenceContext === "string" && config.referenceContext.trim() ? config.referenceContext : undefined) ||
+    project.user_instruction ||
+    undefined;
   // Custom uploaded-media / long-form YouTube pipeline branch
   if (config.productionMode === "custom_media") {
     return runCustomMediaPipeline({
@@ -936,18 +950,43 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       .eq("id", project.id);
 
     let researchOut: ResearchStageOutput | null = null;
+    const cachedResearch = config.enableResearch && !userFeedback
+      ? await getStageFromCache<ResearchStageOutput>("research")
+      : null;
     if (config.enableResearch) {
-      await supabase
-        .from("projects")
-        .update({ status: "researching", current_stage: "research", error_message: null })
-        .eq("id", project.id);
-      await upsertStage({
-        projectId: project.id,
-        userId: project.user_id,
-        stageName: "research",
-        status: "running",
-        agentName: "Researcher & Hook Strategist",
-      });
+      if (cachedResearch) {
+        researchOut = cachedResearch;
+        await logJob(job.id, 10, "Reutilizando investigacion previa (cache de etapa)...");
+      } else {
+        await supabase
+          .from("projects")
+          .update({ status: "researching", current_stage: "research", error_message: null })
+          .eq("id", project.id);
+        await upsertStage({
+          projectId: project.id,
+          userId: project.user_id,
+          stageName: "research",
+          status: "running",
+          agentName: "Researcher & Hook Strategist",
+        });
+        await logJob(job.id, 10, "Agente 1 investigando tema y hooks...");
+        researchOut = await researcherAgent({
+          topic: project.topic,
+          userInstruction: [project.user_instruction, userFeedback].filter(Boolean).join("\n\n"),
+          language: config.language,
+          enableResearch: true,
+          referenceContext: config.referenceContext,
+        });
+        await upsertStage({
+          projectId: project.id,
+          userId: project.user_id,
+          stageName: "research",
+          status: "completed",
+          agentName: "Researcher & Hook Strategist",
+          output: researchOut as unknown as Record<string, unknown>,
+        });
+      }
+    });
       await logJob(job.id, 10, "Agente 1 investigando tema y hooks...");
       researchOut = await researcherAgent({
         topic: project.topic,
@@ -979,12 +1018,16 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       agentName: "Scriptwriter Agent",
     });
     await logJob(job.id, 22, "Agente 2 redactando guion viral...");
-    const scriptOut = await scriptwriterAgent({
+    const cachedScript = !userFeedback ? await getStageFromCache<ScriptStageOutput>("script") : null;
+    const scriptOut = cachedScript ?? (await scriptwriterAgent({
       topic: project.topic,
-      userInstruction: project.user_instruction,
+      userInstruction: [project.user_instruction, userFeedback].filter(Boolean).join("\n\n"),
       research: researchOut,
       config,
-    });
+    }));
+    if (cachedScript) {
+      await logJob(job.id, 22, "Reutilizando guion previo (cache de etapa)...");
+    }
     await throwIfJobCancelled(job.id);
     await upsertStage({
       projectId: project.id,
@@ -1009,16 +1052,11 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       agentName: "Voice & Alignment Engine",
     });
     await logJob(job.id, 32, "Agente de Voz generando locución TTS y tiempos por palabra...");
-    const voiceOut = await runVoiceStage({ project, config, script: scriptOut });
-    await throwIfJobCancelled(job.id);
-    await upsertStage({
-      projectId: project.id,
-      userId: project.user_id,
-      stageName: "voice_subtitles",
-      status: "completed",
-      agentName: "Voice & Alignment Engine",
-      output: voiceOut as unknown as Record<string, unknown>,
-    });
+    const cachedVoice = !userFeedback ? await getStageFromCache<VoiceSubtitlesStageOutput>("voice_subtitles") : null;
+    const voiceOut = cachedVoice ?? (await runVoiceStage({ project, config, script: scriptOut }));
+    if (cachedVoice) {
+      await logJob(job.id, 32, "Reutilizando voz y subtitulos previos (cache de etapa)...");
+    }
 
     await throwIfJobCancelled(job.id);
     await supabase
@@ -1033,12 +1071,17 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       agentName: "Visual & Scene Planner",
     });
     await logJob(job.id, 44, "Agente 3 diseñando escenas SVG multicapa sincronizadas a la voz...");
-    const scenesOut = await scenePlannerAgent({
+    const cachedScenes = !userFeedback ? await getStageFromCache<ScenesStageOutput>("scenes") : null;
+    const scenesOut = cachedScenes ?? (await scenePlannerAgent({
       templateId: project.template_id,
       script: scriptOut,
       config,
       voice: voiceOut,
-    });
+      feedbackPrompt: userFeedback,
+    }));
+    if (cachedScenes) {
+      await logJob(job.id, 44, "Reutilizando plan de escenas previo (cache de etapa)...");
+    }
     await throwIfJobCancelled(job.id);
     await upsertStage({
       projectId: project.id,
