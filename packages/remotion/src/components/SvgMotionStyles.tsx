@@ -17,6 +17,7 @@ interface SvgMotionStyleBackdropProps {
   whiteboardCaption?: string;
   hasActors?: boolean;
   suppressMotif?: boolean;
+  captionsAtTop?: boolean;
 }
 
 const FLAT_MOOD_THEMES: Record<
@@ -613,7 +614,8 @@ const InfographicsCanvas: React.FC<{
   accentColor: string;
   infographicTitle?: string;
   infographicData?: InfographicDatum[];
-}> = ({ motif, accentColor, infographicTitle, infographicData }) => {
+  captionsAtTop?: boolean;
+}> = ({ motif, accentColor, infographicTitle, infographicData, captionsAtTop = false }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -647,7 +649,7 @@ const InfographicsCanvas: React.FC<{
           ))}
         </g>
 
-        <g transform={`translate(0, ${110 + (1 - cardEnter) * 45})`} opacity={cardEnter}>
+        <g transform={`translate(0, ${(captionsAtTop ? 235 : 110) + (1 - cardEnter) * 45})`} opacity={cardEnter}>
           {/* Header metric banner */}
           <rect x="85" y="290" width="870" height="84" rx="18" fill="rgba(15, 23, 42, 0.9)" stroke={accentColor} strokeWidth="3" />
           <text
@@ -936,6 +938,7 @@ export const SvgMotionStyleBackdrop: React.FC<SvgMotionStyleBackdropProps> = ({
   whiteboardCaption,
   hasActors = false,
   suppressMotif = false,
+  captionsAtTop = false,
 }) => {
   switch (visualStyle) {
     case "isometric":
@@ -955,6 +958,7 @@ export const SvgMotionStyleBackdrop: React.FC<SvgMotionStyleBackdropProps> = ({
           accentColor={accentColor}
           infographicTitle={infographicTitle}
           infographicData={infographicData}
+          captionsAtTop={captionsAtTop}
         />
       );
     case "whiteboard":

@@ -3,6 +3,42 @@ export interface SanitizeVectorSvgOptions {
   preserveAspectRatio?: "xMidYMid meet" | "xMidYMid slice";
   idPrefix?: string;
   stripUiTextNoise?: boolean;
+  stripLayerBackdrop?: boolean;
+}
+
+function parseSvgNumericDimension(raw: string | undefined, refSize: number): number | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (s.endsWith("%")) {
+    const pct = parseFloat(s.slice(0, -1));
+    return Number.isFinite(pct) ? (pct / 100) * refSize : null;
+  }
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * Removes opaque full-canvas backdrop <rect> elements inside midground/subject/foreground
+ * SVG layers so they never paint over Layer 1's sky/environment and kill 2.5D parallax.
+ */
+export function stripOpaqueFullCanvasBackdrops(svg: string, viewBox: string): string {
+  const vbParts = viewBox.trim().split(/[\s,]+/).map(Number);
+  const vbW = vbParts.length >= 4 && vbParts[2] > 0 ? vbParts[2] : 1080;
+  const vbH = vbParts.length >= 4 && vbParts[3] > 0 ? vbParts[3] : 1920;
+
+  return svg.replace(/<rect\b([^>]*)\/?>/gi, (full, attrs: string) => {
+    const wMatch = attrs.match(/\bwidth\s*=\s*["']([^"']+)["']/i);
+    const hMatch = attrs.match(/\bheight\s*=\s*["']([^"']+)["']/i);
+    const fillMatch = attrs.match(/\bfill\s*=\s*["']([^"']+)["']/i);
+    const w = parseSvgNumericDimension(wMatch?.[1], vbW);
+    const h = parseSvgNumericDimension(hMatch?.[1], vbH);
+    const fillVal = (fillMatch?.[1] ?? "").trim().toLowerCase();
+    const isTransparent = fillVal === "none" || fillVal === "transparent";
+    if (!isTransparent && w !== null && h !== null && w >= vbW * 0.72 && h >= vbH * 0.72) {
+      return "";
+    }
+    return full;
+  });
 }
 
 /**
@@ -56,16 +92,24 @@ export function sanitizeVectorSvg(
   const aspect = options.preserveAspectRatio || "xMidYMid meet";
 
   // Ensure viewBox and responsive dimensions exist on root <svg>
+  let resolvedViewBox = defaultViewBox;
   svg = svg.replace(/<svg\b([^>]*)>/i, (_full, attrs: string) => {
     let nextAttrs = attrs
       .replace(/\swidth\s*=\s*("[^"]*"|'[^']*')/gi, "")
       .replace(/\sheight\s*=\s*("[^"]*"|'[^']*')/gi, "")
       .replace(/\spreserveAspectRatio\s*=\s*("[^"]*"|'[^']*')/gi, "");
-    if (!/viewBox\s*=/i.test(nextAttrs)) {
+    const vbMatch = nextAttrs.match(/viewBox\s*=\s*["']([^"']+)["']/i);
+    if (vbMatch?.[1]) {
+      resolvedViewBox = vbMatch[1];
+    } else {
       nextAttrs += ` viewBox="${defaultViewBox}"`;
     }
     return `<svg${nextAttrs} width="100%" height="100%" preserveAspectRatio="${aspect}">`;
   });
+
+  if (options.stripLayerBackdrop) {
+    svg = stripOpaqueFullCanvasBackdrops(svg, resolvedViewBox);
+  }
 
   if (!/<(path|circle|rect|polygon|ellipse|line|polyline|g)\b/i.test(svg)) {
     return null;

@@ -449,14 +449,13 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
     const sway = -(wind * 2.2) + Math.sin(frame * 0.09 + i * 1.4) * (0.8 + wind);
 
     if (P.architecture === "studio") {
-      // Studio light panels + overhead volumetric rim glow cones (grounded depth)
-      const h = 760 + hash(i, 4) * 420;
-      const w = 130 + hash(i, 5) * 70;
+      // Soft ambient bokeh glow instead of harsh geometric slabs/cones
+      const orbY = -360 - hash(i, 4) * 520;
+      const orbR = 95 + hash(i, 5) * 90;
       midItems.push(
-        <g key={i} transform={`translate(${x} ${groundY - 60})`}>
-          <rect x={-w / 2} y={-h} width={w} height={h} rx={10} fill={P.nearRidge} stroke={P.farRidge} strokeWidth={3} opacity={0.55} />
-          <polygon points={`${-w * 0.25},${-h} ${w * 0.25},${-h} ${w * 1.25},0 ${-w * 1.25},0`} fill={rimGlow} opacity={0.07} />
-          <circle cx={0} cy={-h + 120} r={26} fill={rimGlow} opacity={0.22} />
+        <g key={i} transform={`translate(${x} ${groundY - 60})`} opacity={0.22}>
+          <circle cx={0} cy={orbY} r={orbR} fill={rimGlow} opacity={0.35} />
+          <circle cx={0} cy={orbY} r={orbR * 0.45} fill={P.sunGlow} opacity={0.25} />
         </g>,
       );
     } else if (P.architecture === "grid") {
@@ -733,8 +732,8 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
             strokeWidth={P.architecture === "grid" || P.architecture === "studio" ? 3 : 5}
             opacity={P.architecture === "studio" ? 0.38 : 0.7}
           />
-          {!isOutdoorHills && (
-            <g opacity={P.architecture === "grid" ? 0.34 : 0.18}>
+          {P.architecture === "grid" && (
+            <g opacity={0.32}>
               {[0.14, 0.34, 0.62, 0.92].map((row, rIdx) => (
                 <line
                   key={`hr-${rIdx}`}
@@ -742,7 +741,7 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
                   y1={groundY - 60 + row * 520}
                   x2={2400}
                   y2={groundY - 60 + row * 520}
-                  stroke={P.architecture === "grid" ? P.trailEdge : rimGlow}
+                  stroke={P.trailEdge}
                   strokeWidth={2}
                 />
               ))}
@@ -756,7 +755,7 @@ export const BiomeBackStage: React.FC<BiomeStageProps> = ({
                     y1={groundY - 60}
                     x2={gx + (gx - 540) * 0.65}
                     y2={groundY + 760}
-                    stroke={P.architecture === "grid" ? P.trailEdge : rimGlow}
+                    stroke={P.trailEdge}
                     strokeWidth={2}
                   />
                 );

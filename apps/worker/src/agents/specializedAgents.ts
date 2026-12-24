@@ -30,8 +30,15 @@ import {
 import { resolveBackgroundMusicUrl } from "../media/musicFinder.js";
 import { getSupabaseAdmin } from "../supabase.js";
 import { evaluateSlideshowRisk } from "./antiSlideshowGate.js";
-import { generateStructuredJson } from "./geminiClient.js";
-import { searchStockMediaFallback } from "./imageProviders.js";
+import { generateImageWithGemini, generateStructuredJson } from "./geminiClient.js";
+import {
+  downloadInternetMediaLocally,
+  resolveVisualStylePromptHint,
+  saveGeneratedImageLocally,
+  searchInternetMediaForCue,
+  searchStockMediaFallback,
+  generateCinematicSceneImage,
+} from "./imageProviders.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
 /**
@@ -56,8 +63,8 @@ export function resolveDesiredSceneCount(
   durationSec: number,
   editingPace: "slow" | "balanced" | "dynamic" = "dynamic",
 ): number {
-  const secPerScene = editingPace === "dynamic" ? 2.4 : editingPace === "slow" ? 4.4 : 3.2;
-  const raw = Math.round(Math.max(10, durationSec) / secPerScene);
+  const secPerScene = editingPace === "dynamic" ? 4.0 : editingPace === "slow" ? 6.2 : 5.0;
+  const raw = Math.round(Math.max(12, durationSec) / secPerScene);
   return Math.max(4, Math.min(100, raw));
 }
 
@@ -631,6 +638,7 @@ export async function scenePlannerAgent(params: {
   config: ProjectConfig;
   voice?: VoiceSubtitlesStageOutput | null;
   feedbackPrompt?: string;
+  deferSvgArt?: boolean;
 }): Promise<ScenesStageOutput> {
   const isSvgStory =
     params.templateId === "animated_story" ||
@@ -648,10 +656,10 @@ export async function scenePlannerAgent(params: {
     spokenWindows.length > 0
       ? `EXACTAMENTE ${spokenWindows.length} escenas sincronizadas a las ventanas reales de audio adjuntas (total ${actualDurationSec.toFixed(2)}s)`
       : params.config.editingPace === "dynamic"
-        ? "8 a 20 escenas ágiles (~2.4s a 3.5s c/u)"
+        ? "8 a 14 escenas legibles (~3.8s a 4.8s c/u)"
         : params.config.editingPace === "slow"
-          ? "6 a 12 escenas pausadas (~4.0s a 5.5s c/u)"
-          : "8 a 16 escenas equilibradas (~3.0s a 4.0s c/u)";
+          ? "5 a 9 escenas pausadas (~5.5s a 7.0s c/u)"
+          : "7 a 12 escenas equilibradas (~4.5s a 5.5s c/u)";
   const customStyleRule = params.config.customVisualStyle
     ? `- INDICACIÓN VISUAL PERSONALIZADA DEL USUARIO (OBLIGATORIA): "${params.config.customVisualStyle}". Aplícala en visualBible.artStyle y en cada imagePrompt.`
     : "";
@@ -1002,8 +1010,9 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
   }
 
   const skipHeavyMultiLayerSvg =
-    params.templateId === "hyperframes_motion" &&
-    params.config.hyperframesTheme === "stickman_mentality";
+    Boolean(params.deferSvgArt) ||
+    (params.templateId === "hyperframes_motion" &&
+      params.config.hyperframesTheme === "stickman_mentality");
 
   const withSvgArt =
     isSvgStory && !skipHeavyMultiLayerSvg
@@ -1432,6 +1441,15 @@ export function evaluateMultiLayerSvgQuality(
   if (subAnims < 2) {
     reasons.push(`pocas animaciones SMIL internas (${subAnims})`);
   }
+  if (layers.subject) {
+    const rectCount = (layers.subject.match(/<rect\b/gi) ?? []).length;
+    const curvedPathCount = (layers.subject.match(/<path\b[^>]*\bd\s*=\s*["'][^"']*[cCqQsSaA]/gi) ?? []).length;
+    if (rectCount >= 5 && rectCount > curvedPathCount * 1.5 && curvedPathCount < 6) {
+      reasons.push(
+        `demasiados rectángulos rígidos tipo bloque (${rectCount} rect vs ${curvedPathCount} trazos curvos); dibuja anatomía y formas orgánicas con curvas Q/C`,
+      );
+    }
+  }
 
   // Reject compositions where >85% of subject Y-coordinates are trapped in bottom 22%
   if (layers.subject) {
@@ -1579,10 +1597,11 @@ BIBLIA VISUAL Y DE AMBIENTES OBLIGATORIA (MANTÉN ROPA, COLORES Y RASGOS IDÉNTI
 ${serializedBible}
 ${visualAnchorHint ? `\nANCLA DE CONSISTENCIA DE ESCENA 1 (reutiliza estos tonos exactos y estilo): ${visualAnchorHint}` : ""}
 
-REQUISITOS ESTRICTOS DE ANATOMÍA, OBJETOS Y DETALLE (PROHIBIDO FORMAS ABSTRACTAS):
-- PROHIBIDO representar un personaje u animal con un solo círculo, óvalo o triángulo simple.
-  * Personas: torso con ropa/pliegues/bolsillos/cinturón, cuello, cabeza proporcionada (~1/6 del cuerpo), peinado/sombrero idéntico entre escenas, cejas, ojos con esclerótica y pupilas, expresión facial acorde, brazos curvos articulados y manos con dedos o agarrando props.
-  * Animales/objetos/metáforas concretas (ej. cerebro con engranajes, extintor, casco, planos, balanza, león, gallina): silueta inconfundible e internos ricos con sombras de contacto opacity="0.22".
+REQUISITOS ESTRICTOS DE ANATOMÍA, OBJETOS Y DETALLE (PROHIBIDO FORMAS ABSTRACTAS NI BLOQUES TIPO LEGO):
+- PROHIBIDO representar un personaje u animal con un solo círculo, óvalo, triángulo o rectángulos rígidos (<rect> tipo Lego/robot plano).
+  * Personas: traza siluetas orgánicas con curvas suaves (<path d="M... Q/C ...">), torso con ropa/pliegues/cinturón, cuello, cabeza proporcionada (~1/6 del cuerpo), peinado/sombrero/corona idéntico entre escenas, cejas, ojos con esclerótica y pupilas, expresión facial acorde, brazos articulados curvos y manos sujetando props.
+  * Animales/objetos/metáforas concretas (ej. cerebro con engranajes, extintor, casco, planos, balanza, pergamino, león, gallina): silueta inconfundible e internos ricos con sombras de contacto opacity="0.22".
+- NUNCA metas un <rect> opaco cubriendo todo el lienzo en "midgroundSvg" ni "svgMarkup" (deben ser 100% transparentes para no tapar el fondo ni destruir el parallax).
 - AMBIENTE RICO EN DETALLES: el fondo y el plano medio NO pueden ser 3 rectángulos vacíos; agrega haces de luz, ramas, mobiliario, estanterías, ventanas y profundidad.
 - ARQUITECTURA MODULAR: cuando existan elementos repetidos/simétricos, defínelos en <defs><g id="pieza-..."> y reutilízalos con <use href="#pieza-..." />; usa <linearGradient> / <radialGradient> con fill="url(#...)".
 ${cueNotes ? `- REVELADO POR PALABRA: ${cueNotes}` : ""}
@@ -1625,16 +1644,19 @@ Devuelve JSON con EXACTAMENTE ${batchScenes.length} elementos en "illustrations"
           defaultViewBox: viewBox,
           preserveAspectRatio: "xMidYMid slice",
           stripUiTextNoise: true,
+          stripLayerBackdrop: true,
         }) ?? undefined,
         subject: sanitizeVectorSvg(item.svgMarkup, {
           defaultViewBox: viewBox,
           preserveAspectRatio: "xMidYMid meet",
           stripUiTextNoise: true,
+          stripLayerBackdrop: true,
         }) ?? undefined,
         fg: sanitizeVectorSvg(item.foregroundSvg, {
           defaultViewBox: viewBox,
           preserveAspectRatio: "xMidYMid slice",
           stripUiTextNoise: true,
+          stripLayerBackdrop: true,
         }) ?? undefined,
       });
     }
@@ -1683,6 +1705,7 @@ PROHIBIDO simplificar personas/animales/objetos en 1 triángulo, óvalo o rectá
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
             stripUiTextNoise: true,
+            stripLayerBackdrop: true,
           }) ?? undefined
         : undefined,
       fg: envRes?.data
@@ -1690,6 +1713,7 @@ PROHIBIDO simplificar personas/animales/objetos en 1 triángulo, óvalo o rectá
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
             stripUiTextNoise: true,
+            stripLayerBackdrop: true,
           }) ?? undefined
         : undefined,
       subject: subRes?.data
@@ -1697,6 +1721,7 @@ PROHIBIDO simplificar personas/animales/objetos en 1 triángulo, óvalo o rectá
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid meet",
             stripUiTextNoise: true,
+            stripLayerBackdrop: true,
           }) ?? undefined
         : undefined,
     });
@@ -1844,10 +1869,16 @@ export async function assetDirectorAgent(params: {
   projectId: string;
   scenesPlan: ScenesStageOutput;
   config?: ProjectConfig;
-}): Promise<AssetsStageOutput> {
+  script?: ScriptStageOutput;
+  enableSvgFallback?: boolean;
+}): Promise<AssetsStageOutput & { updatedScenesPlan?: ScenesStageOutput }> {
   const supabase = getSupabaseAdmin();
   const aspectRatio = params.config?.aspectRatio || "9:16";
   const musicEnabled = params.config?.musicEnabled ?? true;
+  const templateId = params.scenesPlan.templateId;
+  const hfTheme = params.config?.hyperframesTheme ?? "editorial_glass";
+  const isStickman =
+    templateId === "hyperframes_motion" && hfTheme === "stickman_mentality";
 
   const { data: userAssets } = await supabase
     .from("assets")
@@ -1870,26 +1901,210 @@ export async function assetDirectorAgent(params: {
   );
 
   let backgroundLoopUrl = loopMatch?.public_url;
-  if (!backgroundLoopUrl && params.scenesPlan.templateId === "gameplay_pixelated") {
-    const query = params.scenesPlan.scenes[0]?.searchQuery || "neon arcade retro loop";
-    const stockLoop = await searchStockMediaFallback(query, true, aspectRatio);
-    if (stockLoop) backgroundLoopUrl = stockLoop.url;
+  const pixelClipPool: Array<{ url: string; source: "library" | "pexels" | "pixabay" | "openverse" }> = [];
+  if (templateId === "gameplay_pixelated") {
+    if (backgroundLoopUrl) {
+      pixelClipPool.push({ url: backgroundLoopUrl, source: "library" });
+    } else {
+      const seenQueries = new Set<string>();
+      for (const sc of params.scenesPlan.scenes.slice(0, 6)) {
+        const q = (sc.searchQuery || "neon arcade retro gameplay loop").trim();
+        if (seenQueries.has(q.toLowerCase())) continue;
+        seenQueries.add(q.toLowerCase());
+        const stockLoop = await searchStockMediaFallback(q, true, aspectRatio);
+        if (stockLoop && !pixelClipPool.some((c) => c.url === stockLoop.url)) {
+          pixelClipPool.push({
+            url: stockLoop.url,
+            source: stockLoop.source === "pixabay" ? "pixabay" : stockLoop.source === "openverse" ? "openverse" : "pexels",
+          });
+        }
+      }
+      if (!backgroundLoopUrl && pixelClipPool[0]) {
+        backgroundLoopUrl = pixelClipPool[0].url;
+      }
+    }
   }
 
-  const sceneAssets = params.scenesPlan.scenes.map((scene, i) => {
+  const sceneAssets: ResolvedSceneAsset[] = params.scenesPlan.scenes.map((scene, i) => {
     const palette = PALETTES[i % PALETTES.length];
-    if (params.scenesPlan.templateId === "gameplay_pixelated" && backgroundLoopUrl) {
+    if (templateId === "gameplay_pixelated" && pixelClipPool.length > 0) {
+      const picked = pixelClipPool[i % pixelClipPool.length]!;
       return {
         sceneId: scene.id,
         assetType: "video" as const,
-        url: backgroundLoopUrl,
-        source: (loopMatch ? "library" : "pexels") as "library" | "pexels",
-        assetId: loopMatch?.id,
+        url: picked.url,
+        source: picked.source,
+        assetId: picked.source === "library" ? loopMatch?.id : undefined,
         fallbackColors: palette,
       };
     }
     return buildPureSvgSceneAsset(scene.id, i);
   });
+
+  // Resolve real styled AI illustrations / editorial media across animated_story, narrative_scenes, and non-Stickman HyperFrames
+  const shouldResolveVisualMedia =
+    !isStickman &&
+    (templateId === "animated_story" ||
+      templateId === "narrative_scenes" ||
+      templateId === "hyperframes_motion");
+
+  if (shouldResolveVisualMedia) {
+    const activeStyleKey =
+      templateId === "hyperframes_motion"
+        ? hfTheme
+        : templateId === "narrative_scenes"
+          ? "documentary_board"
+          : (params.config?.dominantStyle ?? params.scenesPlan.dominantStyle ?? "flat_vector");
+    const styleHint = [
+      resolveVisualStylePromptHint(activeStyleKey),
+      params.config?.customVisualStyle?.trim(),
+    ]
+      .filter(Boolean)
+      .join(", ");
+
+    const vbChars = (params.scenesPlan.visualBible?.characters ?? [])
+      .slice(0, 3)
+      .map((c) => `${c.name}: ${c.appearance}`)
+      .join("; ");
+    const vbStylePrefix = vbChars ? `Consistent characters (${vbChars}). ` : "";
+
+    const usedUrls = new Set<string>();
+    let consecAiMisses = 0;
+    let aiImageExhausted = false;
+    const preferStockFirst =
+      templateId === "narrative_scenes" || templateId === "hyperframes_motion";
+
+    for (let i = 0; i < params.scenesPlan.scenes.length; i++) {
+      const scene = params.scenesPlan.scenes[i]!;
+      const palette = PALETTES[i % PALETTES.length];
+      const isPureInfographic =
+        scene.animation?.visualStyle === "infographics" &&
+        ((scene.animation.infographicData?.length ?? 0) > 0 ||
+          Boolean(scene.animation.motionGraphic && scene.animation.motionGraphic.kind !== "none"));
+      const alreadyHasRichSvg = Boolean(
+        scene.animation?.svgMarkup && scene.animation?.sceneBackgroundSvg,
+      );
+      if (isPureInfographic || alreadyHasRichSvg) continue;
+
+      const visualCue = (scene.imagePrompt || scene.searchQuery || scene.spokenText || "").trim();
+      const stockQuery = (scene.searchQuery || visualCue).trim();
+      if (!visualCue) continue;
+
+      const tryStock = async (): Promise<ResolvedSceneAsset | null> => {
+        if (!stockQuery || stockQuery.length < 3) return null;
+        const found = await searchInternetMediaForCue({
+          query: stockQuery,
+          preferVideo: templateId === "narrative_scenes",
+          preferEditorial: !preferStockFirst || /rey|king|queen|war|temple|history|biblic|historic/i.test(visualCue),
+          aspectRatio,
+          excludeUrls: usedUrls,
+        });
+        if (!found) return null;
+        usedUrls.add(found.url);
+        const localUri = await downloadInternetMediaLocally({
+          url: found.url,
+          userId: params.userId,
+          projectId: params.projectId,
+          assetType: found.assetType,
+          slug: `sc-${i + 1}`,
+        });
+        if (!localUri) return null;
+        return {
+          sceneId: scene.id,
+          assetType: found.assetType,
+          url: localUri,
+          source: found.source,
+          fallbackColors: palette,
+        };
+      };
+
+      const tryAiIllustration = async (): Promise<ResolvedSceneAsset | null> => {
+        if (aiImageExhausted) return null;
+        const imgPrompt = `${vbStylePrefix}${visualCue}`;
+        const aiResult = await generateCinematicSceneImage(
+          imgPrompt,
+          i * 97 + 17,
+          aspectRatio,
+          styleHint,
+        );
+        if (!aiResult) {
+          consecAiMisses++;
+          if (consecAiMisses >= 2) aiImageExhausted = true;
+          return null;
+        }
+        consecAiMisses = 0;
+        const localUri = await saveGeneratedImageLocally({
+          buffer: aiResult.buffer,
+          userId: params.userId,
+          projectId: params.projectId,
+          slug: `art-${i + 1}`,
+        });
+        return {
+          sceneId: scene.id,
+          assetType: "image",
+          url: localUri,
+          source: aiResult.source,
+          fallbackColors: palette,
+        };
+      };
+
+      let resolved: ResolvedSceneAsset | null = null;
+      const isStylizedStory =
+        templateId === "animated_story" ||
+        (templateId === "hyperframes_motion" &&
+          (hfTheme === "cosmos_vector" || hfTheme === "blueprint_tech"));
+      if (isStylizedStory) {
+        resolved = await tryAiIllustration();
+      } else {
+        resolved = (await tryStock()) ?? (await tryAiIllustration());
+      }
+      if (resolved) {
+        sceneAssets[i] = resolved;
+      }
+    }
+  }
+
+  // Fallback: if visual scenes on animated_story or editorial HyperFrames still lack image/video, enrich with anti-Lego Multi-Layer SVGs
+  let updatedScenesPlan: ScenesStageOutput | undefined;
+  const needsSvgFallback =
+    params.enableSvgFallback &&
+    !isStickman &&
+    params.script &&
+    (templateId === "animated_story" || templateId === "hyperframes_motion");
+
+  if (needsSvgFallback && params.script) {
+    const gradientIndexes: number[] = [];
+    for (let i = 0; i < params.scenesPlan.scenes.length; i++) {
+      const sc = params.scenesPlan.scenes[i]!;
+      const asset = sceneAssets[i]!;
+      const isPureInfographic =
+        sc.animation?.visualStyle === "infographics" &&
+        (sc.animation.infographicData?.length ?? 0) > 0;
+      if (asset.assetType === "gradient" && !isPureInfographic && (!sc.animation?.svgMarkup || !sc.animation?.sceneBackgroundSvg)) {
+        gradientIndexes.push(i);
+      }
+    }
+
+    if (gradientIndexes.length > 0) {
+      const subsetScenes = gradientIndexes.map((idx) => params.scenesPlan.scenes[idx]!);
+      const enrichedSubset = await enrichScenesWithMultiLayerSvgArt(
+        subsetScenes,
+        params.script,
+        params.scenesPlan.visualBible,
+        aspectRatio,
+        params.config?.customVisualStyle,
+        params.config?.narratorInstructions,
+      );
+      const nextScenes = [...params.scenesPlan.scenes];
+      gradientIndexes.forEach((origIdx, k) => {
+        nextScenes[origIdx] = enrichedSubset[k]!;
+      });
+      updatedScenesPlan = {
+        ...params.scenesPlan,
+        scenes: nextScenes,
+      };
+    }
+  }
 
   const resolvedMusic = musicEnabled
     ? await resolveBackgroundMusicUrl({
@@ -1904,6 +2119,7 @@ export async function assetDirectorAgent(params: {
     backgroundLoopUrl,
     musicUrl: resolvedMusic.url,
     sceneAssets,
+    ...(updatedScenesPlan ? { updatedScenesPlan } : {}),
   };
 }
 

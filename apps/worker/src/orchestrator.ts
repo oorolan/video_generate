@@ -780,19 +780,33 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     } else if (stageName === "assets") {
       const scenesPlan = await getStageOutput<ScenesStageOutput>(project.id, "scenes");
       if (!scenesPlan) throw new Error("Necesitas planificar escenas primero");
-      const out = await assetDirectorAgent({
+      const script = await getStageOutput<ScriptStageOutput>(project.id, "script");
+      const assetResult = await assetDirectorAgent({
         userId: project.user_id,
         projectId: project.id,
         scenesPlan,
         config,
+        script: script ?? undefined,
+        enableSvgFallback: true,
       });
+      const { updatedScenesPlan, ...assetsOnly } = assetResult;
+      if (updatedScenesPlan) {
+        await upsertStage({
+          projectId: project.id,
+          userId: project.user_id,
+          stageName: "scenes",
+          status: "completed",
+          agentName: "Visual & Scene Planner",
+          output: updatedScenesPlan as unknown as Record<string, unknown>,
+        });
+      }
       await upsertStage({
         projectId: project.id,
         userId: project.user_id,
         stageName: "assets",
         status: "completed",
         agentName: "Asset Director",
-        output: out as unknown as Record<string, unknown>,
+        output: assetsOnly as unknown as Record<string, unknown>,
         incrementVersion: true,
       });
     } else if (stageName === "voice_subtitles") {
@@ -1053,14 +1067,15 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "running",
       agentName: "Visual & Scene Planner",
     });
-    await logJob(job.id, 44, "Agente 3 diseñando escenas SVG multicapa sincronizadas a la voz...");
+    await logJob(job.id, 44, "Agente 3 planificando escenas visuales sincronizadas a la voz...");
     const cachedScenes = !userFeedback ? await getStageFromCache<ScenesStageOutput>("scenes") : null;
-    const scenesOut = cachedScenes ?? (await scenePlannerAgent({
+    let scenesOut = cachedScenes ?? (await scenePlannerAgent({
       templateId: project.template_id,
       script: scriptOut,
       config,
       voice: voiceOut,
       feedbackPrompt: userFeedback,
+      deferSvgArt: true,
     }));
     if (cachedScenes) {
       await logJob(job.id, 44, "Reutilizando plan de escenas previo (cache de etapa)...");
@@ -1087,13 +1102,27 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       status: "running",
       agentName: "Asset Director",
     });
-    await logJob(job.id, 56, "Agente 4 resolviendo música y composición audiovisual...");
-    const assetsOut = await assetDirectorAgent({
+    await logJob(job.id, 56, "Agente 4 generando ilustraciones estilizadas, arte editorial y audio...");
+    const assetResult = await assetDirectorAgent({
       userId: project.user_id,
       projectId: project.id,
       scenesPlan: scenesOut,
       config,
+      script: scriptOut,
+      enableSvgFallback: true,
     });
+    const { updatedScenesPlan, ...assetsOut } = assetResult;
+    if (updatedScenesPlan) {
+      scenesOut = updatedScenesPlan;
+      await upsertStage({
+        projectId: project.id,
+        userId: project.user_id,
+        stageName: "scenes",
+        status: "completed",
+        agentName: "Visual & Scene Planner",
+        output: scenesOut as unknown as Record<string, unknown>,
+      });
+    }
     await throwIfJobCancelled(job.id);
     await upsertStage({
       projectId: project.id,

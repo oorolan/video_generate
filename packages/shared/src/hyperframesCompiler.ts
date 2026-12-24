@@ -265,6 +265,7 @@ function renderBlockMarkup(
         defaultViewBox: "0 0 800 800",
         preserveAspectRatio: "xMidYMid meet",
         idPrefix: `hf-${scene.id}-sub`,
+        stripLayerBackdrop: true,
       })
     : null;
   if (scene.animation?.svgMarkup && !sanitizedSubject) {
@@ -284,6 +285,7 @@ function renderBlockMarkup(
         defaultViewBox: "0 0 1080 1920",
         preserveAspectRatio: "xMidYMid slice",
         idPrefix: `hf-${scene.id}-mid`,
+        stripLayerBackdrop: true,
       })
     : null;
 
@@ -292,6 +294,7 @@ function renderBlockMarkup(
         defaultViewBox: "0 0 1080 1920",
         preserveAspectRatio: "xMidYMid slice",
         idPrefix: `hf-${scene.id}-fg`,
+        stripLayerBackdrop: true,
       })
     : null;
 
@@ -456,9 +459,15 @@ function renderBlockMarkup(
       break;
   }
 
+  const showsDedicatedMediaCard =
+    spec.blockType === "broll_split" ||
+    spec.blockType === "evidence_board" ||
+    spec.blockType === "svg_stage_beat";
+
   return `
     <section class="hf-scene" data-scene-id="${escapeHtml(scene.id)}" data-start="${startSec}" data-duration="${durationSec}" style="--scene-accent:${accent};--bg-a:${safeHex(bgA, "#0f172a")};--bg-b:${safeHex(bgB, "#1e1b4b")};">
       <div class="hf-bg-layer">
+        ${mediaTag && !showsDedicatedMediaCard ? `<div class="hf-bg-media">${mediaTag}</div>` : ""}
         ${sanitizedBgSvg ? `<div class="hf-bg-svg">${sanitizedBgSvg}</div>` : ""}
         <div class="hf-grid-overlay"></div>
         <div class="hf-glow-orb"></div>
@@ -600,6 +609,19 @@ export function renderHyperframesHtmlDocument(
     opacity: 0.36;
   }
   .hf-bg-svg svg { width: 100%; height: 100%; display: block; }
+  .hf-bg-media {
+    position: absolute;
+    inset: 0;
+    opacity: 0.34;
+    filter: saturate(1.08) contrast(1.06);
+  }
+  .hf-bg-media::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(5, 8, 22, 0.72) 0%, rgba(5, 8, 22, 0.42) 50%, rgba(5, 8, 22, 0.85) 100%);
+  }
+  .hf-bg-media img, .hf-bg-media video { width: 100%; height: 100%; object-fit: cover; display: block; }
   .hf-grid-overlay {
     position: absolute;
     inset: -20%;
@@ -1187,16 +1209,22 @@ ${renderStickmanRuntimeJs()}
     var master = window.gsap ? window.gsap.timeline({ paused: true }) : null;
     if (master) {
       master.to("#hf-progress-bar", { scaleX: 1, duration: DURATION, ease: "none" }, 0);
-      SCENES.forEach(function (entry) {
+      SCENES.forEach(function (entry, sIdx) {
         var sel = '.hf-scene[data-scene-id="' + entry.sceneId + '"]';
         var el = document.querySelector(sel);
         if (!el) return;
         var st = entry.startSec;
         var dur = Math.max(0.4, entry.durationSec);
-        var fadeDur = Math.min(0.32, dur * 0.2);
+        var fadeDur = Math.min(0.24, dur * 0.16);
+        var zIdx = sIdx + 1;
 
-        master.set(el, { autoAlpha: 1 }, st);
-        master.fromTo(el, { opacity: 0 }, { opacity: 1, duration: fadeDur, ease: "power2.out" }, st);
+        if (sIdx === 0) {
+          master.set(el, { autoAlpha: 1, opacity: 1, zIndex: zIdx }, 0);
+        } else {
+          // Crossfade incoming scene ON TOP while previous scene remains solid underneath (zero black flash frames)
+          master.set(el, { autoAlpha: 1, zIndex: zIdx }, st);
+          master.fromTo(el, { opacity: 0 }, { opacity: 1, duration: fadeDur, ease: "power2.out" }, st);
+        }
 
         var hero = el.querySelector("[data-hf-hero]");
         if (hero) {
@@ -1374,10 +1402,10 @@ ${renderStickmanRuntimeJs()}
           }
         });
 
-        var outAt = st + dur - fadeDur;
-        if (outAt > st + 0.1 && outAt < DURATION - 0.05) {
-          master.to(el, { opacity: 0, duration: fadeDur, ease: "power2.in" }, outAt);
-          master.set(el, { autoAlpha: 0 }, st + dur);
+        if (sIdx < SCENES.length - 1) {
+          var nextFade = Math.min(0.24, Math.max(0.4, SCENES[sIdx + 1].durationSec) * 0.16);
+          var hideAt = Math.min(DURATION, st + dur + nextFade);
+          master.set(el, { autoAlpha: 0, opacity: 0 }, hideAt);
         }
       });
 

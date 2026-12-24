@@ -12,15 +12,24 @@ const DEFAULT_CINEMA_STYLE =
 export function resolveVisualStylePromptHint(visualStyle?: string): string {
   switch (visualStyle) {
     case "flat_vector":
-      return "clean stylized 2D flat vector editorial illustration in Kurzgesagt aesthetic, rich geometric depth, vibrant atmospheric lighting, crisp silhouettes, no text, no watermarks";
+      return "clean stylized 2D flat vector illustration in Kurzgesagt / Vox animated storybook aesthetic, expressive characters with clear faces and hands, vibrant atmospheric depth lighting, rich color grading, zero text overlays, no UI boxes, no watermarks";
     case "vector_characters":
-      return "stylized 2D animated storytelling background scene, rich atmospheric storybook depth, clean editorial lighting, room in foreground, no text, no watermarks";
+      return "expressive 2D animated series still frame, painterly storybook backgrounds, clear character silhouettes and facial emotion, dramatic lighting, zero text overlays, no watermarks";
     case "isometric":
-      return "isometric 3D vector diorama illustration, detailed architectural precision, clean studio lighting, glowing accents, no text, no watermarks";
+      return "isometric 3D architectural diorama illustration, clean studio lighting, rich glowing details, crisp perspective, no text, no watermarks";
     case "whiteboard":
-      return "clean hand-drawn editorial ink and marker sketch illustration on warm cream paper background, crisp minimalist shading, no text, no watermarks";
+      return "clean hand-drawn editorial ink and warm watercolor marker illustration on cream parchment paper background, crisp minimalist shading, no text overlays, no watermarks";
     case "line_art":
-      return "luminous golden minimalist continuous line-art illustration on deep obsidian dark background, dramatic contrast, no text, no watermarks";
+      return "luminous golden minimalist continuous line-art illustration on deep obsidian dark background, dramatic theatrical chiaroscuro glow, no text, no watermarks";
+    case "paper_halftone":
+      return "editorial collage and halftone print magazine illustration style like Vox documentary, warm textured cream & ink aesthetics, dramatic lighting, no text, no watermarks";
+    case "blueprint_tech":
+      return "precision technical architectural blueprint aesthetic with luminous cyan schematics on deep navy surface, dramatic lighting, no text overlays, no watermarks";
+    case "cosmos_vector":
+      return "deep cosmic celestial editorial illustration, glowing nebulas, rich emerald and gold accents, storybook atmosphere, no text, no watermarks";
+    case "documentary_board":
+    case "editorial_glass":
+      return "cinematic documentary film frame, shallow depth of field, moody volumetric lighting, rich historical or architectural atmosphere, no text, no watermarks";
     default:
       return DEFAULT_CINEMA_STYLE;
   }
@@ -67,11 +76,13 @@ function resolveAspectConfig(aspectRatio: ImageAspectRatio): {
 }
 
 const POLLINATIONS_COOLDOWN_MS = 46_000;
+const POLLINATIONS_PAYWALL_COOLDOWN_MS = 10 * 60_000;
 let lastPollinationsCallAt = 0;
+let pollinationsBlockedUntil = 0;
 
 /**
  * Generate scene artwork using Pollinations.ai (zero API key)
- * respecting the 1 req / 45s anonymous rate limit cleanly.
+ * respecting rate limits cleanly and backing off on 402/429 responses.
  */
 export async function generatePollinationsImage(
   prompt: string,
@@ -80,7 +91,7 @@ export async function generatePollinationsImage(
   styleHint?: string,
 ): Promise<Buffer | null> {
   const now = Date.now();
-  if (now - lastPollinationsCallAt < POLLINATIONS_COOLDOWN_MS) {
+  if (now < pollinationsBlockedUntil || now - lastPollinationsCallAt < POLLINATIONS_COOLDOWN_MS) {
     return null;
   }
   lastPollinationsCallAt = now;
@@ -96,7 +107,7 @@ export async function generatePollinationsImage(
       signal: AbortSignal.timeout(22_000),
     });
     if (res.status === 402 || res.status === 429) {
-      lastPollinationsCallAt = Date.now();
+      pollinationsBlockedUntil = Date.now() + POLLINATIONS_PAYWALL_COOLDOWN_MS;
       return null;
     }
     if (!res.ok) return null;
@@ -329,6 +340,60 @@ export async function searchWikipediaAndWikimediaImages(
     }
   }
 
+  // Fallback: direct Wikimedia Commons artwork/photo search (`gsrnamespace=6`)
+  try {
+    const cmUrl = new URL("https://commons.wikimedia.org/w/api.php");
+    cmUrl.searchParams.set("action", "query");
+    cmUrl.searchParams.set("format", "json");
+    cmUrl.searchParams.set("generator", "search");
+    cmUrl.searchParams.set("gsrnamespace", "6");
+    cmUrl.searchParams.set("gsrsearch", `${cleanQ} filetype:bitmap`);
+    cmUrl.searchParams.set("gsrlimit", "6");
+    cmUrl.searchParams.set("prop", "imageinfo");
+    cmUrl.searchParams.set("iiprop", "url|size|mime");
+    cmUrl.searchParams.set("origin", "*");
+
+    const res = await fetch(cmUrl.toString(), {
+      headers: ua,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        query?: {
+          pages?: Record<
+            string,
+            {
+              title?: string;
+              imageinfo?: Array<{ url?: string; width?: number; height?: number; mime?: string }>;
+            }
+          >;
+        };
+      };
+      for (const page of Object.values(json.query?.pages ?? {})) {
+        const info = page.imageinfo?.[0];
+        const url = info?.url;
+        const titleNorm = (page.title || "")
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "");
+        const matched = tokens.filter((t) => titleNorm.includes(t));
+        const required = tokens.length >= 2 ? 1 : 1;
+        if (
+          url &&
+          matched.length >= required &&
+          !excludeUrls?.has(url) &&
+          isCleanPhotoUrl(url) &&
+          (info?.mime?.startsWith("image/jpeg") || info?.mime?.startsWith("image/png")) &&
+          (info?.width ?? 0) >= 600
+        ) {
+          return { url, source: "wikimedia" };
+        }
+      }
+    }
+  } catch {
+    // No Commons hit
+  }
+
   return null;
 }
 
@@ -372,6 +437,26 @@ export async function searchInternetMediaForCue(params: {
   const wikiFallback = await searchWikipediaAndWikimediaImages(params.query, params.excludeUrls);
   if (wikiFallback) return { ...wikiFallback, assetType: "image" };
   return null;
+}
+
+/**
+ * Saves an in-memory generated scene image buffer into local desktop storage and
+ * returns a `local-asset://` URI ready for Remotion/HyperFrames.
+ */
+export async function saveGeneratedImageLocally(params: {
+  buffer: Buffer;
+  userId: string;
+  projectId: string;
+  slug: string;
+}): Promise<string> {
+  const isPng = params.buffer.length > 4 && params.buffer[0] === 0x89 && params.buffer[1] === 0x50;
+  const ext = isPng ? ".png" : ".jpg";
+  const safeSlug = params.slug.replace(/[^\w-]+/g, "_").slice(0, 32) || "scene";
+  const relPosix = `${params.userId}/ai-art/${params.projectId}-${safeSlug}-${Date.now()}${ext}`;
+  const dest = path.join(resolveLocalMediaRoot(), ...relPosix.split("/"));
+  await mkdir(path.dirname(dest), { recursive: true });
+  await writeFile(dest, params.buffer);
+  return buildLocalAssetUri(relPosix);
 }
 
 /**

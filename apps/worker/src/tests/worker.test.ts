@@ -84,7 +84,13 @@ import {
 } from "../agents/specializedAgents.js";
 import { splitTextIntoTtsChunks } from "../media/tts.js";
 import { computeRetryBackoffMs } from "../supabase.js";
-import { buildGeminiCandidateModels, classifyModelConfigError, classifyQuotaError } from "../agents/geminiClient.js";
+import {
+  buildGeminiCandidateModels,
+  buildImageCandidateModels,
+  classifyModelConfigError,
+  classifyQuotaError,
+} from "../agents/geminiClient.js";
+import { resolveVisualStylePromptHint } from "../agents/imageProviders.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
 test("resolveChromiumGl uses swangle on GPU-less Linux servers and honors REMOTION_GL", () => {
@@ -2000,7 +2006,7 @@ test("excludeLite keeps quality models only, normalizeSceneRaw removes zigzags/u
 
   const richSubject = `<svg viewBox="0 0 1080 1920"><defs><linearGradient id="g1"><stop offset="0%" stop-color="#facc15"/><stop offset="100%" stop-color="#0284c7"/></linearGradient></defs><g id="hero-explorer">${Array.from(
     { length: 16 },
-    (_, i) => `<rect x="${200 + i * 20}" y="${500 + i * 25}" width="80" height="90" rx="12" fill="url(#g1)"/>`,
+    (_, i) => `<path d="M${220 + i * 22} ${520 + i * 20} Q ${260 + i * 22} ${460 + i * 20} ${300 + i * 22} ${520 + i * 20} Z" fill="url(#g1)"/>`,
   ).join("")}<animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.95;1;0.95" dur="2.5s" repeatCount="indefinite"/></g></svg>`;
   const richMid = `<svg viewBox="0 0 1080 1920">${Array.from(
     { length: 12 },
@@ -2013,6 +2019,14 @@ test("excludeLite keeps quality models only, normalizeSceneRaw removes zigzags/u
 
   const goodEval = evaluateMultiLayerSvgQuality({ bg: richBg, mid: richMid, subject: richSubject }, "9:16");
   assert.equal(goodEval.ok, true, `Expected rich SVG to pass, got: ${goodEval.reasons.join(", ")}`);
+
+  const legoBoxSubject = `<svg viewBox="0 0 1080 1920"><defs><linearGradient id="g1"><stop offset="0%" stop-color="#facc15"/></linearGradient></defs>${Array.from(
+    { length: 16 },
+    (_, i) => `<rect x="${200 + i * 20}" y="${500 + i * 20}" width="70" height="90" fill="url(#g1)"/>`,
+  ).join("")}<animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.95;1;0.95" dur="2.5s" repeatCount="indefinite"/></svg>`;
+  const legoEval = evaluateMultiLayerSvgQuality({ bg: richBg, mid: richMid, subject: legoBoxSubject }, "9:16");
+  assert.equal(legoEval.ok, false);
+  assert.ok(legoEval.reasons.some((r) => r.includes("rectángulos rígidos")));
 
   const anchor = extractVisualAnchorFromSvg(richSubject);
   assert.deepEqual(anchor.groups, ["hero-explorer"]);
@@ -2810,12 +2824,22 @@ test("selectSvgArtModel prioritizes user quality model and stable GA models over
 });
 
 test("scene planning scales up to 100 scenes with chunkSpokenWindows and rejects gradientless/CTA-text SVGs", () => {
-  assert.equal(resolveDesiredSceneCount(45, "dynamic"), 19);
-  assert.equal(resolveDesiredSceneCount(98, "dynamic"), 41);
-  assert.equal(resolveDesiredSceneCount(180, "dynamic"), 75);
-  assert.equal(resolveDesiredSceneCount(300, "dynamic"), 100);
+  assert.equal(resolveDesiredSceneCount(45, "dynamic"), 11);
+  assert.equal(resolveDesiredSceneCount(98, "dynamic"), 25);
+  assert.equal(resolveDesiredSceneCount(180, "dynamic"), 45);
+  assert.equal(resolveDesiredSceneCount(400, "dynamic"), 100);
   assert.equal(resolveDesiredSceneCount(600, "balanced"), 100);
-  assert.equal(resolveDesiredSceneCount(98, "slow"), 22);
+  assert.equal(resolveDesiredSceneCount(98, "slow"), 16);
+
+  const imageModels = buildImageCandidateModels("gemini-2.5-flash-image", [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-image",
+    "gemini-3.1-flash-image-preview",
+  ]);
+  assert.ok(imageModels.includes("gemini-2.5-flash-image"));
+  assert.ok(imageModels.includes("gemini-3.1-flash-image-preview"));
+  assert.ok(resolveVisualStylePromptHint("paper_halftone").includes("Vox"));
+  assert.ok(resolveVisualStylePromptHint("blueprint_tech").includes("blueprint"));
 
   const mockWindows = Array.from({ length: 62 }, (_, idx) => ({
     index: idx,

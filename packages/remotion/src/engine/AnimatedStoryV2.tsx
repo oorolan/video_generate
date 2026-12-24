@@ -344,6 +344,21 @@ const StorySceneV2: React.FC<{
       !scene.assetUrl.startsWith("gradient://"),
   );
   const videoZoomEffect = scene.videoCameraEffect ?? "none";
+  const imageCamMode =
+    camMove === "pull_back" || camMove === "zoom_out" || scene.transition === "zoom_out"
+      ? "zoom_out"
+      : camMove === "pan_left"
+        ? "pan_left"
+        : camMove === "pan_right"
+          ? "pan_right"
+          : camMove === "punch_in"
+            ? "punch_in"
+            : sceneIndex % 3 === 1
+              ? "zoom_out"
+              : sceneIndex % 3 === 2
+                ? "pan_left"
+                : "zoom_in";
+
   const externalScale =
     scene.assetType === "video"
       ? videoZoomEffect === "punch_in"
@@ -354,9 +369,22 @@ const StorySceneV2: React.FC<{
             ? interpolate(ratio, [0, 1], [1.08, 1.0], { easing: easeInOut })
             : (scene.jumpCutZoom ?? 1)
       : scene.assetType === "image"
-        ? interpolate(ratio, [0, 1], [1.0, 1.07], { easing: easeInOut })
+        ? imageCamMode === "zoom_out"
+          ? interpolate(ratio, [0, 1], [1.09, 1.0], { easing: easeInOut })
+          : imageCamMode === "punch_in"
+            ? interpolate(Math.min(frame, 14), [0, 14], [1.0, 1.08], { easing: easeOut })
+            : imageCamMode === "pan_left" || imageCamMode === "pan_right"
+              ? 1.08
+              : interpolate(ratio, [0, 1], [1.0, 1.09], { easing: easeInOut })
         : zoom;
-  const externalPanX = scene.assetType === "image" ? panOffsetX * 0.12 : 0;
+  const externalPanX =
+    scene.assetType === "image"
+      ? imageCamMode === "pan_left"
+        ? interpolate(ratio, [0, 1], [24, -24], { easing: easeInOut })
+        : imageCamMode === "pan_right"
+          ? interpolate(ratio, [0, 1], [-24, 24], { easing: easeInOut })
+          : panOffsetX * 0.1
+      : 0;
   const hasRealInfographic =
     anim.visualStyle === "infographics" && (anim.infographicData?.length ?? 0) > 0;
   const hasMultiLayerSvg =
@@ -371,29 +399,39 @@ const StorySceneV2: React.FC<{
   return (
     <AbsoluteFill style={{ backgroundColor: "#070b1a" }}>
       {hasExternalMedia ? (
-        <AbsoluteFill
-          style={{
-            transform: `translate3d(${externalPanX}px, 0px, 0) scale(${externalScale})`,
-            backgroundColor: "#000000",
-          }}
-        >
-          {scene.assetType === "video" ? (
-            <OffthreadVideo
-              src={scene.assetUrl}
-              startFrom={Math.max(0, Math.round((scene.trimStartSec ?? 0) * fps))}
-              endAt={
-                scene.trimEndSec && scene.trimEndSec > (scene.trimStartSec ?? 0)
-                  ? Math.round(scene.trimEndSec * fps)
-                  : undefined
-              }
-              muted={!scene.preserveVideoAudio}
-              volume={scene.videoVolume ?? 1}
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-            />
-          ) : (
-            <Img src={scene.assetUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-          )}
-        </AbsoluteFill>
+        <>
+          <AbsoluteFill
+            style={{
+              transform: `translate3d(${externalPanX.toFixed(2)}px, 0px, 0) scale(${externalScale.toFixed(4)})`,
+              backgroundColor: "#000000",
+            }}
+          >
+            {scene.assetType === "video" ? (
+              <OffthreadVideo
+                src={scene.assetUrl}
+                startFrom={Math.max(0, Math.round((scene.trimStartSec ?? 0) * fps))}
+                endAt={
+                  scene.trimEndSec && scene.trimEndSec > (scene.trimStartSec ?? 0)
+                    ? Math.round(scene.trimEndSec * fps)
+                    : undefined
+                }
+                muted={!scene.preserveVideoAudio}
+                volume={scene.videoVolume ?? 1}
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            ) : (
+              <Img src={scene.assetUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+            )}
+          </AbsoluteFill>
+          <AbsoluteFill
+            style={{
+              pointerEvents: "none",
+              background: captionsAtTop
+                ? "linear-gradient(180deg, rgba(4, 7, 18, 0.62) 0%, rgba(4, 7, 18, 0.08) 28%, rgba(4, 7, 18, 0.05) 75%, rgba(4, 7, 18, 0.42) 100%)"
+                : "linear-gradient(180deg, rgba(4, 7, 18, 0.26) 0%, rgba(4, 7, 18, 0.04) 24%, rgba(4, 7, 18, 0.08) 70%, rgba(4, 7, 18, 0.66) 100%)",
+            }}
+          />
+        </>
       ) : hasRealInfographic ? (
         <SvgMotionStyleBackdrop
           visualStyle="infographics"
@@ -404,6 +442,7 @@ const StorySceneV2: React.FC<{
           infographicData={anim.infographicData}
           hasActors={false}
           suppressMotif={false}
+          captionsAtTop={captionsAtTop}
         />
       ) : hasMultiLayerSvg ? (
         <MultiLayerSvgStage

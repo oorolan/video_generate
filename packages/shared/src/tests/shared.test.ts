@@ -1258,4 +1258,13 @@ test("Stickman narrative rendering avoids Mentality watermark, stray watering_ca
   assert.equal(elPlanCount, 1);
   // tunnel_focus runtime distributes rows by Math.floor(di / 2) rather than clamping rows 2 & 3 onto row 0/1
   assert.ok(doc.html.includes("Math.floor(di / 2)"));
+  // Overlap crossfade keeps outgoing scene solid until incoming fade finishes (no black flash gap)
+  assert.ok(doc.html.includes("var hideAt = Math.min(DURATION, st + dur + nextFade);"));
+  // stripLayerBackdrop removes opaque full-canvas rects inside Layer 2/3 while keeping smaller vector shapes
+  const layered = `<svg viewBox="0 0 1080 1920"><rect width="1080" height="1920" fill="#0f172a"/><circle cx="540" cy="700" r="90" fill="#facc15"/></svg>`;
+  const stripped = sanitizeVectorSvg(layered, {
+    defaultViewBox: "0 0 1080 1920",
+    stripLayerBackdrop: true,
+  });
+  assert.ok(stripped && !stripped.includes('width="1080"') && stripped.includes("circle"));
 });

@@ -358,53 +358,94 @@ export async function generateStructuredJson<T>(params: {
   throw new Error(`Gemini structured output failed after retries: ${String(lastError)}`);
 }
 
+const imageModelCooldownUntil = new Map<string, number>();
+
+export function buildImageCandidateModels(
+  primaryModel?: string,
+  availableModels?: string[],
+): string[] {
+  const discoveredImage = (availableModels ?? []).filter(
+    (m) => /^gemini-|^imagen-/i.test(m) && /(image|imagen)/i.test(m) && !/preview-tts/i.test(m),
+  );
+  const defaults = [
+    ...(primaryModel ? [primaryModel] : []),
+    ...discoveredImage,
+    "gemini-2.5-flash-image",
+    "gemini-2.0-flash-exp-image-generation",
+    "imagen-3.0-generate-002",
+  ];
+  return Array.from(new Set(defaults));
+}
+
 export async function generateImageWithGemini(
   prompt: string,
   aspectRatio: "9:16" | "1:1" | "16:9" = "9:16",
   styleHint?: string,
 ): Promise<Buffer | null> {
-  try {
-    const ai = getGeminiClient();
-    const imageModel = getActiveUserKeys().geminiImageModel;
-    const orientationLabel =
-      aspectRatio === "16:9"
-        ? "Horizontal 16:9 widescreen composition"
-        : aspectRatio === "1:1"
-          ? "Square 1:1 balanced composition"
-          : "Vertical 9:16 composition";
-    const visualStyle = styleHint || "cinematic editorial illustration, vibrant lighting, crisp details";
-    const fullPrompt = `${prompt}. ${visualStyle}, ${orientationLabel}, high visual richness, no text overlays, no watermarks.`;
+  const active = getActiveUserKeys();
+  if (!active.geminiApiKey) return null;
+  const ai = getGeminiClient();
+  const candidates = buildImageCandidateModels(
+    active.geminiImageModel,
+    active.geminiAvailableModels,
+  );
+  const now = Date.now();
+  const liveCandidates = candidates.filter(
+    (m) => (imageModelCooldownUntil.get(m) ?? 0) <= now,
+  );
+  if (liveCandidates.length === 0) return null;
 
-    if (imageModel.startsWith("imagen-")) {
-      const res = await ai.models.generateImages({
+  const orientationLabel =
+    aspectRatio === "16:9"
+      ? "Horizontal 16:9 widescreen composition"
+      : aspectRatio === "1:1"
+        ? "Square 1:1 balanced composition"
+        : "Vertical 9:16 composition";
+  const visualStyle =
+    styleHint || "cinematic editorial illustration, vibrant lighting, crisp details";
+  const fullPrompt = `${prompt}. ${visualStyle}, ${orientationLabel}, high visual richness, no text overlays, no watermarks.`;
+
+  for (const imageModel of liveCandidates) {
+    try {
+      if (imageModel.startsWith("imagen-")) {
+        const res = await ai.models.generateImages({
+          model: imageModel,
+          prompt: fullPrompt,
+          config: {
+            numberOfImages: 1,
+            aspectRatio,
+          },
+        });
+        const b64 = res.generatedImages?.[0]?.image?.imageBytes;
+        if (b64) return Buffer.from(b64, "base64");
+        continue;
+      }
+
+      const res = await ai.models.generateContent({
         model: imageModel,
-        prompt: fullPrompt,
+        contents: fullPrompt,
         config: {
-          numberOfImages: 1,
-          aspectRatio,
+          abortSignal: AbortSignal.timeout(25_000),
+          responseModalities: ["IMAGE"],
         },
       });
-      const b64 = res.generatedImages?.[0]?.image?.imageBytes;
-      if (!b64) return null;
-      return Buffer.from(b64, "base64");
-    }
-
-    const res = await ai.models.generateContent({
-      model: imageModel,
-      contents: fullPrompt,
-      config: {
-        abortSignal: AbortSignal.timeout(20_000),
-        responseModalities: ["IMAGE"],
-      },
-    });
-    const parts = res.candidates?.[0]?.content?.parts ?? [];
-    for (const part of parts) {
-      if (part.inlineData?.data) {
-        return Buffer.from(part.inlineData.data, "base64");
+      const parts = res.candidates?.[0]?.content?.parts ?? [];
+      for (const part of parts) {
+        if (part.inlineData?.data) {
+          return Buffer.from(part.inlineData.data, "base64");
+        }
+      }
+    } catch (err) {
+      const quota = classifyQuotaError(err);
+      const cfgErr = classifyModelConfigError(err);
+      if (quota?.kind === "dead" || cfgErr) {
+        imageModelCooldownUntil.set(imageModel, Date.now() + 60 * 60_000);
+      } else if (quota?.kind === "rpm") {
+        imageModelCooldownUntil.set(imageModel, Date.now() + 45_000);
+      } else {
+        imageModelCooldownUntil.set(imageModel, Date.now() + 20_000);
       }
     }
-    return null;
-  } catch {
-    return null;
   }
+  return null;
 }
