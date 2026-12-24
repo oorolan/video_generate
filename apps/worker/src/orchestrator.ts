@@ -986,23 +986,6 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
           output: researchOut as unknown as Record<string, unknown>,
         });
       }
-    });
-      await logJob(job.id, 10, "Agente 1 investigando tema y hooks...");
-      researchOut = await researcherAgent({
-        topic: project.topic,
-        userInstruction: project.user_instruction,
-        language: config.language,
-        enableResearch: true,
-        referenceContext: config.referenceContext,
-      });
-      await upsertStage({
-        projectId: project.id,
-        userId: project.user_id,
-        stageName: "research",
-        status: "completed",
-        agentName: "Researcher & Hook Strategist",
-        output: researchOut as unknown as Record<string, unknown>,
-      });
     }
 
     await throwIfJobCancelled(job.id);
