@@ -185,16 +185,15 @@ export const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
     headY: -68,
     headTilt: 2,
     shoulderL: -28,
-    elbowL: -32,
-    shoulderR: -48,
-    elbowR: -28,
+    elbowL: -18,
+    shoulderR: 26,
+    elbowR: 18,
     hipL: -10,
     kneeL: 8,
     hipR: 12,
     kneeR: 6,
     crouchY: 0,
     defaultMood: "focused",
-    prop: "watering_can",
   },
   watching: {
     torsoAngle: 0,
@@ -423,12 +422,18 @@ export function renderStickmanCharacterSvg(opts: {
   flipX?: boolean;
   headbandColor?: string;
   hideProp?: boolean;
+  propOverride?: JointSegmentPose["prop"] | "none";
   showShadow?: boolean;
   roleId?: string;
 }): string {
   const k = STICKMAN_POSES[opts.pose] ?? STICKMAN_POSES.standing_focus;
   const endPose = opts.endPose ?? opts.pose;
   const kEnd = STICKMAN_POSES[endPose] ?? k;
+  const resolvedProp = opts.hideProp
+    ? undefined
+    : opts.propOverride === "none"
+      ? undefined
+      : (opts.propOverride ?? k.prop);
   const mood = opts.mood ?? k.defaultMood;
   const endMood = opts.endMood ?? kEnd.defaultMood;
   const scale = opts.scale ?? 1;
@@ -493,9 +498,9 @@ export function renderStickmanCharacterSvg(opts: {
             <line x1="-18" y1="-25" x2="-23" y2="-35"/>
           </g>
         </g>
-        ${!opts.hideProp && k.prop && k.prop !== "monitor" && k.prop !== "glass_water" ? renderStickProp(k.prop) : ""}
+        ${resolvedProp && resolvedProp !== "monitor" && resolvedProp !== "glass_water" ? renderStickProp(resolvedProp) : ""}
       </g>
-      ${!opts.hideProp && (k.prop === "monitor" || k.prop === "glass_water") ? renderStickProp(k.prop) : ""}
+      ${resolvedProp === "monitor" || resolvedProp === "glass_water" ? renderStickProp(resolvedProp) : ""}
       <g data-joint="particles">
         <circle data-pt="0" cx="28" cy="48" r="3" fill="#a8a29e" opacity="0"/>
         <circle data-pt="1" cx="38" cy="44" r="2.5" fill="#d6d3d1" opacity="0"/>
@@ -653,6 +658,40 @@ function renderSpeechBubble(x: number, y: number, text: string): string {
   </g>`;
 }
 
+function wordSafeTruncate(raw: string, maxLen: number): string {
+  const clean = raw.trim().replace(/\s+/g, " ");
+  if (clean.length <= maxLen) return clean;
+  const words = clean.split(" ");
+  let out = "";
+  for (const w of words) {
+    const cand = out ? `${out} ${w}` : w;
+    if (cand.length > maxLen) break;
+    out = cand;
+  }
+  if (out.length >= 2) return out;
+  return clean.slice(0, maxLen).trim();
+}
+
+function resolveCleanStickmanHeader(rawKicker: string, rawHeadline: string): {
+  kickerHtml: string;
+  headlineText: string;
+} {
+  const kTrim = rawKicker.trim();
+  const hTrim = rawHeadline.trim();
+  const kNorm = kTrim.toUpperCase().replace(/[^A-Z0-9ÁÉÍÓÚÜÑ]+/gi, "");
+  const hNorm = hTrim.toUpperCase().replace(/[^A-Z0-9ÁÉÍÓÚÜÑ]+/gi, "");
+  if (!hTrim && kTrim) {
+    return { kickerHtml: "", headlineText: kTrim };
+  }
+  if (!kTrim || (kNorm && hNorm && (hNorm.includes(kNorm) || kNorm.includes(hNorm)))) {
+    return { kickerHtml: "", headlineText: hTrim || kTrim };
+  }
+  return {
+    kickerHtml: `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kTrim}</div>`,
+    headlineText: hTrim,
+  };
+}
+
 function splitVersusLabels(spec: HyperframesSceneSpec): { left: string; right: string } {
   if (spec.leftLabel && spec.rightLabel) {
     return { left: spec.leftLabel, right: spec.rightLabel };
@@ -661,7 +700,7 @@ function splitVersusLabels(spec: HyperframesSceneSpec): { left: string; right: s
   if (vsMatch) {
     return { left: vsMatch[1]!.trim(), right: vsMatch[2]!.trim() };
   }
-  return { left: "SOBREPENSADOR", right: "EJECUTOR" };
+  return { left: "ANTES", right: "DESPUÉS" };
 }
 
 /**
@@ -673,10 +712,11 @@ export function renderStickmanCompositionHtml(
   kicker: string,
   headline: string,
 ): string {
-  const anchor = esc(spec.anchorWord || "Mentality.");
+  const anchor = spec.anchorWord ? esc(spec.anchorWord.trim()) : "";
   const framing: StickmanCameraFraming = spec.cameraFraming ?? "medium";
   const intensity = spec.actionIntensity ?? 1;
   const hasPivot = Boolean(spec.pivotPhrase || spec.endLeftPose || spec.endRightPose);
+  const { kickerHtml, headlineText } = resolveCleanStickmanHeader(kicker, headline);
 
   const sharedDefs = `<defs>
     <filter id="stick-glow" x="-30%" y="-30%" width="160%" height="160%">
@@ -870,7 +910,7 @@ export function renderStickmanCompositionHtml(
                 ${spec.bottomBubble ? renderSpeechBubble(675, 360, spec.bottomBubble) : ""}
               </g>
             </svg>
-            ${spec.anchorWord ? `<div class="hf-stick-anchor">${anchor}</div>` : ""}
+            ${anchor ? `<div class="hf-stick-anchor">${anchor}</div>` : ""}
           </div>
         </div>`;
     }
@@ -878,8 +918,8 @@ export function renderStickmanCompositionHtml(
     case "iceberg_roots":
       return `
         <div class="hf-stick-stage">
-          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
-          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          ${kickerHtml}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headlineText}</h1>
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
@@ -906,6 +946,7 @@ export function renderStickmanCompositionHtml(
                     x: 300,
                     y: 455,
                     pose: "standing_focus",
+                    propOverride: "watering_can",
                     endPose: spec.endLeftPose ?? "standing_focus",
                     mood: spec.leftMood ?? "focused",
                     hasPivot,
@@ -922,12 +963,12 @@ export function renderStickmanCompositionHtml(
     case "cliff_climb": {
       const steps =
         spec.bullets.length > 0
-          ? spec.bullets.slice(0, 4)
-          : ["TRABAJO", "DISCIPLINA", "PROCESO", "ÉXITO"];
+          ? spec.bullets.slice(0, 4).map((s) => wordSafeTruncate(s, 11))
+          : ["INICIO", "PRUEBA", "ESFUERZO", "CIMA"];
       return `
         <div class="hf-stick-stage">
-          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
-          <h2 class="hf-h2 hf-stick-headline" data-hf-in>${headline}</h2>
+          ${kickerHtml}
+          <h2 class="hf-h2 hf-stick-headline" data-hf-in>${headlineText}</h2>
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
@@ -939,7 +980,7 @@ export function renderStickmanCompositionHtml(
                 ${steps
                   .map((st, idx) => {
                     const yPos = 665 - idx * 145;
-                    return `<text x="580" y="${yPos}" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="23" font-weight="700" letter-spacing="3">${esc(st.slice(0, 18).toUpperCase())}</text>`;
+                    return `<text x="560" y="${yPos}" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="18" font-weight="700" letter-spacing="1.5">${esc(st.toUpperCase())}</text>`;
                   })
                   .join("")}
                 <g filter="url(#stick-glow)">
@@ -961,7 +1002,7 @@ export function renderStickmanCompositionHtml(
                 </g>
               </g>
             </svg>
-            <div class="hf-stick-anchor">${anchor}</div>
+            ${anchor ? `<div class="hf-stick-anchor">${anchor}</div>` : ""}
           </div>
         </div>`;
     }
@@ -969,21 +1010,21 @@ export function renderStickmanCompositionHtml(
     case "domino_chain": {
       const labels =
         spec.bullets.length > 0
-          ? spec.bullets.slice(0, 4)
-          : ["DÍA 1", "DÍA 7", "DÍA 30", "META"];
+          ? spec.bullets.slice(0, 5).map((b) => wordSafeTruncate(b, 10))
+          : ["01", "02", "03", "04", "05"];
       const dominoHeights = [72, 108, 152, 205, 268];
-      const dominoX = [320, 415, 520, 635, 760];
+      const dominoX = [355, 460, 570, 685, 800];
       return `
         <div class="hf-stick-stage">
-          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
-          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          ${kickerHtml}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headlineText}</h1>
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
               <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="460" data-pivot-y="540">
-                <polygon points="210,52 20,700 440,700" fill="url(#warm-cone)"/>
-                ${renderDustMotes(230, 150, 130)}
-                ${renderLampFixture(210, 42)}
+                <polygon points="190,52 15,700 410,700" fill="url(#warm-cone)"/>
+                ${renderDustMotes(210, 150, 130)}
+                ${renderLampFixture(190, 42)}
                 <rect x="0" y="680" width="900" height="220" fill="#141418"/>
                 <line x1="0" y1="680" x2="900" y2="680" stroke="#3f3f46" stroke-width="3"/>
                 ${dominoHeights
@@ -994,17 +1035,17 @@ export function renderStickmanCompositionHtml(
                     const isLast = di === dominoHeights.length - 1;
                     const strokeCol = isLast ? "#22d3ee" : "#52525b";
                     const fillCol = isLast ? "#083344" : "#1e293b";
-                    const lbl = labels[di] ? esc(labels[di]!.slice(0, 12).toUpperCase()) : "";
+                    const lbl = labels[di] ? esc(labels[di]!.toUpperCase()) : "";
                     return `<g class="hf-domino-piece" data-domino-idx="${di}" data-tx="${x}" data-ty="${y}" transform="translate(${x}, ${y})">
                       <rect x="${-w / 2}" y="${-h}" width="${w}" height="${h}" rx="4" fill="${fillCol}" stroke="${strokeCol}" stroke-width="3"/>
                       <circle cx="0" cy="${-h * 0.72}" r="${3 + di * 0.6}" fill="${isLast ? "#22d3ee" : "#e4e4e7"}"/>
-                      ${lbl ? `<text x="0" y="${-h - 16}" text-anchor="middle" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="18" font-weight="800">${lbl}</text>` : ""}
+                      ${lbl ? `<text x="0" y="${-h - 14}" text-anchor="middle" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="16" font-weight="800">${lbl}</text>` : ""}
                     </g>`;
                   })
                   .join("")}
                 <g filter="url(#stick-glow)">
                   ${renderStickmanCharacterSvg({
-                    x: 205,
+                    x: 180,
                     y: 590,
                     pose: spec.leftPose ?? "pushing_domino",
                     endPose: spec.endLeftPose ?? "celebrating",
@@ -1012,7 +1053,7 @@ export function renderStickmanCompositionHtml(
                     endMood: "triumph",
                     hasPivot: true,
                     intensity,
-                    scale: 1.48,
+                    scale: 1.42,
                     roleId: "stick-domino-hero",
                   })}
                 </g>
@@ -1023,17 +1064,21 @@ export function renderStickmanCompositionHtml(
     }
 
     case "crowd_breakout": {
-      const labels = splitVersusLabels(spec);
+      const hasExplicitPair =
+        Boolean(spec.leftLabel && spec.rightLabel && spec.leftLabel.trim() !== spec.rightLabel.trim());
+      const headerHtml = hasExplicitPair
+        ? `<div class="hf-stick-top-pair" data-hf-in>
+            <div class="hf-stick-side-label">
+              <div class="hf-kicker hf-stick-kicker">${esc(spec.leftLabel!)}</div>
+            </div>
+            <div class="hf-stick-side-label">
+              <div class="hf-kicker hf-stick-kicker">${esc(spec.rightLabel!)}</div>
+            </div>
+          </div>`
+        : `${kickerHtml}<h1 class="hf-h1 hf-stick-headline" data-hf-in>${headlineText}</h1>`;
       return `
         <div class="hf-stick-stage">
-          <div class="hf-stick-top-pair" data-hf-in>
-            <div class="hf-stick-side-label">
-              <div class="hf-kicker hf-stick-kicker">${esc(labels.left)}</div>
-            </div>
-            <div class="hf-stick-side-label">
-              <div class="hf-kicker hf-stick-kicker">${esc(labels.right)}</div>
-            </div>
-          </div>
+          ${headerHtml}
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
@@ -1066,7 +1111,7 @@ export function renderStickmanCompositionHtml(
                 </g>
               </g>
             </svg>
-            <div class="hf-stick-anchor">${anchor}</div>
+            ${anchor ? `<div class="hf-stick-anchor">${anchor}</div>` : ""}
           </div>
         </div>`;
     }
@@ -1075,8 +1120,8 @@ export function renderStickmanCompositionHtml(
       const labels = splitVersusLabels(spec);
       return `
         <div class="hf-stick-stage">
-          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
-          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          ${kickerHtml}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headlineText}</h1>
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
@@ -1088,9 +1133,9 @@ export function renderStickmanCompositionHtml(
                 <g class="hf-scale-beam" data-tx="450" data-ty="490" transform="translate(450, 490) rotate(-14)">
                   <rect x="-260" y="-8" width="520" height="16" rx="8" fill="#e4e4e7" stroke="#09090b" stroke-width="3"/>
                   <rect x="-250" y="-76" width="136" height="64" rx="10" fill="#450a0a" stroke="#ef4444" stroke-width="3"/>
-                  <text x="-182" y="-36" text-anchor="middle" fill="#fecaca" font-family="Inter,sans-serif" font-size="18" font-weight="800">${esc(labels.left.slice(0, 14).toUpperCase())}</text>
+                  <text x="-182" y="-36" text-anchor="middle" fill="#fecaca" font-family="Inter,sans-serif" font-size="16" font-weight="800">${esc(wordSafeTruncate(labels.left, 11).toUpperCase())}</text>
                   <rect x="114" y="-92" width="136" height="80" rx="10" fill="#083344" stroke="#22d3ee" stroke-width="3"/>
-                  <text x="182" y="-44" text-anchor="middle" fill="#cffafe" font-family="Inter,sans-serif" font-size="18" font-weight="800">${esc(labels.right.slice(0, 14).toUpperCase())}</text>
+                  <text x="182" y="-44" text-anchor="middle" fill="#cffafe" font-family="Inter,sans-serif" font-size="16" font-weight="800">${esc(wordSafeTruncate(labels.right, 11).toUpperCase())}</text>
                 </g>
                 <g filter="url(#stick-glow)">
                   ${renderStickmanCharacterSvg({
@@ -1115,11 +1160,13 @@ export function renderStickmanCompositionHtml(
 
     case "tunnel_focus": {
       const distractions =
-        spec.bullets.length > 0 ? spec.bullets.slice(0, 4) : ["RUIDO", "DUDAS", "EXCUSAS"];
+        spec.bullets.length > 0
+          ? spec.bullets.slice(0, 4).map((d) => wordSafeTruncate(d, 11))
+          : ["RUIDO", "DUDAS", "EXCUSAS"];
       return `
         <div class="hf-stick-stage">
-          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
-          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          ${kickerHtml}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headlineText}</h1>
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
@@ -1130,11 +1177,11 @@ export function renderStickmanCompositionHtml(
                 <circle class="hf-tunnel-ring" cx="450" cy="360" r="285" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2"/>
                 ${distractions
                   .map((d, idx) => {
-                    const xSide = idx % 2 === 0 ? 155 : 745;
-                    const yRow = 250 + Math.floor(idx / 2) * 190;
-                    return `<g class="hf-distraction-tag" data-side="${idx % 2 === 0 ? "-1" : "1"}" transform="translate(${xSide}, ${yRow})">
-                      <rect x="-95" y="-22" width="190" height="44" rx="8" fill="#450a0a" stroke="#ef4444" stroke-width="2.5"/>
-                      <text x="0" y="6" text-anchor="middle" fill="#fecaca" font-family="Inter,sans-serif" font-size="18" font-weight="800">${esc(d.slice(0, 14).toUpperCase())}</text>
+                    const xSide = idx % 2 === 0 ? 205 : 695;
+                    const yRow = 235 + Math.floor(idx / 2) * 175;
+                    return `<g class="hf-distraction-tag" data-side="${idx % 2 === 0 ? "-1" : "1"}" data-row-y="${yRow}" transform="translate(${xSide}, ${yRow})">
+                      <rect x="-86" y="-21" width="172" height="42" rx="8" fill="#450a0a" stroke="#ef4444" stroke-width="2.5"/>
+                      <text x="0" y="6" text-anchor="middle" fill="#fecaca" font-family="Inter,sans-serif" font-size="16" font-weight="800">${esc(d.toUpperCase())}</text>
                     </g>`;
                   })
                   .join("")}
@@ -1162,12 +1209,12 @@ export function renderStickmanCompositionHtml(
 
     case "spotlight_desk":
     default: {
-      const soloPose: StickmanPose = spec.leftPose ?? "typing";
+      const soloPose: StickmanPose = spec.leftPose ?? "thinking";
       const endSoloPose: StickmanPose = spec.endLeftPose ?? soloPose;
       return `
         <div class="hf-stick-stage">
-          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
-          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          ${kickerHtml}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headlineText}</h1>
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
@@ -1185,6 +1232,7 @@ export function renderStickmanCompositionHtml(
                     endPose: endSoloPose,
                     mood: spec.leftMood,
                     endMood: spec.rightMood,
+                    propOverride: soloPose === "typing" && spec.environment !== "desk" ? "none" : undefined,
                     hasPivot,
                     intensity,
                     scale: 1.75,
@@ -1556,12 +1604,14 @@ export function renderStickmanRuntimeJs(): string {
           }
 
           if (distractEls && distractEls.length > 0) {
-            distractEls.forEach(function (tag) {
+            distractEls.forEach(function (tag, di) {
               var side = Number(tag.getAttribute("data-side") || "1");
+              var rowY = Number(tag.getAttribute("data-row-y") || (235 + Math.floor(di / 2) * 175));
               var dFade = stickClamp((t - pivotLocal * 0.5) / 0.6, 0, 1);
               tag.setAttribute("opacity", (1 - dFade * 0.85).toFixed(2));
-              var xBase = side < 0 ? 155 : 745;
-              tag.setAttribute("transform", "translate(" + (xBase + side * dFade * 110).toFixed(1) + "," + (250 + (side < 0 ? 0 : 190)) + ")");
+              var xBase = side < 0 ? 205 : 695;
+              var xPos = stickClamp(xBase + side * dFade * 48, 160, 740);
+              tag.setAttribute("transform", "translate(" + xPos.toFixed(1) + "," + rowY + ")");
             });
           }
 

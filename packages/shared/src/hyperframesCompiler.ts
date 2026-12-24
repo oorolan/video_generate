@@ -142,7 +142,7 @@ function inferDefaultSpec(
     }
     const useBedroom = /\b(alarma|dormir|cama|despertar|posponer|snooze|ma[nñ]ana)\b/i.test(rawSpoken);
     const useFinance = /\b(dinero|ahorr|invers|riqueza|deuda|pobre|rico|gast|banco|negocio)\b/i.test(rawSpoken);
-    const useSocial = /\b(red(es)?|celular|tel[eé]fono|notificaci|gente|opini[oó]n|ansiedad social|pareja|amigo)\b/i.test(rawSpoken);
+    const useSocial = /\b(red(es)?|celular|tel[eé]fono|notificaci|ansiedad social)\b/i.test(rawSpoken);
     const useGym = /\b(gimnasio|entrenar|m[uú]sculo|ejercicio|disciplina f[ií]sica)\b/i.test(rawSpoken);
     const env = useBedroom
       ? "bedroom"
@@ -154,23 +154,22 @@ function inferDefaultSpec(
             ? "gym"
             : "desk";
     const pivotPhrase = scene.animation?.triggerPhrase || extractAnchorPhraseFromText(rawSpoken);
+    const rawKicker = scene.chapterTitle || `ESCENA ${index + 1}`;
+    const kicker =
+      headline.toUpperCase().includes(rawKicker.toUpperCase())
+        ? `ESCENA ${index + 1}`
+        : rawKicker.slice(0, 42);
     return {
       sceneId: scene.id,
       blockType,
-      kicker: (scene.chapterTitle || words.slice(0, 3).join(" ") || "CLAVE").slice(0, 42),
+      kicker,
       headline,
       subline,
       accentColor: safeHex(scene.animation?.accentColor, "#22D3EE"),
       metrics: [],
-      bullets: subline
-        ? subline
-            .split(/[,.;]+/)
-            .map((p) => p.trim())
-            .filter((p) => p.length >= 3)
-            .slice(0, 4)
-        : [],
+      bullets: [],
       environment: env,
-      metricLabel: useFinance ? "RIESGO" : "TENSIÓN",
+      metricLabel: useFinance ? "RIESGO" : "IMPACTO",
       calloutTag: useBedroom ? "POSPONER" : undefined,
       counterSteps: useBedroom ? ["×1", "×2", "×3", "×4", "×5"] : undefined,
       pivotPhrase,

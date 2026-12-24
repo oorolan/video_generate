@@ -2962,3 +2962,78 @@ test("HyperFrames director and web B-roll director scale consistently up to 100 
     );
   }
 });
+
+test("Stickman director adapts historical/narrative scripts without monitors, Mentality cliches, duplicate kickers, or cut bullets", async () => {
+  const { enrichPropsForHyperframes } = await import("../hyperframes/director.js");
+  const cfg = ProjectConfigSchema.parse({
+    productionMode: "short_auto",
+    hyperframesTheme: "stickman_mentality",
+  });
+
+  const narrativeSentences = [
+    "El segundo rey de Israel caminaba tranquilo por la terraza del palacio.",
+    "Mientras sus compañeros sufrían en la guerra, él eligió quedarse atrás.",
+    "Vio a Betsabé desde lo alto y el deseo nubló su juicio.",
+    "El plan secreto parecía perfecto, pero el adulterio llamaba a la puerta.",
+    "Envió el mensaje fatal con el sello real hacia el frente de fuego.",
+    "Urías mantuvo su lealtad frente a la tentación más dura.",
+    "Un atajo corto hacia la ruina moral destruye la paz del alma.",
+    "Reflexiona sobre esto y recuerda las consecuencias de cada decisión.",
+  ];
+
+  const enriched = await enrichPropsForHyperframes({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "El Sello de la Traición",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: narrativeSentences.length * 90,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: cfg.subtitleStyle,
+      words: [],
+      scenes: narrativeSentences.map((spokenText, idx) => ({
+        id: `narr-${idx + 1}`,
+        startFrame: idx * 90,
+        endFrame: (idx + 1) * 90,
+        assetType: "gradient" as const,
+        assetUrl: "",
+        fallbackColors: ["#050608", "#111216"] as [string, string],
+        transition: "fade" as const,
+        pixelEffect: false,
+        spokenText,
+      })),
+    },
+    config: cfg,
+    scriptText: narrativeSentences.join(" "),
+  });
+
+  const plan = enriched.hyperframesPlan ?? [];
+  assert.equal(plan.length, narrativeSentences.length);
+  const serialized = JSON.stringify(plan);
+  for (const banned of ["SOBREPENSADOR", "OVERTHINKER", "EJECUTOR", "DOER", "POSPONER", "ESTRÉS", "Mentality."]) {
+    assert.ok(!serialized.includes(banned), `Unexpected self-help cliché "${banned}" in narrative Stickman plan`);
+  }
+  for (let i = 0; i < plan.length; i++) {
+    const s = plan[i]!;
+    assert.notEqual(s.leftPose, "typing", `Scene ${i} must not use PC monitor typing pose in historical story`);
+    assert.notEqual(s.rightPose, "typing", `Scene ${i} must not use PC monitor typing pose in historical story`);
+    assert.notEqual(s.leftPose, "lying_bed");
+    assert.notEqual(s.leftPose, "lifting");
+    assert.notEqual(s.environment, "bedroom");
+    assert.notEqual(s.environment, "gym");
+    if (s.kicker && s.headline) {
+      assert.notEqual(s.kicker.trim().toUpperCase(), s.headline.trim().toUpperCase());
+    }
+    if (i > 0) {
+      assert.notEqual(s.blockType, plan[i - 1]!.blockType, `Scenes ${i - 1} and ${i} must not repeat blockType`);
+    }
+    for (const b of s.bullets ?? []) {
+      assert.ok(b.length <= 14, `Bullet "${b}" too long for Stickman vector slots`);
+    }
+  }
+});

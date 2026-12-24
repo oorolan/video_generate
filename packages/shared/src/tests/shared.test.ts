@@ -1194,3 +1194,68 @@ test("renderHyperframesHtmlDocument compiles 100 Stickman Mentality scenes and 6
   const cosmosMatches = cosmosDoc.html.match(/<section[^>]*\bclass="hf-scene"/g) ?? [];
   assert.equal(cosmosMatches.length, 60);
 });
+
+test("Stickman narrative rendering avoids Mentality watermark, stray watering_can/monitor props, duplicate headers, and edge clipping", async () => {
+  const { renderHyperframesHtmlDocument } = await import("../index.js");
+
+  const doc = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Historia de David",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 540,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [],
+      scenes: [
+        { id: "n-1", startFrame: 0, endFrame: 90, assetType: "gradient", assetUrl: "", fallbackColors: ["#050608", "#111216"], transition: "fade", pixelEffect: false, spokenText: "El segundo rey caminaba en silencio" },
+        { id: "n-2", startFrame: 90, endFrame: 180, assetType: "gradient", assetUrl: "", fallbackColors: ["#050608", "#111216"], transition: "fade", pixelEffect: false, spokenText: "El plan oculto creció rápido" },
+        { id: "n-3", startFrame: 180, endFrame: 270, assetType: "gradient", assetUrl: "", fallbackColors: ["#050608", "#111216"], transition: "fade", pixelEffect: false, spokenText: "El frente de batalla exigía lealtad" },
+        { id: "n-4", startFrame: 270, endFrame: 360, assetType: "gradient", assetUrl: "", fallbackColors: ["#050608", "#111216"], transition: "fade", pixelEffect: false, spokenText: "El ruido nubló su enfoque" },
+        { id: "n-5", startFrame: 360, endFrame: 450, assetType: "gradient", assetUrl: "", fallbackColors: ["#050608", "#111216"], transition: "fade", pixelEffect: false, spokenText: "La caída mostró la verdad" },
+        { id: "n-6", startFrame: 450, endFrame: 540, assetType: "gradient", assetUrl: "", fallbackColors: ["#050608", "#111216"], transition: "fade", pixelEffect: false, spokenText: "Las raíces del carácter permanecen" },
+      ],
+      hyperframesPlan: [
+        { sceneId: "n-1", blockType: "spotlight_desk", kicker: "ACTO 1", headline: "El segundo rey", leftPose: "standing_focus", accentColor: "#22D3EE", metrics: [], bullets: [] },
+        { sceneId: "n-2", blockType: "domino_chain", kicker: "EL PLAN", headline: "EL PLAN", leftPose: "pushing_domino", accentColor: "#22D3EE", metrics: [], bullets: ["DECISIÓN", "SECRETO", "RIESGO", "CAÍDA"] },
+        { sceneId: "n-3", blockType: "crowd_breakout", headline: "Lealtad en el frente", rightPose: "standing_focus", endRightPose: "walking", accentColor: "#22D3EE", metrics: [], bullets: [] },
+        { sceneId: "n-4", blockType: "tunnel_focus", headline: "Ceguera moral", bullets: ["DESEO", "ORGULLO", "CULPA", "MIEDO"], accentColor: "#22D3EE", metrics: [] },
+        { sceneId: "n-5", blockType: "cliff_climb", headline: "Consecuencia final", bullets: ["HONOR PERDIDO", "JUICIO", "VERDAD", "LECCIÓN"], accentColor: "#22D3EE", metrics: [] },
+        { sceneId: "n-6", blockType: "iceberg_roots", headline: "Raíces ocultas", leftPose: "standing_focus", accentColor: "#22D3EE", metrics: [], bullets: [] },
+      ],
+    },
+  });
+
+  // Never render hardcoded "Mentality." watermark or productivity defaults when omitted
+  assert.ok(!doc.html.includes("Mentality."));
+  assert.ok(!doc.html.includes("SOBREPENSADOR"));
+  assert.ok(!doc.html.includes("EJECUTOR"));
+  // standing_focus in non-iceberg scenes must never carry a watering_can; only iceberg_roots uses it
+  const standingSection = doc.html.slice(doc.html.indexOf('data-scene-id="n-1"'), doc.html.indexOf('data-scene-id="n-2"'));
+  assert.ok(!standingSection.includes('data-prop-kind="watering_can"'));
+  assert.ok(!standingSection.includes('data-prop-kind="monitor"'));
+  const icebergSection = doc.html.slice(doc.html.indexOf('data-scene-id="n-6"'));
+  assert.ok(icebergSection.includes('data-prop-kind="watering_can"'));
+  // Duplicate kicker === headline ("EL PLAN" above "EL PLAN") must be deduplicated
+  const dominoSection = doc.html.slice(doc.html.indexOf('data-scene-id="n-2"'), doc.html.indexOf('data-scene-id="n-3"'));
+  const elPlanCount = dominoSection.match(/EL PLAN/g)?.length ?? 0;
+  assert.equal(elPlanCount, 1);
+  // tunnel_focus runtime distributes rows by Math.floor(di / 2) rather than clamping rows 2 & 3 onto row 0/1
+  assert.ok(doc.html.includes("Math.floor(di / 2)"));
+});
