@@ -110,8 +110,8 @@ export const AnimatedCaptionsV2: React.FC<{
               color: isCurrent ? style.highlightColor || "#FFD23F" : style.textColor || "#FFFFFF",
               WebkitTextStroke: `${strokePx}px ${style.strokeColor || "#0D1230"}`,
               paintOrder: "stroke fill",
-              textShadow: "0 8px 0 rgba(13,18,48,0.5)",
-              opacity: spoken ? Math.min(1, 0.35 + pop * 0.65) : 0.42,
+              textShadow: "0 6px 14px rgba(4, 6, 18, 0.85)",
+              opacity: spoken ? Math.min(1, 0.72 + pop * 0.28) : 0.82,
               transform: spoken
                 ? `scale(${isCurrent ? 0.94 + pop * 0.16 : 0.9 + pop * 0.1}) translateY(${(1 - pop) * 26}px)`
                 : "scale(0.92)",

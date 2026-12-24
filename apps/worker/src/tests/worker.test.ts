@@ -69,10 +69,12 @@ import {
   buildPureSvgSceneAsset,
   buildSvgStyleDirective,
   chunkScenesForSvgBatch,
+  chunkSpokenWindows,
   clampScenePlanCount,
   evaluateMultiLayerSvgQuality,
   extractVisualAnchorFromSvg,
   normalizeSceneRaw,
+  resolveDesiredSceneCount,
   resolveSceneIllustratorPromptText,
   selectSvgArtModel,
 } from "../agents/specializedAgents.js";
@@ -2801,4 +2803,50 @@ test("selectSvgArtModel prioritizes user quality model and stable GA models over
   assert.ok(fallback.bg.includes("<linearGradient"));
   assert.ok(fallback.bg.includes("#22D3EE"));
   assert.ok(fallback.mid.includes('viewBox="0 0 1080 1920"'));
+});
+
+test("scene planning scales up to 100 scenes with chunkSpokenWindows and rejects gradientless/CTA-text SVGs", () => {
+  assert.equal(resolveDesiredSceneCount(45, "dynamic"), 19);
+  assert.equal(resolveDesiredSceneCount(98, "dynamic"), 41);
+  assert.equal(resolveDesiredSceneCount(180, "dynamic"), 75);
+  assert.equal(resolveDesiredSceneCount(300, "dynamic"), 100);
+  assert.equal(resolveDesiredSceneCount(600, "balanced"), 100);
+  assert.equal(resolveDesiredSceneCount(98, "slow"), 22);
+
+  const mockWindows = Array.from({ length: 62 }, (_, idx) => ({
+    index: idx,
+    startSec: idx * 2,
+    endSec: (idx + 1) * 2,
+    startMs: idx * 2000,
+    endMs: (idx + 1) * 2000,
+    spokenText: `Escena ${idx + 1}`,
+    words: [{ word: `Escena${idx + 1}`, startMs: idx * 2000, endMs: idx * 2000 + 800 }],
+  }));
+  const chunks = chunkSpokenWindows(mockWindows, 12);
+  assert.equal(chunks.length, 6);
+  assert.equal(chunks.reduce((acc, c) => acc + c.length, 0), 62);
+
+  const richBg = `<svg viewBox="0 0 1080 1920">${Array.from(
+    { length: 9 },
+    (_, i) => `<circle cx="${120 * i}" cy="${200 + i * 60}" r="140" fill="#1e3a8a"/>`,
+  ).join("")}</svg>`;
+  const richMid = `<svg viewBox="0 0 1080 1920">${Array.from(
+    { length: 12 },
+    (_, i) => `<path d="M${i * 80} 1300 Q ${i * 80 + 40} 1100 ${i * 80 + 80} 1300 L ${i * 80 + 80} 1920 Z" fill="#065f46"/>`,
+  ).join("")}</svg>`;
+
+  // Flat shape filler >=14 primitives without gradients or with Subscribe CTA text must fail quality gate
+  const gradientlessCircles = `<svg viewBox="0 0 1080 1920">${Array.from(
+    { length: 16 },
+    (_, i) => `<circle cx="${300 + i * 25}" cy="${600 + i * 20}" r="45" fill="#facc15"/>`,
+  ).join("")}<animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.9;1;0.9" dur="2.5s" repeatCount="indefinite"/>${" ".repeat(200)}</svg>`;
+  const noGradEval = evaluateMultiLayerSvgQuality({ bg: richBg, mid: richMid, subject: gradientlessCircles }, "9:16");
+  assert.equal(noGradEval.ok, false);
+
+  const subscribeCtaSvg = `<svg viewBox="0 0 1080 1920"><defs><linearGradient id="g"><stop offset="0%" stop-color="#facc15"/></linearGradient></defs>${Array.from(
+    { length: 16 },
+    (_, i) => `<rect x="${220 + i * 20}" y="${500 + i * 20}" width="60" height="80" fill="url(#g)"/>`,
+  ).join("")}<text x="540" y="1700">¡Suscríbete!</text><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.9;1;0.9" dur="2.5s" repeatCount="indefinite"/></svg>`;
+  const ctaEval = evaluateMultiLayerSvgQuality({ bg: richBg, mid: richMid, subject: subscribeCtaSvg }, "9:16");
+  assert.equal(ctaEval.ok, false);
 });

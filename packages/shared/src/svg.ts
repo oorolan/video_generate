@@ -2,6 +2,7 @@ export interface SanitizeVectorSvgOptions {
   defaultViewBox?: string;
   preserveAspectRatio?: "xMidYMid meet" | "xMidYMid slice";
   idPrefix?: string;
+  stripUiTextNoise?: boolean;
 }
 
 /**
@@ -46,6 +47,10 @@ export function sanitizeVectorSvg(
     .replace(/javascript:/gi, "")
     .replace(/<image[^>]*href\s*=\s*["']https?:[^"']*["'][^>]*\/?>/gi, "")
     .replace(/\s(?:xlink:)?href\s*=\s*(["'])\s*https?:[^"']*\1/gi, "");
+
+  if (options.stripUiTextNoise) {
+    svg = svg.replace(/<text\b[^>]*>[\s\S]*?<\/text>/gi, "");
+  }
 
   const defaultViewBox = options.defaultViewBox || "0 0 400 400";
   const aspect = options.preserveAspectRatio || "xMidYMid meet";

@@ -562,27 +562,31 @@ const StorySceneV2: React.FC<{
           viewportHeight={height}
         />
 
-        {badgeText && badgePop > 0.01 && (
-          <g
-            transform={`translate(${width * 0.5} ${Math.round(captionsAtTop ? (isWide ? height * 0.24 : height * 0.275) : height * 0.08)}) scale(${0.75 + 0.25 * badgePop})`}
-            opacity={badgePop}
-          >
-            <rect
-              x={-220}
-              y={-34}
-              width={440}
-              height={68}
-              rx={34}
-              fill="#0d1230"
-              fillOpacity={0.86}
-              stroke={anim.accentColor || "#FACC15"}
-              strokeWidth={4}
-            />
-            <text x={0} y={10} textAnchor="middle" fill="#ffffff" fontSize={28} fontWeight={900}>
-              {badgeText.slice(0, 28)}
-            </text>
-          </g>
-        )}
+        {badgeText && badgePop > 0.01 && (() => {
+          const pillW = Math.min(width * 0.86, Math.max(340, badgeText.slice(0, 30).length * 18 + 72));
+          const badgeY = Math.round(captionsAtTop ? (isWide ? height * 0.86 : height * 0.885) : height * 0.08);
+          return (
+            <g
+              transform={`translate(${width * 0.5} ${badgeY}) scale(${0.75 + 0.25 * badgePop})`}
+              opacity={badgePop}
+            >
+              <rect
+                x={-pillW / 2}
+                y={-34}
+                width={pillW}
+                height={68}
+                rx={34}
+                fill="#0d1230"
+                fillOpacity={0.9}
+                stroke={anim.accentColor || "#FACC15"}
+                strokeWidth={4}
+              />
+              <text x={0} y={10} textAnchor="middle" fill="#ffffff" fontSize={26} fontWeight={900}>
+                {badgeText.slice(0, 30)}
+              </text>
+            </g>
+          );
+        })()}
 
         <StageColorGrade
           timeMood={timeMood}

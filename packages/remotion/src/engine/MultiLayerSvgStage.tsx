@@ -74,6 +74,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
             idPrefix: `${cleanId}-bg`,
+            stripUiTextNoise: true,
           })
         : null,
     [backgroundSvg, viewBox, cleanId],
@@ -85,6 +86,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
             idPrefix: `${cleanId}-mid`,
+            stripUiTextNoise: true,
           })
         : null,
     [midgroundSvg, viewBox, cleanId],
@@ -96,6 +98,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid meet",
             idPrefix: `${cleanId}-sub`,
+            stripUiTextNoise: true,
           })
         : null,
     [subjectSvg, viewBox, cleanId],
@@ -107,6 +110,7 @@ export const MultiLayerSvgStage: React.FC<MultiLayerSvgStageProps> = ({
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
             idPrefix: `${cleanId}-fg`,
+            stripUiTextNoise: true,
           })
         : null,
     [foregroundSvg, viewBox, cleanId],

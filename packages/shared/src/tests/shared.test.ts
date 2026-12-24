@@ -1073,4 +1073,10 @@ test("Stickman Phase 1-2: 2-bone IK hits target coordinates accurately and all 9
   assert.ok(scriptMatches.length >= 1);
   const inlineJs = scriptMatches[scriptMatches.length - 1]![1]!;
   assert.doesNotThrow(() => new Function(inlineJs));
+
+  // Verify sanitizeVectorSvg stripUiTextNoise removes embedded Subscribe UI text while keeping art
+  const noisySvg = `<svg viewBox="0 0 1080 1920"><circle cx="540" cy="700" r="120" fill="#facc15"/><text x="540" y="1700">¡Suscríbete!</text></svg>`;
+  const cleanedArt = sanitizeVectorSvg(noisySvg, { stripUiTextNoise: true });
+  assert.ok(cleanedArt && cleanedArt.includes("<circle"));
+  assert.ok(!cleanedArt.includes("Suscríbete"));
 });
