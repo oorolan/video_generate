@@ -226,6 +226,7 @@ ${params.referenceContext ? `\nMaterial fuente / contexto aportado por el usuari
 ${params.feedbackPrompt ? `Ajuste solicitado por el usuario: ${params.feedbackPrompt}` : ""}`,
     schema: ResearchStageOutputSchema,
     useSearchGrounding: params.enableResearch,
+    temperature: 0.3,
   });
 
   return {
@@ -301,6 +302,11 @@ export function buildDeterministicScriptSegments(
   };
 }
 
+const ScriptCritiqueSchema = z.object({
+  score: z.number().min(0).max(10),
+  issues: z.array(z.string()).max(4),
+});
+
 export async function scriptwriterAgent(params: {
   topic: string;
   userInstruction: string;
@@ -350,8 +356,7 @@ ${params.feedbackPrompt ? `Ajuste solicitado: ${params.feedbackPrompt}` : ""}`,
     }
   }
 
-  const { data } = await generateStructuredJson({
-    systemPrompt: `Eres el Agente 2 (Guionista Principal de Documentales y Narrativas Cortas).
+  const systemPrompt = `Eres el Agente 2 (Guionista Principal de Documentales y Narrativas Cortas).
 Redacta un guion ORIGINAL, completo, claro y autónomo pensado para ser escuchado en voz alta de principio a fin.
 REGLAS ESTRICTAS DE CALIDAD:
 - Idioma: ${params.config.language}.
@@ -369,15 +374,58 @@ ${params.config.hyperframesTheme === "stickman_mentality" ? "- ESTILO STICKMAN M
   5. "cta": Conclusión completa que cierre la idea de forma memorable y haga un llamado limpio a seguir/comentar.
 - En cada beat incluye un "visualCue" concreto y descriptivo estilo caricatura/ilustración animada (ej. "personaje mirando un televisor retro con estática", "cerebro cartoon con autopistas brillantes") de qué objetos exactos y acciones de personajes deben verse en pantalla. PROHIBIDO inventar porcentajes, estadísticas o cifras si no provienen de la investigación.
 - "fullNarration" debe unir exactamente los 5 beats en texto continuo natural listo para TTS sin emojis ni etiquetas de sección.
-Devuelve JSON con: title, hook, beats (id, label, text, durationSec, visualCue), fullNarration, estimatedDurationSec, cta.`,
-    userPrompt: `Tema principal: ${params.topic}
+Devuelve JSON con: title, hook, beats (id, label, text, durationSec, visualCue), fullNarration, estimatedDurationSec, cta.`;
+
+  const userPrompt = `Tema principal: ${params.topic}
 Instrucción editorial: ${params.userInstruction}
 ${params.config.referenceContext ? `\nMaterial fuente de referencia (extrae sus ideas y citas, contextualízalas con tu investigación y NO lo copies literalmente):\n${params.config.referenceContext.slice(0, 8000)}` : ""}
 ${params.research ? `Investigación del Agente 1:\n- Nicho/Ángulo: ${params.research.niche} — ${params.research.angle}\n- Hechos y contexto investigado:\n  * ${params.research.keyFacts.join("\n  * ")}\n- Hooks sugeridos: ${params.research.trendingHooks.join(" | ")}` : ""}
 ${params.previousScript ? `Guion anterior a mejorar: ${summarizeLongTextForPrompt(params.previousScript.fullNarration, 3000)}` : ""}
-${params.feedbackPrompt ? `Feedback del usuario para regenerar: ${params.feedbackPrompt}` : ""}`,
+${params.feedbackPrompt ? `Feedback del usuario para regenerar: ${params.feedbackPrompt}` : ""}`;
+
+  const { data } = await generateStructuredJson({
+    systemPrompt,
+    userPrompt,
     schema: ScriptStageOutputSchema,
+    temperature: 0.35,
   });
+
+  // Auto-critica (no bloqueante): puntua el guion contra la instruccion del usuario
+  let scriptCritique: { score: number; issues: string[] } | null = null;
+  try {
+    const crit = await generateStructuredJson<{ score: number; issues: string[] }>({
+      systemPrompt: `Eres un Critico Editorial exigente especializado en guiones para video corto.
+Evalua el guion de 1 a 10 considerando:
+1. COHERENCIA: la narracion sigue una linea logica sin saltos ni frases incompletas.
+2. CUMPLIMIENTO: el guion respeta la instruccion editorial del usuario y el feedback recibido.
+3. HOOK: los primeros 2 segundos enganchan sin rodeos.
+4. PICTORICO: cada frase evoca una imagen concreta (sujetos/acciones visibles), sin abstracciones sin imagen.
+5. DURACION: la extension de fullNarration es apropiada para la duracion objetivo.
+Si score >= 7, issues debe ser []. Si score < 7, lista maximo 4 problemas concretos y accionables.
+Devuelve JSON con: score (number 0-10), issues (string[]).`,
+      userPrompt: `Tema: ${params.topic}
+Instruccion del usuario: ${params.userInstruction || "(ninguna)"}
+${params.feedbackPrompt ? `Feedback del usuario: ${params.feedbackPrompt}` : ""}
+Idioma: ${params.config.language}
+Guion a evaluar:
+${data.fullNarration.slice(0, 6000)}`,
+      schema: ScriptCritiqueSchema,
+      temperature: 0.2,
+    });
+    scriptCritique = crit.data;
+  } catch (critiqueErr) {
+    console.warn("[scriptwriterAgent] Auto-critica fallo (no bloquea el pipeline):", (critiqueErr as Error).message);
+  }
+  if (scriptCritique && scriptCritique.score < 7 && scriptCritique.issues.length > 0) {
+    console.log(`[scriptwriterAgent] Auto-critica score=${scriptCritique.score}/10; regenerando con correcciones...`);
+    const revised = await generateStructuredJson({
+      systemPrompt,
+      userPrompt: `${userPrompt}\n\nCRITICA DE CALIDAD (corrige estos puntos OBLIGATORIAMENTE):\n${scriptCritique.issues.map((i) => `- ${i}`).join("\n")}`,
+      schema: ScriptStageOutputSchema,
+      temperature: 0.3,
+    });
+    return revised.data;
+  }
 
   return data;
 }
