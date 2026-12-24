@@ -1,4 +1,10 @@
-import type { HyperframesSceneSpec, StickmanEnvironment, StickmanPose } from "./schemas.js";
+import type {
+  HyperframesSceneSpec,
+  StickmanCameraFraming,
+  StickmanEnvironment,
+  StickmanMood,
+  StickmanPose,
+} from "./schemas.js";
 
 function esc(raw: string | undefined | null): string {
   if (!raw) return "";
@@ -10,10 +16,45 @@ function esc(raw: string | undefined | null): string {
     .replace(/'/g, "&#39;");
 }
 
-interface JointSegmentPose {
+/**
+ * Analytical 2-bone Inverse Kinematics solver using the SVG clockwise-from-`+Y` limb
+ * convention (`0 deg` = pointing straight down `(0, +L)`, `+90 deg` = pointing left).
+ */
+export function solveTwoBoneIK(opts: {
+  targetX: number;
+  targetY: number;
+  len1: number;
+  len2: number;
+  bendDir?: 1 | -1;
+}): { upperDeg: number; lowerDeg: number } {
+  const L1 = Math.max(1, opts.len1);
+  const L2 = Math.max(1, opts.len2);
+  const bendDir = opts.bendDir ?? 1;
+  const rawDist = Math.hypot(opts.targetX, opts.targetY);
+  const minDist = Math.abs(L1 - L2) + 0.5;
+  const maxDist = L1 + L2 - 0.5;
+  const d = Math.max(minDist, Math.min(maxDist, rawDist));
+
+  const phi = Math.atan2(-opts.targetX, opts.targetY);
+  const cosA = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+  const alpha = Math.acos(cosA);
+  const cosB = Math.max(-1, Math.min(1, (L1 * L1 + L2 * L2 - d * d) / (2 * L1 * L2)));
+  const beta = Math.acos(cosB);
+
+  const upperRad = phi + bendDir * alpha;
+  const lowerRad = -bendDir * (Math.PI - beta);
+  const radToDeg = 180 / Math.PI;
+  return {
+    upperDeg: Number((upperRad * radToDeg).toFixed(2)),
+    lowerDeg: Number((lowerRad * radToDeg).toFixed(2)),
+  };
+}
+
+export interface JointSegmentPose {
   rootRotate?: number;
   torsoAngle: number;
   headY: number;
+  headTilt?: number;
   shoulderL: number;
   elbowL: number;
   shoulderR: number;
@@ -23,57 +64,65 @@ interface JointSegmentPose {
   hipR: number;
   kneeR: number;
   crouchY: number;
+  defaultMood: StickmanMood;
   stressMarks?: boolean;
   backpack?: boolean;
-  prop?: "shovel" | "barbell" | "monitor" | "watering_can" | "glass_water" | "phone";
+  prop?: "shovel" | "barbell" | "monitor" | "watering_can" | "glass_water";
 }
 
-const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
+export const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
   digging: {
-    torsoAngle: 24,
+    torsoAngle: 26,
     headY: -66,
-    shoulderL: 42,
-    elbowL: 24,
-    shoulderR: 62,
-    elbowR: 14,
-    hipL: -22,
-    kneeL: 26,
-    hipR: 20,
-    kneeR: 18,
-    crouchY: 8,
+    headTilt: 14,
+    shoulderL: 40,
+    elbowL: 28,
+    shoulderR: 60,
+    elbowR: 16,
+    hipL: -24,
+    kneeL: 30,
+    hipR: 22,
+    kneeR: 20,
+    crouchY: 10,
+    defaultMood: "strain",
     prop: "shovel",
   },
   typing: {
     torsoAngle: 16,
     headY: -64,
-    shoulderL: 62,
-    elbowL: 44,
-    shoulderR: 72,
-    elbowR: 38,
-    hipL: -58,
-    kneeL: 78,
-    hipR: -42,
-    kneeR: 72,
+    headTilt: 12,
+    shoulderL: -46,
+    elbowL: -58,
+    shoulderR: -54,
+    elbowR: -48,
+    hipL: -62,
+    kneeL: 82,
+    hipR: -46,
+    kneeR: 74,
     crouchY: 16,
+    defaultMood: "focused",
     prop: "monitor",
   },
   lifting: {
     torsoAngle: -4,
     headY: -68,
-    shoulderL: -145,
-    elbowL: -18,
-    shoulderR: 145,
-    elbowR: 18,
-    hipL: -22,
-    kneeL: 28,
-    hipR: 22,
-    kneeR: -28,
-    crouchY: 6,
+    headTilt: -6,
+    shoulderL: 138,
+    elbowL: 28,
+    shoulderR: -138,
+    elbowR: -28,
+    hipL: -24,
+    kneeL: 32,
+    hipR: 24,
+    kneeR: -32,
+    crouchY: 8,
+    defaultMood: "strain",
     prop: "barbell",
   },
   climbing: {
     torsoAngle: 14,
     headY: -68,
+    headTilt: -14,
     shoulderL: -142,
     elbowL: 34,
     shoulderR: -56,
@@ -83,53 +132,76 @@ const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
     hipR: 16,
     kneeR: 32,
     crouchY: 0,
+    defaultMood: "focused",
   },
   sprinting: {
-    torsoAngle: 26,
+    torsoAngle: 28,
     headY: -66,
-    shoulderL: -52,
-    elbowL: 62,
-    shoulderR: 54,
-    elbowR: 58,
-    hipL: -42,
-    kneeL: 52,
-    hipR: 46,
+    headTilt: -10,
+    shoulderL: -56,
+    elbowL: 72,
+    shoulderR: 58,
+    elbowR: 68,
+    hipL: -46,
+    kneeL: 58,
+    hipR: 48,
     kneeR: 26,
     crouchY: 4,
+    defaultMood: "focused",
+  },
+  walking: {
+    torsoAngle: 8,
+    headY: -68,
+    headTilt: 0,
+    shoulderL: -22,
+    elbowL: 20,
+    shoulderR: 24,
+    elbowR: 18,
+    hipL: -22,
+    kneeL: 16,
+    hipR: 22,
+    kneeR: 22,
+    crouchY: 2,
+    defaultMood: "neutral",
   },
   sitting_anxious: {
-    torsoAngle: 8,
+    torsoAngle: 12,
     headY: -62,
-    shoulderL: -118,
-    elbowL: -72,
-    shoulderR: 118,
-    elbowR: 72,
-    hipL: -20,
-    kneeL: 36,
-    hipR: 18,
-    kneeR: -32,
+    headTilt: 16,
+    shoulderL: -116,
+    elbowL: -74,
+    shoulderR: 116,
+    elbowR: 74,
+    hipL: -22,
+    kneeL: 38,
+    hipR: 20,
+    kneeR: -34,
     crouchY: 14,
+    defaultMood: "anxious",
     stressMarks: true,
   },
   standing_focus: {
     torsoAngle: 4,
     headY: -68,
-    shoulderL: 28,
-    elbowL: 32,
-    shoulderR: 48,
-    elbowR: 28,
+    headTilt: 2,
+    shoulderL: -28,
+    elbowL: -32,
+    shoulderR: -48,
+    elbowR: -28,
     hipL: -10,
     kneeL: 8,
     hipR: 12,
     kneeR: 6,
     crouchY: 0,
+    defaultMood: "focused",
     prop: "watering_can",
   },
   watching: {
     torsoAngle: 0,
     headY: -68,
-    shoulderL: 16,
-    elbowL: 12,
+    headTilt: -8,
+    shoulderL: 14,
+    elbowL: 10,
     shoulderR: -14,
     elbowR: -10,
     hipL: -6,
@@ -137,11 +209,13 @@ const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
     hipR: 8,
     kneeR: 4,
     crouchY: 0,
+    defaultMood: "neutral",
   },
   lying_bed: {
     rootRotate: -88,
     torsoAngle: -6,
     headY: -66,
+    headTilt: 8,
     shoulderL: -115,
     elbowL: -76,
     shoulderR: -102,
@@ -151,12 +225,14 @@ const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
     hipR: 12,
     kneeR: 24,
     crouchY: 0,
+    defaultMood: "sleepy",
     stressMarks: true,
   },
   reaching_alarm: {
     rootRotate: -84,
-    torsoAngle: 12,
+    torsoAngle: 14,
     headY: -66,
+    headTilt: -10,
     shoulderL: -158,
     elbowL: 18,
     shoulderR: 28,
@@ -166,12 +242,14 @@ const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
     hipR: 10,
     kneeR: 18,
     crouchY: 0,
+    defaultMood: "focused",
   },
   drinking_water: {
     torsoAngle: 4,
     headY: -68,
-    shoulderL: 46,
-    elbowL: 72,
+    headTilt: -10,
+    shoulderL: 52,
+    elbowL: 86,
     shoulderR: -16,
     elbowR: 18,
     hipL: -10,
@@ -179,8 +257,86 @@ const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
     hipR: 14,
     kneeR: 8,
     crouchY: 0,
+    defaultMood: "focused",
     backpack: true,
     prop: "glass_water",
+  },
+  thinking: {
+    torsoAngle: 6,
+    headY: -68,
+    headTilt: 10,
+    shoulderL: 18,
+    elbowL: 22,
+    shoulderR: -44,
+    elbowR: -116,
+    hipL: -10,
+    kneeL: 8,
+    hipR: 12,
+    kneeR: 8,
+    crouchY: 0,
+    defaultMood: "anxious",
+    stressMarks: true,
+  },
+  celebrating: {
+    torsoAngle: -6,
+    headY: -70,
+    headTilt: -12,
+    shoulderL: 152,
+    elbowL: -18,
+    shoulderR: -152,
+    elbowR: 18,
+    hipL: -16,
+    kneeL: 12,
+    hipR: 16,
+    kneeR: -12,
+    crouchY: -4,
+    defaultMood: "triumph",
+  },
+  exhausted: {
+    torsoAngle: 34,
+    headY: -62,
+    headTilt: 24,
+    shoulderL: 16,
+    elbowL: 14,
+    shoulderR: -18,
+    elbowR: -14,
+    hipL: -18,
+    kneeL: 34,
+    hipR: 18,
+    kneeR: -24,
+    crouchY: 16,
+    defaultMood: "sleepy",
+    stressMarks: true,
+  },
+  pushing_domino: {
+    torsoAngle: 28,
+    headY: -66,
+    headTilt: -6,
+    shoulderL: -84,
+    elbowL: 12,
+    shoulderR: -72,
+    elbowR: 18,
+    hipL: -32,
+    kneeL: 36,
+    hipR: 28,
+    kneeR: 14,
+    crouchY: 6,
+    defaultMood: "focused",
+  },
+  balancing: {
+    torsoAngle: 2,
+    headY: -68,
+    headTilt: 0,
+    shoulderL: 86,
+    elbowL: -10,
+    shoulderR: -86,
+    elbowR: 10,
+    hipL: -18,
+    kneeL: 24,
+    hipR: 18,
+    kneeR: -24,
+    crouchY: 8,
+    defaultMood: "focused",
   },
 };
 
@@ -192,50 +348,77 @@ function renderShadedLimbSegment(len: number, widthCore = 10): string {
 function renderStickProp(prop: JointSegmentPose["prop"]): string {
   switch (prop) {
     case "shovel":
-      return `<g transform="translate(26, -10) rotate(22)"><g data-role="part" data-joint="prop">
+      return `<g data-role="part" data-joint="prop" data-prop-kind="shovel" transform="translate(26, -10) rotate(22)">
         <line x1="0" y1="-28" x2="0" y2="54" stroke="#d4d4d8" stroke-width="5" stroke-linecap="round"/>
         <path d="M-12 52 L12 52 L8 72 Q0 78 -8 72 Z" fill="#a1a1aa" stroke="#09090b" stroke-width="2.5"/>
-      </g></g>`;
+      </g>`;
     case "barbell":
-      return `<g transform="translate(0, -108)"><g data-role="part" data-joint="prop">
+      return `<g data-role="part" data-joint="prop" data-prop-kind="barbell" transform="translate(0, -78)">
         <line x1="-88" y1="0" x2="88" y2="0" stroke="#e4e4e7" stroke-width="6" stroke-linecap="round"/>
         <rect x="-86" y="-20" width="12" height="40" rx="3" fill="#a1a1aa" stroke="#09090b" stroke-width="2"/>
         <rect x="-71" y="-14" width="8" height="28" rx="2" fill="#d4d4d8" stroke="#09090b" stroke-width="2"/>
         <rect x="74" y="-20" width="12" height="40" rx="3" fill="#a1a1aa" stroke="#09090b" stroke-width="2"/>
         <rect x="63" y="-14" width="8" height="28" rx="2" fill="#d4d4d8" stroke="#09090b" stroke-width="2"/>
-      </g></g>`;
+      </g>`;
     case "watering_can":
-      return `<g transform="translate(36, -6)"><g data-role="part" data-joint="prop">
+      return `<g data-role="part" data-joint="prop" data-prop-kind="watering_can" transform="translate(36, -6)">
         <rect x="-12" y="-10" width="22" height="20" rx="4" fill="#d4d4d8" stroke="#09090b" stroke-width="2.5"/>
         <path d="M10 -4 L26 -14 L26 -8 L10 4 Z" fill="#e4e4e7"/>
-        <circle cx="30" cy="-12" r="2.5" fill="#38bdf8"/>
-        <circle cx="36" cy="-4" r="2.5" fill="#38bdf8"/>
-      </g></g>`;
+        <g data-joint="water_stream">
+          <circle data-drop="0" cx="30" cy="-6" r="2.6" fill="#38bdf8"/>
+          <circle data-drop="1" cx="34" cy="4" r="2.6" fill="#22d3ee"/>
+          <circle data-drop="2" cx="38" cy="14" r="2.4" fill="#38bdf8"/>
+        </g>
+      </g>`;
     case "glass_water":
-      return `<g transform="translate(-39, -38)"><g data-role="part" data-joint="prop">
+      return `<g data-role="part" data-joint="prop" data-prop-kind="glass_water" transform="translate(-39, -38)">
         <polygon points="-8,-14 8,-14 6,12 -6,12" fill="rgba(224,242,254,0.22)" stroke="#e4e4e7" stroke-width="2"/>
         <polygon points="-6,-2 6,-2 5,11 -5,11" fill="#38bdf8" opacity="0.88"/>
-      </g></g>`;
+      </g>`;
     case "monitor":
-      return `<g transform="translate(56, -18)">
+      return `<g data-prop-kind="monitor" transform="translate(56, -18)">
         <rect x="-26" y="-44" width="52" height="34" rx="4" fill="#0f172a" stroke="#64748b" stroke-width="2.5"/>
-        <rect x="-21" y="-39" width="42" height="24" rx="2" fill="#38bdf8" opacity="0.72"/>
+        <rect x="-21" y="-39" width="42" height="24" rx="2" fill="#0284c7" opacity="0.68"/>
+        <rect class="hf-screen-bar" x="-17" y="-33" width="26" height="4" rx="2" fill="#7dd3fc"/>
+        <rect class="hf-screen-bar" x="-17" y="-25" width="34" height="4" rx="2" fill="#38bdf8"/>
         <rect x="-6" y="-10" width="12" height="10" fill="#475569"/>
         <rect x="-28" y="0" width="60" height="8" rx="2" fill="#27272a"/>
+        <rect x="-24" y="-3" width="22" height="4" rx="1.5" fill="#71717a"/>
       </g>`;
     default:
       return "";
   }
 }
 
+function renderFaceRigSvg(mood: StickmanMood): string {
+  const browY = -7;
+  const eyeY = -1;
+  return `<g data-joint="face" data-mood="${mood}" opacity="0.88">
+    <ellipse data-face="eye_l" cx="-6" cy="${eyeY}" rx="2.3" ry="2.6" fill="#0b0b0f"/>
+    <ellipse data-face="eye_r" cx="6" cy="${eyeY}" rx="2.3" ry="2.6" fill="#0b0b0f"/>
+    <line data-face="brow_l" x1="-10" y1="${browY}" x2="-2.5" y2="${browY}" stroke="#0b0b0f" stroke-width="2.1" stroke-linecap="round"/>
+    <line data-face="brow_r" x1="2.5" y1="${browY}" x2="10" y2="${browY}" stroke="#0b0b0f" stroke-width="2.1" stroke-linecap="round"/>
+    <path data-face="sweat" d="M16 -10 Q20 -4 16 1 Q12 -4 16 -10 Z" fill="#38bdf8" opacity="${mood === "strain" || mood === "anxious" ? "0.9" : "0"}"/>
+  </g>`;
+}
+
 /**
- * Generates an articulated 2.5D cyclindrical-shaded Stickman rig with two-segment limbs,
- * hierarchical `<g data-role="part">` joints, rounded shoes, and optional stress arcs.
+ * Generates an articulated 2.5D cylindrical-shaded Stickman rig with independent upper/lower
+ * limb joints (`arm_*`/`forearm_*`, `leg_*`/`shin_*`), minimalist Noir face rig, hand-locked
+ * props, and GSAP speech-pivot choreography metadata.
  */
 export function renderStickmanCharacterSvg(opts: {
   x: number;
   y: number;
   pose: StickmanPose;
+  endPose?: StickmanPose;
+  mood?: StickmanMood;
+  endMood?: StickmanMood;
+  hasPivot?: boolean;
+  intensity?: number;
+  climbDeltaY?: number;
+  sprintDeltaX?: number;
+  opacity?: number;
   scale?: number;
   flipX?: boolean;
   headbandColor?: string;
@@ -244,79 +427,80 @@ export function renderStickmanCharacterSvg(opts: {
   roleId?: string;
 }): string {
   const k = STICKMAN_POSES[opts.pose] ?? STICKMAN_POSES.standing_focus;
+  const endPose = opts.endPose ?? opts.pose;
+  const kEnd = STICKMAN_POSES[endPose] ?? k;
+  const mood = opts.mood ?? k.defaultMood;
+  const endMood = opts.endMood ?? kEnd.defaultMood;
   const scale = opts.scale ?? 1;
   const flip = opts.flipX ? -1 : 1;
   const rootRot = k.rootRotate ?? 0;
+  const headTilt = k.headTilt ?? 0;
+  const intensity = Number((opts.intensity ?? 1).toFixed(2));
+  const opacityAttr = typeof opts.opacity === "number" ? ` opacity="${opts.opacity}"` : "";
 
-  return `<g data-object-id="${esc(opts.roleId || "stickman")}" data-role="object" data-pose="${opts.pose}" transform="translate(${opts.x}, ${opts.y}) scale(${flip * scale}, ${scale}) rotate(${rootRot})">
-    ${opts.showShadow !== false && !k.rootRotate ? `<ellipse cx="0" cy="64" rx="34" ry="7" fill="rgba(0,0,0,0.62)" />` : ""}
-    <g transform="translate(0, ${k.crouchY})">
-      <g transform="translate(-5, 6) rotate(${k.hipL})">
-        <g data-role="part" data-joint="leg_l">
-          ${renderShadedLimbSegment(28, 10.5)}
-          <g transform="translate(0, 28) rotate(${k.kneeL})">
-            ${renderShadedLimbSegment(26, 9.5)}
-            <ellipse cx="-4" cy="28" rx="11" ry="5.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.5"/>
-          </g>
+  return `<g data-stick-actor="true" data-object-id="${esc(opts.roleId || "stickman")}" data-pose="${opts.pose}" data-end-pose="${endPose}" data-mood="${mood}" data-end-mood="${endMood}" data-has-pivot="${opts.hasPivot ? "1" : "0"}" data-intensity="${intensity}" data-tx="${opts.x}" data-ty="${opts.y}" data-scale="${scale}" data-flip="${flip}" data-climb-dy="${opts.climbDeltaY ?? 0}" data-sprint-dx="${opts.sprintDeltaX ?? 0}" transform="translate(${opts.x}, ${opts.y}) scale(${flip * scale}, ${scale}) rotate(${rootRot})"${opacityAttr}>
+    ${opts.showShadow !== false && !k.rootRotate ? `<ellipse data-joint="shadow" cx="0" cy="64" rx="34" ry="7" fill="rgba(0,0,0,0.62)" />` : ""}
+    <g data-joint="crouch" data-tx="0" data-ty="${k.crouchY}" transform="translate(0, ${k.crouchY})">
+      <g data-role="part" data-joint="leg_l" data-tx="-5" data-ty="6" transform="translate(-5, 6) rotate(${k.hipL})">
+        ${renderShadedLimbSegment(28, 10.5)}
+        <g data-role="part" data-joint="shin_l" data-tx="0" data-ty="28" transform="translate(0, 28) rotate(${k.kneeL})">
+          ${renderShadedLimbSegment(26, 9.5)}
+          <ellipse cx="-4" cy="28" rx="11" ry="5.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.5"/>
         </g>
       </g>
-      <g transform="translate(5, 6) rotate(${k.hipR})">
-        <g data-role="part" data-joint="leg_r">
-          ${renderShadedLimbSegment(28, 10.5)}
-          <g transform="translate(0, 28) rotate(${k.kneeR})">
-            ${renderShadedLimbSegment(26, 9.5)}
-            <ellipse cx="4" cy="28" rx="11" ry="5.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.5"/>
-          </g>
+      <g data-role="part" data-joint="leg_r" data-tx="5" data-ty="6" transform="translate(5, 6) rotate(${k.hipR})">
+        ${renderShadedLimbSegment(28, 10.5)}
+        <g data-role="part" data-joint="shin_r" data-tx="0" data-ty="28" transform="translate(0, 28) rotate(${k.kneeR})">
+          ${renderShadedLimbSegment(26, 9.5)}
+          <ellipse cx="4" cy="28" rx="11" ry="5.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.5"/>
         </g>
       </g>
-      <g transform="rotate(${k.torsoAngle})">
-        <g data-role="part" data-joint="torso">
+      <g data-role="part" data-joint="torso" data-tx="0" data-ty="0" transform="rotate(${k.torsoAngle})">
+        ${
+          k.backpack
+            ? `<rect x="6" y="-44" width="16" height="34" rx="6" fill="#52525b" stroke="#0b0b0f" stroke-width="2.5"/>`
+            : ""
+        }
+        <rect x="-7.5" y="-52" width="15" height="66" rx="7.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.8"/>
+        <g data-role="part" data-joint="arm_l" data-tx="-3" data-ty="-40" transform="translate(-3, -40) rotate(${k.shoulderL})">
+          ${renderShadedLimbSegment(24, 9.2)}
+          <g data-role="part" data-joint="forearm_l" data-tx="0" data-ty="24" transform="translate(0, 24) rotate(${k.elbowL})">
+            ${renderShadedLimbSegment(22, 8.5)}
+            <circle cx="0" cy="22" r="4.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2"/>
+          </g>
+        </g>
+        <g data-role="part" data-joint="arm_r" data-tx="3" data-ty="-40" transform="translate(3, -40) rotate(${k.shoulderR})">
+          ${renderShadedLimbSegment(24, 9.2)}
+          <g data-role="part" data-joint="forearm_r" data-tx="0" data-ty="24" transform="translate(0, 24) rotate(${k.elbowR})">
+            ${renderShadedLimbSegment(22, 8.5)}
+            <circle cx="0" cy="22" r="4.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2"/>
+          </g>
+        </g>
+        <g data-role="part" data-joint="head" data-tx="0" data-ty="${k.headY}" transform="translate(0, ${k.headY}) rotate(${headTilt})">
+          <circle cx="0" cy="0" r="19.5" fill="url(#stick-head-grad)" stroke="#0b0b0f" stroke-width="3" />
           ${
-            k.backpack
-              ? `<rect x="6" y="-44" width="16" height="34" rx="6" fill="#52525b" stroke="#0b0b0f" stroke-width="2.5"/>`
+            opts.headbandColor
+              ? `<path d="M-19 -5 Q0 -11 19 -5" fill="none" stroke="${esc(opts.headbandColor)}" stroke-width="6.5" stroke-linecap="round"/>
+                 <g data-joint="headband_tail" data-tx="-18" data-ty="-5" transform="translate(-18, -5)">
+                   <path d="M0 0 L-13 -7 M0 2 L-11 7" fill="none" stroke="${esc(opts.headbandColor)}" stroke-width="4" stroke-linecap="round"/>
+                 </g>`
               : ""
           }
-          <rect x="-7.5" y="-52" width="15" height="66" rx="7.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.8"/>
-          <g transform="translate(-3, -40) rotate(${k.shoulderL})">
-            <g data-role="part" data-joint="arm_l">
-              ${renderShadedLimbSegment(24, 9.2)}
-              <g transform="translate(0, 24) rotate(${k.elbowL})">
-                ${renderShadedLimbSegment(22, 8.5)}
-              </g>
-            </g>
+          ${renderFaceRigSvg(mood)}
+          <g data-joint="stress_marks" class="hf-stress-sparks" stroke="#e4e4e7" stroke-width="2.6" stroke-linecap="round" opacity="${k.stressMarks ? "1" : "0"}">
+            <line x1="-26" y1="-16" x2="-34" y2="-24"/>
+            <line x1="-30" y1="-4" x2="-40" y2="-5"/>
+            <line x1="-18" y1="-25" x2="-23" y2="-35"/>
           </g>
-          <g transform="translate(3, -40) rotate(${k.shoulderR})">
-            <g data-role="part" data-joint="arm_r">
-              ${renderShadedLimbSegment(24, 9.2)}
-              <g transform="translate(0, 24) rotate(${k.elbowR})">
-                ${renderShadedLimbSegment(22, 8.5)}
-              </g>
-            </g>
-          </g>
-          <g transform="translate(0, ${k.headY})">
-            <g data-role="part" data-joint="head">
-              <circle cx="0" cy="0" r="19.5" fill="url(#stick-head-grad)" stroke="#0b0b0f" stroke-width="3" />
-              ${
-                opts.headbandColor
-                  ? `<path d="M-19 -5 Q0 -11 19 -5" fill="none" stroke="${esc(opts.headbandColor)}" stroke-width="6.5" stroke-linecap="round"/>
-                     <path d="M-18 -5 L-30 -12 M-18 -3 L-28 2" fill="none" stroke="${esc(opts.headbandColor)}" stroke-width="4" stroke-linecap="round"/>`
-                  : ""
-              }
-              ${
-                k.stressMarks
-                  ? `<g class="hf-stress-sparks" stroke="#e4e4e7" stroke-width="2.6" stroke-linecap="round">
-                      <line x1="-26" y1="-16" x2="-34" y2="-24"/>
-                      <line x1="-30" y1="-4" x2="-40" y2="-5"/>
-                      <line x1="-18" y1="-25" x2="-23" y2="-35"/>
-                    </g>`
-                  : ""
-              }
-            </g>
-          </g>
-          ${!opts.hideProp && k.prop && k.prop !== "monitor" && k.prop !== "glass_water" ? renderStickProp(k.prop) : ""}
         </g>
+        ${!opts.hideProp && k.prop && k.prop !== "monitor" && k.prop !== "glass_water" ? renderStickProp(k.prop) : ""}
       </g>
       ${!opts.hideProp && (k.prop === "monitor" || k.prop === "glass_water") ? renderStickProp(k.prop) : ""}
+      <g data-joint="particles">
+        <circle data-pt="0" cx="28" cy="48" r="3" fill="#a8a29e" opacity="0"/>
+        <circle data-pt="1" cx="38" cy="44" r="2.5" fill="#d6d3d1" opacity="0"/>
+        <circle data-pt="2" cx="22" cy="40" r="2.2" fill="#22d3ee" opacity="0"/>
+      </g>
     </g>
   </g>`;
 }
@@ -329,8 +513,26 @@ function renderLampFixture(x: number, y: number): string {
   </g>`;
 }
 
+function renderDustMotes(cx: number, cy: number, spread = 130): string {
+  const offsets = [
+    [-0.55, 0.2, 2.2],
+    [0.35, 0.42, 1.8],
+    [-0.18, 0.65, 2.5],
+    [0.62, 0.78, 1.9],
+    [-0.4, 0.9, 2.0],
+  ] as const;
+  return `<g class="hf-dust-field" opacity="0.55">
+    ${offsets
+      .map(
+        ([ox, oy, r], idx) =>
+          `<circle class="hf-dust-mote" data-mote="${idx}" cx="${Math.round(cx + ox * spread)}" cy="${Math.round(cy + oy * 320)}" r="${r}" fill="#fde68a" opacity="0.35"/>`,
+      )
+      .join("")}
+  </g>`;
+}
+
 function renderAlarmClock(x: number, y: number, ringing: boolean): string {
-  return `<g transform="translate(${x}, ${y})">
+  return `<g ${ringing ? 'class="hf-alarm-rattle" ' : ""}transform="translate(${x}, ${y})">
     ${
       ringing
         ? `<g class="hf-ring-wave" fill="none" stroke="rgba(255,255,255,0.42)" stroke-width="2.8" stroke-linecap="round">
@@ -356,9 +558,9 @@ function renderAlarmClock(x: number, y: number, ringing: boolean): string {
 function renderRoomBackdrop(env: StickmanEnvironment, yBase: number, hasSunlight: boolean): string {
   if (env === "finance") {
     return `<g>
-      <rect x="615" y="${yBase - 140}" width="34" height="140" rx="4" fill="#18181b" stroke="#3f3f46" stroke-width="2.5"/>
-      <rect x="665" y="${yBase - 185}" width="34" height="185" rx="4" fill="#27272a" stroke="#52525b" stroke-width="2.5"/>
-      <rect x="715" y="${yBase - 235}" width="34" height="235" rx="4" fill="${hasSunlight ? "#0891b2" : "#3f3f46"}" opacity="0.72" stroke="#22d3ee" stroke-width="2"/>
+      <rect class="hf-bar-grow" x="615" y="${yBase - 140}" width="34" height="140" rx="4" fill="#18181b" stroke="#3f3f46" stroke-width="2.5"/>
+      <rect class="hf-bar-grow" x="665" y="${yBase - 185}" width="34" height="185" rx="4" fill="#27272a" stroke="#52525b" stroke-width="2.5"/>
+      <rect class="hf-bar-grow" x="715" y="${yBase - 235}" width="34" height="235" rx="4" fill="${hasSunlight ? "#0891b2" : "#3f3f46"}" opacity="0.72" stroke="#22d3ee" stroke-width="2"/>
       <circle cx="190" cy="${yBase - 42}" r="24" fill="${hasSunlight ? "#facc15" : "#52525b"}" stroke="#09090b" stroke-width="3"/>
       <text x="190" y="${yBase - 34}" text-anchor="middle" fill="#09090b" font-size="24" font-weight="900" font-family="Inter,sans-serif">$</text>
       <rect x="0" y="${yBase}" width="900" height="70" fill="#141418"/>
@@ -373,7 +575,7 @@ function renderRoomBackdrop(env: StickmanEnvironment, yBase: number, hasSunlight
         hasSunlight
           ? `<circle cx="682" cy="${yBase - 132}" r="24" fill="none" stroke="#22d3ee" stroke-width="4"/>
              <path d="M670 ${yBase - 132} L679 ${yBase - 122} L696 ${yBase - 142}" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round"/>`
-          : `<circle cx="718" cy="${yBase - 204}" r="14" fill="#ef4444"/>
+          : `<circle class="hf-alert-pulse" cx="718" cy="${yBase - 204}" r="14" fill="#ef4444"/>
              <rect x="648" y="${yBase - 180}" width="68" height="18" rx="4" fill="#ef4444" opacity="0.72"/>
              <rect x="648" y="${yBase - 150}" width="54" height="16" rx="4" fill="#52525b"/>`
       }
@@ -382,13 +584,21 @@ function renderRoomBackdrop(env: StickmanEnvironment, yBase: number, hasSunlight
     </g>`;
   }
   if (env === "gym") {
+    const days = hasSunlight ? ["01", "07", "30", "100"] : ["01", "02", "03"];
     return `<g>
       <rect x="65" y="${yBase - 250}" width="180" height="250" fill="none" stroke="#3f3f46" stroke-width="7"/>
       <line x1="65" y1="${yBase - 120}" x2="245" y2="${yBase - 120}" stroke="#52525b" stroke-width="5"/>
       <rect x="640" y="${yBase - 230}" width="84" height="94" rx="8" fill="#fafafa" stroke="#27272a" stroke-width="3"/>
-      <rect x="640" y="${yBase - 230}" width="84" height="26" rx="4" fill="#ef4444"/>
+      <rect x="640" y="${yBase - 230}" width="84" height="26" rx="4" fill="${hasSunlight ? "#0891b2" : "#ef4444"}"/>
       <text x="682" y="${yBase - 211}" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800" font-family="Inter,sans-serif">DÍA</text>
-      <text x="682" y="${yBase - 156}" text-anchor="middle" fill="#18181b" font-size="38" font-weight="900" font-family="Inter,sans-serif">01</text>
+      <g data-calendar-flip="true">
+        ${days
+          .map(
+            (d, di) =>
+              `<text class="hf-cal-day" data-cal-idx="${di}" x="682" y="${yBase - 156}" text-anchor="middle" fill="#18181b" font-size="36" font-weight="900" font-family="Inter,sans-serif" opacity="${di === 0 ? "1" : "0"}">${d}</text>`,
+          )
+          .join("")}
+      </g>
       <rect x="0" y="${yBase}" width="900" height="70" fill="#141418"/>
       <line x1="0" y1="${yBase}" x2="900" y2="${yBase}" stroke="#3f3f46" stroke-width="3"/>
     </g>`;
@@ -455,7 +665,8 @@ function splitVersusLabels(spec: HyperframesSceneSpec): { left: string; right: s
 }
 
 /**
- * Renders the 5 signature viral "Stickman Mentality" HTML+SVG compositions inside HyperFrames.
+ * Renders the 9 viral "Stickman Mentality" compositions with full articulated joints,
+ * camera rigs, dynamic room FX, and speech-driven pose morphing.
  */
 export function renderStickmanCompositionHtml(
   spec: HyperframesSceneSpec,
@@ -463,6 +674,10 @@ export function renderStickmanCompositionHtml(
   headline: string,
 ): string {
   const anchor = esc(spec.anchorWord || "Mentality.");
+  const framing: StickmanCameraFraming = spec.cameraFraming ?? "medium";
+  const intensity = spec.actionIntensity ?? 1;
+  const hasPivot = Boolean(spec.pivotPhrase || spec.endLeftPose || spec.endRightPose);
+
   const sharedDefs = `<defs>
     <filter id="stick-glow" x="-30%" y="-30%" width="160%" height="160%">
       <feGaussianBlur stdDeviation="4.5" result="blur"/>
@@ -482,6 +697,11 @@ export function renderStickmanCompositionHtml(
       <stop offset="0%" stop-color="#fde68a" stop-opacity="0.34"/>
       <stop offset="65%" stop-color="#fde68a" stop-opacity="0.09"/>
       <stop offset="100%" stop-color="#fde68a" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cyan-cone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.36"/>
+      <stop offset="65%" stop-color="#0ea5e9" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#0ea5e9" stop-opacity="0"/>
     </linearGradient>
     <linearGradient id="cyan-roots" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.95"/>
@@ -507,74 +727,84 @@ export function renderStickmanCompositionHtml(
           <div class="hf-stick-canvas hf-stick-canvas-tall" data-hf-hero>
             <svg viewBox="0 0 900 1180" aria-hidden="true">
               ${sharedDefs}
-              <!-- PANEL SUPERIOR -->
-              <text x="450" y="54" text-anchor="middle" fill="#f4f4f5" font-family="Inter,sans-serif" font-size="25" font-weight="700" letter-spacing="8">${esc(labels.left.toUpperCase())}</text>
-              ${renderRoomBackdrop(env, 420, false)}
-              ${env === "bedroom" ? renderAlarmClock(190, 314, true) : ""}
-              ${
-                calloutLbl || steps.length > 0
-                  ? `<g>
-                      <line x1="190" y1="226" x2="190" y2="274" stroke="rgba(255,255,255,0.72)" stroke-width="2.5"/>
-                      ${calloutLbl ? `<text x="190" y="182" text-anchor="middle" fill="#ffffff" font-family="Inter,sans-serif" font-size="22" font-weight="800" letter-spacing="3">${calloutLbl}</text>` : ""}
-                      ${
-                        steps.length > 0
-                          ? `<g data-counter-steps="true">
-                              ${steps
-                                .map(
-                                  (s, idx) =>
-                                    `<text class="hf-tick-step" data-step-idx="${idx}" x="190" y="218" text-anchor="middle" fill="${idx >= steps.length - 2 ? "#ef4444" : "#ffffff"}" font-family="Inter,sans-serif" font-size="34" font-weight="900">${esc(s)}</text>`,
-                                )
-                                .join("")}
-                            </g>`
-                          : ""
-                      }
-                    </g>`
-                  : ""
-              }
-              <g filter="url(#stick-glow)">
-                ${renderStickmanCharacterSvg({
-                  x: env === "bedroom" ? 415 : 430,
-                  y: env === "bedroom" ? 318 : 345,
-                  pose: topPose,
-                  scale: env === "bedroom" ? 1.48 : 1.38,
-                  roleId: "stick-top",
-                })}
-              </g>
-              ${spec.topBubble ? renderSpeechBubble(470, 214, spec.topBubble) : ""}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="450" data-pivot-y="540">
+                <text x="450" y="54" text-anchor="middle" fill="#f4f4f5" font-family="Inter,sans-serif" font-size="25" font-weight="700" letter-spacing="8">${esc(labels.left.toUpperCase())}</text>
+                ${renderRoomBackdrop(env, 420, false)}
+                ${renderDustMotes(450, 90, 220)}
+                ${env === "bedroom" ? renderAlarmClock(190, 314, true) : ""}
+                ${
+                  calloutLbl || steps.length > 0
+                    ? `<g>
+                        <line x1="190" y1="226" x2="190" y2="274" stroke="rgba(255,255,255,0.72)" stroke-width="2.5"/>
+                        ${calloutLbl ? `<text x="190" y="182" text-anchor="middle" fill="#ffffff" font-family="Inter,sans-serif" font-size="22" font-weight="800" letter-spacing="3">${calloutLbl}</text>` : ""}
+                        ${
+                          steps.length > 0
+                            ? `<g data-counter-steps="true">
+                                ${steps
+                                  .map(
+                                    (s, idx) =>
+                                      `<text class="hf-tick-step" data-step-idx="${idx}" x="190" y="218" text-anchor="middle" fill="${idx >= steps.length - 2 ? "#ef4444" : "#ffffff"}" font-family="Inter,sans-serif" font-size="34" font-weight="900">${esc(s)}</text>`,
+                                  )
+                                  .join("")}
+                              </g>`
+                            : ""
+                        }
+                      </g>`
+                    : ""
+                }
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: env === "bedroom" ? 415 : 430,
+                    y: env === "bedroom" ? 318 : 345,
+                    pose: topPose,
+                    endPose: spec.endLeftPose ?? (topPose === "sitting_anxious" ? "exhausted" : topPose),
+                    mood: spec.leftMood ?? "anxious",
+                    hasPivot,
+                    intensity,
+                    scale: env === "bedroom" ? 1.48 : 1.38,
+                    roleId: "stick-top",
+                  })}
+                </g>
+                ${spec.topBubble ? renderSpeechBubble(470, 214, spec.topBubble) : ""}
 
-              <!-- TELEMETRÍA CENTRAL DUAL (WAVEFORMS) -->
-              <g transform="translate(0, 492)">
-                <text x="58" y="22" fill="#e4e4e7" font-family="Inter,sans-serif" font-size="22" font-weight="700" letter-spacing="3">${metricLbl}</text>
-                <line x1="58" y1="34" x2="845" y2="34" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
-                <path class="hf-wave-draw" pathLength="1000" d="M168 34 L180 18 L205 24 L265 24 L276 12 L345 19 L410 19 L422 6 L510 14 L575 14 L588 -4 L675 6 L740 6 L755 -14 L820 -2" fill="none" stroke="#ef4444" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-                <text x="58" y="76" fill="#e4e4e7" font-family="Inter,sans-serif" font-size="22" font-weight="700" letter-spacing="3">${metricLbl}</text>
-                <line x1="58" y1="88" x2="845" y2="88" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
-                <path class="hf-wave-draw" pathLength="1000" d="M168 88 L178 60 L198 82 L245 86 L820 86" fill="none" stroke="#ef4444" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-              </g>
+                <g transform="translate(0, 492)">
+                  <text x="58" y="22" fill="#e4e4e7" font-family="Inter,sans-serif" font-size="22" font-weight="700" letter-spacing="3">${metricLbl}</text>
+                  <line x1="58" y1="34" x2="845" y2="34" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+                  <path class="hf-wave-draw" pathLength="1000" d="M168 34 L180 18 L205 24 L265 24 L276 12 L345 19 L410 19 L422 6 L510 14 L575 14 L588 -4 L675 6 L740 6 L755 -14 L820 -2" fill="none" stroke="#ef4444" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <text x="58" y="76" fill="#e4e4e7" font-family="Inter,sans-serif" font-size="22" font-weight="700" letter-spacing="3">${metricLbl}</text>
+                  <line x1="58" y1="88" x2="845" y2="88" stroke="rgba(255,255,255,0.22)" stroke-width="2"/>
+                  <path class="hf-wave-draw" pathLength="1000" d="M168 88 L178 60 L198 82 L245 86 L820 86" fill="none" stroke="#22d3ee" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                </g>
 
-              <!-- PANEL INFERIOR -->
-              <text x="450" y="650" text-anchor="middle" fill="#f4f4f5" font-family="Inter,sans-serif" font-size="25" font-weight="700" letter-spacing="8">${esc(labels.right.toUpperCase())}</text>
-              ${renderRoomBackdrop(env, 1080, true)}
-              ${env === "bedroom" ? renderAlarmClock(190, 974, false) : ""}
-              <g data-stage="before" filter="url(#stick-glow)">
-                ${renderStickmanCharacterSvg({
-                  x: env === "bedroom" ? 390 : 415,
-                  y: env === "bedroom" ? 975 : 1005,
-                  pose: env === "bedroom" ? "reaching_alarm" : "standing_focus",
-                  scale: env === "bedroom" ? 1.48 : 1.42,
-                  roleId: "stick-bottom-before",
-                })}
+                <text x="450" y="650" text-anchor="middle" fill="#f4f4f5" font-family="Inter,sans-serif" font-size="25" font-weight="700" letter-spacing="8">${esc(labels.right.toUpperCase())}</text>
+                ${renderRoomBackdrop(env, 1080, true)}
+                ${env === "bedroom" ? renderAlarmClock(190, 974, false) : ""}
+                <g data-stage="before" filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: env === "bedroom" ? 390 : 415,
+                    y: env === "bedroom" ? 975 : 1005,
+                    pose: env === "bedroom" ? "reaching_alarm" : bottomAfterPose,
+                    endPose: spec.endRightPose ?? bottomAfterPose,
+                    mood: spec.rightMood ?? "focused",
+                    hasPivot: true,
+                    intensity,
+                    scale: env === "bedroom" ? 1.48 : 1.42,
+                    roleId: "stick-bottom-before",
+                  })}
+                </g>
+                <g data-stage="after" style="opacity:0" filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 455,
+                    y: 970,
+                    pose: spec.endRightPose ?? bottomAfterPose,
+                    mood: spec.rightMood ?? "triumph",
+                    intensity,
+                    scale: 1.56,
+                    roleId: "stick-bottom-after",
+                  })}
+                </g>
+                ${spec.bottomBubble ? renderSpeechBubble(565, 815, spec.bottomBubble) : ""}
               </g>
-              <g data-stage="after" style="opacity:0" filter="url(#stick-glow)">
-                ${renderStickmanCharacterSvg({
-                  x: 455,
-                  y: 970,
-                  pose: bottomAfterPose,
-                  scale: 1.56,
-                  roleId: "stick-bottom-after",
-                })}
-              </g>
-              ${spec.bottomBubble ? renderSpeechBubble(565, 815, spec.bottomBubble) : ""}
             </svg>
           </div>
         </div>`;
@@ -584,6 +814,8 @@ export function renderStickmanCompositionHtml(
       const labels = splitVersusLabels(spec);
       const leftPose: StickmanPose = spec.leftPose ?? "digging";
       const rightPose: StickmanPose = spec.rightPose ?? "digging";
+      const endLeft: StickmanPose = spec.endLeftPose ?? (leftPose === "digging" ? "exhausted" : leftPose);
+      const endRight: StickmanPose = spec.endRightPose ?? rightPose;
       return `
         <div class="hf-stick-stage">
           <div class="hf-stick-top-pair" data-hf-in>
@@ -597,18 +829,46 @@ export function renderStickmanCompositionHtml(
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
-              <polygon points="225,52 45,690 405,690" fill="url(#warm-cone)"/>
-              <polygon points="675,52 495,690 855,690" fill="url(#warm-cone)"/>
-              ${renderLampFixture(225, 42)}
-              ${renderLampFixture(675, 42)}
-              <line x1="450" y1="80" x2="450" y2="690" stroke="rgba(255,255,255,0.12)" stroke-width="2" stroke-dasharray="6 8"/>
-              <path d="M0 645 L155 645 L175 685 L270 685 L290 645 L585 645 L605 745 L735 745 L755 645 L900 645 L900 900 L0 900 Z" fill="#29211b" stroke="#57473a" stroke-width="3"/>
-              <g filter="url(#stick-glow)">
-                ${renderStickmanCharacterSvg({ x: 235, y: 550, pose: leftPose, scale: 1.55, headbandColor: "#ef4444", roleId: "stick-left" })}
-                ${renderStickmanCharacterSvg({ x: 675, y: 550, pose: rightPose, scale: 1.62, flipX: true, roleId: "stick-right" })}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="450" data-pivot-y="480">
+                <polygon points="225,52 45,690 405,690" fill="url(#warm-cone)"/>
+                <polygon points="675,52 495,690 855,690" fill="url(#warm-cone)"/>
+                ${renderDustMotes(225, 140, 110)}
+                ${renderDustMotes(675, 140, 110)}
+                ${renderLampFixture(225, 42)}
+                ${renderLampFixture(675, 42)}
+                <line x1="450" y1="80" x2="450" y2="690" stroke="rgba(255,255,255,0.12)" stroke-width="2" stroke-dasharray="6 8"/>
+                <path d="M0 645 L155 645 L175 685 L270 685 L290 645 L585 645 L605 745 L735 745 L755 645 L900 645 L900 900 L0 900 Z" fill="#29211b" stroke="#57473a" stroke-width="3"/>
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 235,
+                    y: 550,
+                    pose: leftPose,
+                    endPose: endLeft,
+                    mood: spec.leftMood ?? "strain",
+                    endMood: endLeft === "exhausted" ? "sleepy" : spec.leftMood,
+                    hasPivot: true,
+                    intensity: intensity * 0.85,
+                    scale: 1.55,
+                    headbandColor: "#ef4444",
+                    roleId: "stick-left",
+                  })}
+                  ${renderStickmanCharacterSvg({
+                    x: 675,
+                    y: 550,
+                    pose: rightPose,
+                    endPose: endRight,
+                    mood: spec.rightMood ?? "focused",
+                    endMood: "triumph",
+                    hasPivot: true,
+                    intensity: intensity * 1.15,
+                    scale: 1.62,
+                    flipX: true,
+                    roleId: "stick-right",
+                  })}
+                </g>
+                ${spec.topBubble ? renderSpeechBubble(235, 360, spec.topBubble) : ""}
+                ${spec.bottomBubble ? renderSpeechBubble(675, 360, spec.bottomBubble) : ""}
               </g>
-              ${spec.topBubble ? renderSpeechBubble(235, 360, spec.topBubble) : ""}
-              ${spec.bottomBubble ? renderSpeechBubble(675, 360, spec.bottomBubble) : ""}
             </svg>
             ${spec.anchorWord ? `<div class="hf-stick-anchor">${anchor}</div>` : ""}
           </div>
@@ -623,24 +883,37 @@ export function renderStickmanCompositionHtml(
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
-              <polygon points="450,52 150,530 750,530" fill="url(#warm-cone)"/>
-              ${renderLampFixture(450, 42)}
-              <rect x="0" y="530" width="900" height="370" fill="#241c17"/>
-              <line x1="0" y1="530" x2="900" y2="530" stroke="#786657" stroke-width="4"/>
-              <g transform="translate(460, 530)">
-                <g data-role="part" data-joint="bamboo">
-                  <line x1="-25" y1="0" x2="-25" y2="-350" stroke="#4d7c0f" stroke-width="11" stroke-linecap="round"/>
-                  <line x1="2" y1="0" x2="5" y2="-305" stroke="#65a30d" stroke-width="9" stroke-linecap="round"/>
-                  <line x1="26" y1="0" x2="32" y2="-235" stroke="#84cc16" stroke-width="7" stroke-linecap="round"/>
+              <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="450" data-pivot-y="490">
+                <polygon points="450,52 150,530 750,530" fill="url(#warm-cone)"/>
+                ${renderDustMotes(450, 120, 140)}
+                ${renderLampFixture(450, 42)}
+                <rect x="0" y="530" width="900" height="370" fill="#241c17"/>
+                <line x1="0" y1="530" x2="900" y2="530" stroke="#786657" stroke-width="4"/>
+                <g transform="translate(460, 530)">
+                  <g data-role="part" data-joint="bamboo">
+                    <line x1="-25" y1="0" x2="-25" y2="-350" stroke="#4d7c0f" stroke-width="11" stroke-linecap="round"/>
+                    <line x1="2" y1="0" x2="5" y2="-305" stroke="#65a30d" stroke-width="9" stroke-linecap="round"/>
+                    <line x1="26" y1="0" x2="32" y2="-235" stroke="#84cc16" stroke-width="7" stroke-linecap="round"/>
+                  </g>
                 </g>
-              </g>
-              <g transform="translate(450, 532)">
-                <g data-role="part" data-joint="roots" filter="url(#stick-glow)">
-                  <path class="hf-wave-draw" pathLength="1000" d="M0 0 C-5 78 -40 128 -95 198 M0 0 C15 88 60 148 120 228 M0 0 C0 108 -2 198 -4 313 M-32 103 C-68 138 -120 163 -158 193 M28 108 C70 153 118 178 168 208 M-2 173 C-30 223 -65 268 -85 316 M2 183 C32 233 62 280 86 323" fill="none" stroke="url(#cyan-roots)" stroke-width="5.5" stroke-linecap="round"/>
+                <g transform="translate(450, 532)">
+                  <g data-role="part" data-joint="roots" filter="url(#stick-glow)">
+                    <path class="hf-wave-draw" pathLength="1000" d="M0 0 C-5 78 -40 128 -95 198 M0 0 C15 88 60 148 120 228 M0 0 C0 108 -2 198 -4 313 M-32 103 C-68 138 -120 163 -158 193 M28 108 C70 153 118 178 168 208 M-2 173 C-30 223 -65 268 -85 316 M2 183 C32 233 62 280 86 323" fill="none" stroke="url(#cyan-roots)" stroke-width="5.5" stroke-linecap="round"/>
+                  </g>
                 </g>
-              </g>
-              <g filter="url(#stick-glow)">
-                ${renderStickmanCharacterSvg({ x: 300, y: 455, pose: "standing_focus", scale: 1.18, roleId: "stick-water" })}
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 300,
+                    y: 455,
+                    pose: "standing_focus",
+                    endPose: spec.endLeftPose ?? "standing_focus",
+                    mood: spec.leftMood ?? "focused",
+                    hasPivot,
+                    intensity,
+                    scale: 1.18,
+                    roleId: "stick-water",
+                  })}
+                </g>
               </g>
             </svg>
           </div>
@@ -658,21 +931,34 @@ export function renderStickmanCompositionHtml(
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
-              <polygon points="555,140 900,140 900,860 515,860" fill="#18181b" stroke="#3f3f46" stroke-width="3"/>
-              <path d="M0 780 L515 780 L515 860 L0 860 Z" fill="#111115"/>
-              <line x1="650" y1="140" x2="650" y2="55" stroke="#e4e4e7" stroke-width="4"/>
-              <polygon points="650,58 725,78 650,100" fill="#ef4444"/>
-              ${steps
-                .map((st, idx) => {
-                  const yPos = 665 - idx * 145;
-                  return `<text x="580" y="${yPos}" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="23" font-weight="700" letter-spacing="3">${esc(st.slice(0, 18).toUpperCase())}</text>`;
-                })
-                .join("")}
-              <g filter="url(#stick-glow)">
-                ${renderStickmanCharacterSvg({ x: 115, y: 715, pose: "watching", scale: 0.92, hideProp: true, roleId: "crowd-1" })}
-                ${renderStickmanCharacterSvg({ x: 200, y: 715, pose: "watching", scale: 0.92, hideProp: true, roleId: "crowd-2" })}
-                ${renderStickmanCharacterSvg({ x: 285, y: 715, pose: "watching", scale: 0.92, hideProp: true, roleId: "crowd-3" })}
-                ${renderStickmanCharacterSvg({ x: 470, y: 390, pose: "climbing", scale: 1.45, roleId: "stick-climber" })}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing === "medium" ? "tracking" : framing)}" data-pivot-x="500" data-pivot-y="430">
+                <polygon points="555,140 900,140 900,860 515,860" fill="#18181b" stroke="#3f3f46" stroke-width="3"/>
+                <path d="M0 780 L515 780 L515 860 L0 860 Z" fill="#111115"/>
+                <line x1="650" y1="140" x2="650" y2="55" stroke="#e4e4e7" stroke-width="4"/>
+                <polygon points="650,58 725,78 650,100" fill="#ef4444"/>
+                ${steps
+                  .map((st, idx) => {
+                    const yPos = 665 - idx * 145;
+                    return `<text x="580" y="${yPos}" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="23" font-weight="700" letter-spacing="3">${esc(st.slice(0, 18).toUpperCase())}</text>`;
+                  })
+                  .join("")}
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({ x: 115, y: 715, pose: "watching", scale: 0.92, hideProp: true, roleId: "crowd-1" })}
+                  ${renderStickmanCharacterSvg({ x: 200, y: 715, pose: "watching", scale: 0.92, hideProp: true, roleId: "crowd-2" })}
+                  ${renderStickmanCharacterSvg({ x: 285, y: 715, pose: "watching", scale: 0.92, hideProp: true, roleId: "crowd-3" })}
+                  ${renderStickmanCharacterSvg({
+                    x: 472,
+                    y: 520,
+                    climbDeltaY: -225,
+                    pose: "climbing",
+                    endPose: spec.endLeftPose ?? "climbing",
+                    mood: spec.leftMood ?? "focused",
+                    hasPivot,
+                    intensity,
+                    scale: 1.42,
+                    roleId: "stick-climber",
+                  })}
+                </g>
               </g>
             </svg>
             <div class="hf-stick-anchor">${anchor}</div>
@@ -680,9 +966,13 @@ export function renderStickmanCompositionHtml(
         </div>`;
     }
 
-    case "spotlight_desk":
-    default: {
-      const soloPose: StickmanPose = spec.leftPose ?? "typing";
+    case "domino_chain": {
+      const labels =
+        spec.bullets.length > 0
+          ? spec.bullets.slice(0, 4)
+          : ["DÍA 1", "DÍA 7", "DÍA 30", "META"];
+      const dominoHeights = [72, 108, 152, 205, 268];
+      const dominoX = [320, 415, 520, 635, 760];
       return `
         <div class="hf-stick-stage">
           ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
@@ -690,17 +980,620 @@ export function renderStickmanCompositionHtml(
           <div class="hf-stick-canvas" data-hf-hero>
             <svg viewBox="0 0 900 900" aria-hidden="true">
               ${sharedDefs}
-              <polygon points="450,52 140,720 760,720" fill="url(#warm-cone)"/>
-              ${renderLampFixture(450, 42)}
-              <rect x="0" y="690" width="900" height="210" fill="#141418"/>
-              <line x1="0" y1="690" x2="900" y2="690" stroke="#3f3f46" stroke-width="3"/>
-              <g filter="url(#stick-glow)">
-                ${renderStickmanCharacterSvg({ x: 410, y: 585, pose: soloPose, scale: 1.75, roleId: "stick-solo" })}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="460" data-pivot-y="540">
+                <polygon points="210,52 20,700 440,700" fill="url(#warm-cone)"/>
+                ${renderDustMotes(230, 150, 130)}
+                ${renderLampFixture(210, 42)}
+                <rect x="0" y="680" width="900" height="220" fill="#141418"/>
+                <line x1="0" y1="680" x2="900" y2="680" stroke="#3f3f46" stroke-width="3"/>
+                ${dominoHeights
+                  .map((h, di) => {
+                    const x = dominoX[di]!;
+                    const y = 680;
+                    const w = 24 + di * 5;
+                    const isLast = di === dominoHeights.length - 1;
+                    const strokeCol = isLast ? "#22d3ee" : "#52525b";
+                    const fillCol = isLast ? "#083344" : "#1e293b";
+                    const lbl = labels[di] ? esc(labels[di]!.slice(0, 12).toUpperCase()) : "";
+                    return `<g class="hf-domino-piece" data-domino-idx="${di}" data-tx="${x}" data-ty="${y}" transform="translate(${x}, ${y})">
+                      <rect x="${-w / 2}" y="${-h}" width="${w}" height="${h}" rx="4" fill="${fillCol}" stroke="${strokeCol}" stroke-width="3"/>
+                      <circle cx="0" cy="${-h * 0.72}" r="${3 + di * 0.6}" fill="${isLast ? "#22d3ee" : "#e4e4e7"}"/>
+                      ${lbl ? `<text x="0" y="${-h - 16}" text-anchor="middle" fill="#a1a1aa" font-family="Inter,sans-serif" font-size="18" font-weight="800">${lbl}</text>` : ""}
+                    </g>`;
+                  })
+                  .join("")}
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 205,
+                    y: 590,
+                    pose: spec.leftPose ?? "pushing_domino",
+                    endPose: spec.endLeftPose ?? "celebrating",
+                    mood: spec.leftMood ?? "focused",
+                    endMood: "triumph",
+                    hasPivot: true,
+                    intensity,
+                    scale: 1.48,
+                    roleId: "stick-domino-hero",
+                  })}
+                </g>
               </g>
-              ${spec.topBubble ? renderSpeechBubble(430, 385, spec.topBubble) : ""}
+            </svg>
+          </div>
+        </div>`;
+    }
+
+    case "crowd_breakout": {
+      const labels = splitVersusLabels(spec);
+      return `
+        <div class="hf-stick-stage">
+          <div class="hf-stick-top-pair" data-hf-in>
+            <div class="hf-stick-side-label">
+              <div class="hf-kicker hf-stick-kicker">${esc(labels.left)}</div>
+            </div>
+            <div class="hf-stick-side-label">
+              <div class="hf-kicker hf-stick-kicker">${esc(labels.right)}</div>
+            </div>
+          </div>
+          <div class="hf-stick-canvas" data-hf-hero>
+            <svg viewBox="0 0 900 900" aria-hidden="true">
+              ${sharedDefs}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="580" data-pivot-y="510">
+                <polygon points="650,52 440,690 860,690" fill="url(#cyan-cone)"/>
+                ${renderDustMotes(650, 140, 120)}
+                ${renderLampFixture(650, 42)}
+                <rect x="0" y="675" width="900" height="225" fill="#111115"/>
+                <line x1="0" y1="675" x2="900" y2="675" stroke="#3f3f46" stroke-width="3"/>
+                <g opacity="0.34">
+                  ${renderStickmanCharacterSvg({ x: 115, y: 585, pose: "walking", sprintDeltaX: 46, scale: 1.32, hideProp: true, roleId: "npc-1" })}
+                  ${renderStickmanCharacterSvg({ x: 245, y: 585, pose: "walking", sprintDeltaX: 46, scale: 1.32, hideProp: true, roleId: "npc-2" })}
+                  ${renderStickmanCharacterSvg({ x: 375, y: 585, pose: "walking", sprintDeltaX: 46, scale: 1.32, hideProp: true, roleId: "npc-3" })}
+                </g>
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 615,
+                    y: 575,
+                    pose: spec.rightPose ?? "standing_focus",
+                    endPose: spec.endRightPose ?? "sprinting",
+                    mood: spec.rightMood ?? "focused",
+                    endMood: "triumph",
+                    hasPivot: true,
+                    sprintDeltaX: 70,
+                    intensity: intensity * 1.15,
+                    scale: 1.56,
+                    headbandColor: "#22d3ee",
+                    roleId: "stick-breakout-hero",
+                  })}
+                </g>
+              </g>
+            </svg>
+            <div class="hf-stick-anchor">${anchor}</div>
+          </div>
+        </div>`;
+    }
+
+    case "scale_balance": {
+      const labels = splitVersusLabels(spec);
+      return `
+        <div class="hf-stick-stage">
+          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          <div class="hf-stick-canvas" data-hf-hero>
+            <svg viewBox="0 0 900 900" aria-hidden="true">
+              ${sharedDefs}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="450" data-pivot-y="490">
+                <polygon points="450,52 170,710 730,710" fill="url(#warm-cone)"/>
+                ${renderLampFixture(450, 42)}
+                <rect x="0" y="700" width="900" height="200" fill="#141418"/>
+                <polygon points="450,490 412,700 488,700" fill="#27272a" stroke="#52525b" stroke-width="3"/>
+                <g class="hf-scale-beam" data-tx="450" data-ty="490" transform="translate(450, 490) rotate(-14)">
+                  <rect x="-260" y="-8" width="520" height="16" rx="8" fill="#e4e4e7" stroke="#09090b" stroke-width="3"/>
+                  <rect x="-250" y="-76" width="136" height="64" rx="10" fill="#450a0a" stroke="#ef4444" stroke-width="3"/>
+                  <text x="-182" y="-36" text-anchor="middle" fill="#fecaca" font-family="Inter,sans-serif" font-size="18" font-weight="800">${esc(labels.left.slice(0, 14).toUpperCase())}</text>
+                  <rect x="114" y="-92" width="136" height="80" rx="10" fill="#083344" stroke="#22d3ee" stroke-width="3"/>
+                  <text x="182" y="-44" text-anchor="middle" fill="#cffafe" font-family="Inter,sans-serif" font-size="18" font-weight="800">${esc(labels.right.slice(0, 14).toUpperCase())}</text>
+                </g>
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 450,
+                    y: 420,
+                    pose: spec.leftPose ?? "balancing",
+                    endPose: spec.endLeftPose ?? "celebrating",
+                    mood: spec.leftMood ?? "focused",
+                    endMood: "triumph",
+                    hasPivot: true,
+                    intensity,
+                    scale: 1.32,
+                    hideProp: true,
+                    roleId: "stick-balance-hero",
+                  })}
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>`;
+    }
+
+    case "tunnel_focus": {
+      const distractions =
+        spec.bullets.length > 0 ? spec.bullets.slice(0, 4) : ["RUIDO", "DUDAS", "EXCUSAS"];
+      return `
+        <div class="hf-stick-stage">
+          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          <div class="hf-stick-canvas" data-hf-hero>
+            <svg viewBox="0 0 900 900" aria-hidden="true">
+              ${sharedDefs}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing === "medium" ? "punch_in" : framing)}" data-pivot-x="450" data-pivot-y="450">
+                <polygon points="450,120 120,760 780,760" fill="url(#cyan-cone)"/>
+                <circle class="hf-tunnel-ring" cx="450" cy="360" r="95" fill="none" stroke="rgba(34,211,238,0.65)" stroke-width="3"/>
+                <circle class="hf-tunnel-ring" cx="450" cy="360" r="185" fill="none" stroke="rgba(34,211,238,0.38)" stroke-width="2.5" stroke-dasharray="14 10"/>
+                <circle class="hf-tunnel-ring" cx="450" cy="360" r="285" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="2"/>
+                ${distractions
+                  .map((d, idx) => {
+                    const xSide = idx % 2 === 0 ? 155 : 745;
+                    const yRow = 250 + Math.floor(idx / 2) * 190;
+                    return `<g class="hf-distraction-tag" data-side="${idx % 2 === 0 ? "-1" : "1"}" transform="translate(${xSide}, ${yRow})">
+                      <rect x="-95" y="-22" width="190" height="44" rx="8" fill="#450a0a" stroke="#ef4444" stroke-width="2.5"/>
+                      <text x="0" y="6" text-anchor="middle" fill="#fecaca" font-family="Inter,sans-serif" font-size="18" font-weight="800">${esc(d.slice(0, 14).toUpperCase())}</text>
+                    </g>`;
+                  })
+                  .join("")}
+                <rect x="0" y="695" width="900" height="205" fill="#111115"/>
+                <line x1="0" y1="695" x2="900" y2="695" stroke="#22d3ee" stroke-width="2.5" opacity="0.5"/>
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 450,
+                    y: 590,
+                    pose: spec.leftPose ?? "walking",
+                    endPose: spec.endLeftPose ?? "standing_focus",
+                    mood: spec.leftMood ?? "focused",
+                    hasPivot: true,
+                    intensity,
+                    scale: 1.65,
+                    hideProp: true,
+                    roleId: "stick-tunnel-hero",
+                  })}
+                </g>
+              </g>
+            </svg>
+          </div>
+        </div>`;
+    }
+
+    case "spotlight_desk":
+    default: {
+      const soloPose: StickmanPose = spec.leftPose ?? "typing";
+      const endSoloPose: StickmanPose = spec.endLeftPose ?? soloPose;
+      return `
+        <div class="hf-stick-stage">
+          ${kicker ? `<div class="hf-kicker hf-stick-kicker" data-hf-in>${kicker}</div>` : ""}
+          <h1 class="hf-h1 hf-stick-headline" data-hf-in>${headline}</h1>
+          <div class="hf-stick-canvas" data-hf-hero>
+            <svg viewBox="0 0 900 900" aria-hidden="true">
+              ${sharedDefs}
+              <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="450" data-pivot-y="480">
+                <polygon points="450,52 140,720 760,720" fill="url(#warm-cone)"/>
+                ${renderDustMotes(450, 120, 140)}
+                ${renderLampFixture(450, 42)}
+                <rect x="0" y="690" width="900" height="210" fill="#141418"/>
+                <line x1="0" y1="690" x2="900" y2="690" stroke="#3f3f46" stroke-width="3"/>
+                <g filter="url(#stick-glow)">
+                  ${renderStickmanCharacterSvg({
+                    x: 410,
+                    y: 585,
+                    pose: soloPose,
+                    endPose: endSoloPose,
+                    mood: spec.leftMood,
+                    endMood: spec.rightMood,
+                    hasPivot,
+                    intensity,
+                    scale: 1.75,
+                    roleId: "stick-solo",
+                  })}
+                </g>
+                ${spec.topBubble ? renderSpeechBubble(430, 385, spec.topBubble) : ""}
+              </g>
             </svg>
           </div>
         </div>`;
     }
   }
+}
+
+/**
+ * Emits self-contained ES5 GSAP choreography runtime driving 2-bone IK limbs,
+ * speech-synced pose morphing, camera framing, and diegetic particle/room effects
+ * cleanly under both linear playback and arbitrary `master.seek(t)` scrubbing.
+ */
+export function renderStickmanRuntimeJs(): string {
+  const posesJson = JSON.stringify(STICKMAN_POSES).replace(/</g, "\\u003c");
+  return `
+    var STICK_POSES = ${posesJson};
+    function stickClamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+    function stickLerp(a, b, t) { return a + (b - a) * t; }
+    function stickIK(tx, ty, l1, l2, bendDir) {
+      var dRaw = Math.sqrt(tx * tx + ty * ty);
+      var dMin = Math.abs(l1 - l2) + 0.5;
+      var dMax = l1 + l2 - 0.5;
+      var d = stickClamp(dRaw, dMin, dMax);
+      var phi = Math.atan2(-tx, ty);
+      var cosA = stickClamp((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d), -1, 1);
+      var alpha = Math.acos(cosA);
+      var cosB = stickClamp((l1 * l1 + l2 * l2 - d * d) / (2 * l1 * l2), -1, 1);
+      var beta = Math.acos(cosB);
+      var r2d = 180 / Math.PI;
+      return {
+        upper: (phi + (bendDir || 1) * alpha) * r2d,
+        lower: (-(bendDir || 1) * (Math.PI - beta)) * r2d
+      };
+    }
+    function setJointRot(el, deg) {
+      if (!el) return;
+      var tx = el.getAttribute("data-tx") || "0";
+      var ty = el.getAttribute("data-ty") || "0";
+      el.setAttribute("transform", "translate(" + tx + "," + ty + ") rotate(" + deg.toFixed(2) + ")");
+    }
+    function applyMoodFace(faceEl, mood, blinkVal) {
+      if (!faceEl) return;
+      var eyeL = faceEl.querySelector('[data-face="eye_l"]');
+      var eyeR = faceEl.querySelector('[data-face="eye_r"]');
+      var browL = faceEl.querySelector('[data-face="brow_l"]');
+      var browR = faceEl.querySelector('[data-face="brow_r"]');
+      var sweat = faceEl.querySelector('[data-face="sweat"]');
+      var ry = mood === "sleepy" ? 0.55 : mood === "strain" ? 1.15 : 2.6 * blinkVal;
+      if (eyeL) eyeL.setAttribute("ry", ry.toFixed(2));
+      if (eyeR) eyeR.setAttribute("ry", ry.toFixed(2));
+      var by1 = -7, by2 = -7;
+      if (mood === "focused") { by1 = -8.5; by2 = -5.5; }
+      else if (mood === "anxious") { by1 = -5.5; by2 = -9.5; }
+      else if (mood === "strain") { by1 = -9; by2 = -4.5; }
+      else if (mood === "triumph") { by1 = -9.5; by2 = -9.5; }
+      if (browL) { browL.setAttribute("y1", by1); browL.setAttribute("y2", by2); }
+      if (browR) { browR.setAttribute("y1", by2); browR.setAttribute("y2", by1); }
+      if (sweat) {
+        sweat.setAttribute("opacity", (mood === "strain" || mood === "anxious") ? "0.9" : "0");
+      }
+    }
+    function computeStickPoseFrame(poseName, ph, prog, intensity) {
+      var base = STICK_POSES[poseName] || STICK_POSES.standing_focus;
+      var out = {
+        rootRotate: base.rootRotate || 0,
+        torsoAngle: base.torsoAngle || 0,
+        headY: base.headY || -68,
+        headTilt: base.headTilt || 0,
+        shoulderL: base.shoulderL || 0,
+        elbowL: base.elbowL || 0,
+        shoulderR: base.shoulderR || 0,
+        elbowR: base.elbowR || 0,
+        hipL: base.hipL || 0,
+        kneeL: base.kneeL || 0,
+        hipR: base.hipR || 0,
+        kneeR: base.kneeR || 0,
+        crouchY: base.crouchY || 0,
+        propX: 0,
+        propY: 0,
+        propRot: 0,
+        squash: 0,
+        ptPhase: ph % 1
+      };
+      var a = ph * Math.PI * 2;
+      var s = Math.sin(a) * intensity;
+      var c = Math.cos(a) * intensity;
+
+      if (poseName === "digging") {
+        var strike = Math.max(0, Math.sin(a));
+        out.crouchY += strike * 10;
+        out.torsoAngle += strike * 12;
+        out.headTilt += strike * 8;
+        var handX = 28 + Math.cos(a) * 14;
+        var handY = -4 + Math.sin(a) * 16;
+        var ikR = stickIK(handX - 3, handY + 40, 24, 22, -1);
+        var ikL = stickIK(handX - 10, handY + 34, 24, 22, -1);
+        out.shoulderR = ikR.upper; out.elbowR = ikR.lower;
+        out.shoulderL = ikL.upper; out.elbowL = ikL.lower;
+        out.hipL += strike * 10; out.kneeL += strike * 12;
+        out.propX = handX; out.propY = handY - 12; out.propRot = 18 + Math.sin(a) * 14;
+      } else if (poseName === "lifting") {
+        var lift = (Math.sin(a - Math.PI / 2) + 1) * 0.5;
+        var barY = stickLerp(-46, -86, lift);
+        out.crouchY = stickLerp(18, 0, lift);
+        var squat = 1 - lift;
+        out.hipL = -16 - squat * 26; out.kneeL = 18 + squat * 34;
+        out.hipR = 16 + squat * 26; out.kneeR = -18 - squat * 34;
+        out.torsoAngle = -3 + squat * 8;
+        var tremor = lift > 0.82 ? Math.sin(a * 6) * 2.2 : 0;
+        var ikL2 = stickIK(-24 + tremor, barY + 40, 24, 22, 1);
+        var ikR2 = stickIK(24 + tremor, barY + 40, 24, 22, -1);
+        out.shoulderL = ikL2.upper; out.elbowL = ikL2.lower;
+        out.shoulderR = ikR2.upper; out.elbowR = ikR2.lower;
+        out.propX = tremor; out.propY = barY; out.propRot = tremor * 0.8;
+      } else if (poseName === "climbing") {
+        var alt = Math.sin(a);
+        var reachL = Math.max(0, alt);
+        var reachR = Math.max(0, -alt);
+        var ikCL = stickIK(-16, -24 - reachL * 32, 24, 22, 1);
+        var ikCR = stickIK(16, -24 - reachR * 32, 24, 22, -1);
+        out.shoulderL = ikCL.upper; out.elbowL = ikCL.lower;
+        out.shoulderR = ikCR.upper; out.elbowR = ikCR.lower;
+        out.hipL = -24 - reachR * 32; out.kneeL = 32 + reachR * 38;
+        out.hipR = -24 - reachL * 32; out.kneeR = 32 + reachL * 38;
+        out.torsoAngle = 12 + alt * 5;
+        out.headTilt = -12 + Math.sin(a * 0.5) * 4;
+      } else if (poseName === "sprinting") {
+        out.crouchY += Math.abs(Math.sin(a)) * -6;
+        out.torsoAngle = 28 + Math.sin(a * 2) * 3;
+        out.hipL = -46 * Math.sin(a);
+        out.kneeL = Math.max(8, 36 + 38 * Math.cos(a));
+        out.hipR = 46 * Math.sin(a);
+        out.kneeR = Math.max(8, 36 - 38 * Math.cos(a));
+        out.shoulderL = 56 * Math.sin(a);
+        out.elbowL = 68 + 18 * Math.cos(a);
+        out.shoulderR = -56 * Math.sin(a);
+        out.elbowR = 68 - 18 * Math.cos(a);
+      } else if (poseName === "walking") {
+        out.crouchY += Math.abs(Math.sin(a)) * -3;
+        out.hipL = -24 * Math.sin(a);
+        out.kneeL = Math.max(4, 16 + 18 * Math.cos(a));
+        out.hipR = 24 * Math.sin(a);
+        out.kneeR = Math.max(4, 16 - 18 * Math.cos(a));
+        out.shoulderL = 24 * Math.sin(a);
+        out.elbowL = 18 + 8 * Math.cos(a);
+        out.shoulderR = -24 * Math.sin(a);
+        out.elbowR = 18 - 8 * Math.cos(a);
+      } else if (poseName === "typing") {
+        var tap = Math.sin(a * 3.2);
+        var ikTL = stickIK(24, -18 + tap * 4, 24, 22, -1);
+        var ikTR = stickIK(28, -18 - tap * 4, 24, 22, -1);
+        out.shoulderL = ikTL.upper; out.elbowL = ikTL.lower;
+        out.shoulderR = ikTR.upper; out.elbowR = ikTR.lower;
+        out.headTilt = 10 + Math.sin(a * 1.5) * 3.5;
+        out.torsoAngle += Math.sin(a) * 1.5;
+      } else if (poseName === "drinking_water") {
+        var sip = (Math.sin(a - Math.PI / 2) + 1) * 0.5;
+        var gX = stickLerp(-36, -18, sip);
+        var gY = stickLerp(-30, -56, sip);
+        var ikDrink = stickIK(gX + 3, gY + 40, 24, 22, 1);
+        out.shoulderL = ikDrink.upper; out.elbowL = ikDrink.lower;
+        out.headTilt = stickLerp(0, -16, sip);
+        out.propX = gX; out.propY = gY; out.propRot = sip * 24;
+      } else if (poseName === "standing_focus") {
+        var pour = Math.sin(a) * 0.5 + 0.5;
+        out.shoulderR = -44 - pour * 12;
+        out.elbowR = -24 - pour * 10;
+        out.torsoAngle += pour * 3;
+        out.propX = 36; out.propY = -6 + pour * 4; out.propRot = 10 + pour * 16;
+      } else if (poseName === "lying_bed") {
+        out.torsoAngle += Math.sin(a * 1.5) * 2.5;
+        out.headTilt += Math.sin(a * 2.4) * 5;
+        out.shoulderL += Math.sin(a * 2) * 5;
+      } else if (poseName === "reaching_alarm") {
+        var reach = stickClamp(prog * 1.5, 0, 1);
+        out.rootRotate = stickLerp(-84, -46, reach);
+        out.shoulderL = stickLerp(-158, -110, reach);
+        out.torsoAngle = stickLerp(14, 18, reach);
+      } else if (poseName === "pushing_domino") {
+        var push = stickClamp(Math.sin(prog * Math.PI * 1.2), 0, 1);
+        out.torsoAngle = 22 + push * 14;
+        out.shoulderL = -78 - push * 16;
+        out.shoulderR = -68 - push * 16;
+      } else if (poseName === "celebrating") {
+        out.crouchY = -4 - Math.abs(Math.sin(a)) * 6;
+        out.shoulderL = 148 + s * 10;
+        out.shoulderR = -148 - s * 10;
+        out.headTilt = -10 + c * 4;
+      } else if (poseName === "sitting_anxious" || poseName === "thinking" || poseName === "exhausted") {
+        out.torsoAngle += s * 2.2;
+        out.headTilt += c * 4.5;
+        out.crouchY += Math.abs(Math.sin(a)) * 1.8;
+      } else {
+        out.torsoAngle += s * 2.5;
+        out.shoulderL += s * 5;
+        out.shoulderR -= s * 5;
+      }
+      return out;
+    }
+    function setupStickmanScene(master, el, entry, st, dur) {
+      var actors = el.querySelectorAll('[data-stick-actor="true"]');
+      if (!actors || actors.length === 0) return false;
+      var camEl = el.querySelector('[data-hf-camera="true"]');
+      var dominoEls = el.querySelectorAll('.hf-domino-piece');
+      var barGrowEls = el.querySelectorAll('.hf-bar-grow');
+      var scaleBeam = el.querySelector('.hf-scale-beam');
+      var distractEls = el.querySelectorAll('.hf-distraction-tag');
+      var dustEls = el.querySelectorAll('.hf-dust-mote');
+      var alarmEl = el.querySelector('.hf-alarm-rattle');
+      var calDays = el.querySelectorAll('.hf-cal-day');
+      var screenBars = el.querySelectorAll('.hf-screen-bar');
+
+      var pivotSec = typeof entry.pivotSec === "number" ? entry.pivotSec : (st + Math.min(dur * 0.42, 1.4));
+      var pivotLocal = stickClamp(pivotSec - st, 0.15, Math.max(0.25, dur - 0.25));
+      var framing = (camEl && camEl.getAttribute("data-camera-framing")) || entry.cameraFraming || "medium";
+      var camFocusX = Number((camEl && camEl.getAttribute("data-pivot-x")) || 450);
+      var camFocusY = Number((camEl && camEl.getAttribute("data-pivot-y")) || 460);
+
+      var state = { t: 0 };
+      var sceneTl = window.gsap.timeline({
+        onUpdate: function () {
+          var t = state.t;
+          var prog = stickClamp(t / dur, 0, 1);
+          var rawMix = stickClamp((t - pivotLocal) / 0.42, 0, 1);
+          var pivotMix = rawMix * rawMix * (3 - 2 * rawMix);
+
+          if (camEl) {
+            var z = 1;
+            var px = 0;
+            var py = 0;
+            if (framing === "wide") { z = stickLerp(0.95, 1.03, prog); }
+            else if (framing === "close_up") { z = stickLerp(1.18, 1.32, prog); }
+            else if (framing === "punch_in") { z = t < pivotLocal ? stickLerp(1.0, 1.04, t / Math.max(0.1, pivotLocal)) : stickLerp(1.04, 1.2, Math.min(1, (t - pivotLocal) / 0.35)); }
+            else if (framing === "low_angle") { z = stickLerp(1.05, 1.15, prog); py = stickLerp(16, -12, prog); }
+            else if (framing === "tracking") { z = 1.08; py = prog * 55; }
+            else { z = stickLerp(1.0, 1.06, prog); }
+            var shakeImp = rawMix > 0 && rawMix < 0.7 ? Math.sin(rawMix * Math.PI * 6) * 4 * (1 - rawMix) : 0;
+            camEl.setAttribute("transform", "translate(" + (camFocusX + px + shakeImp).toFixed(2) + "," + (camFocusY + py).toFixed(2) + ") scale(" + z.toFixed(4) + ") translate(" + (-camFocusX) + "," + (-camFocusY) + ")");
+          }
+
+          actors.forEach(function (actor) {
+            var p1 = actor.getAttribute("data-pose") || "standing_focus";
+            var p2 = actor.getAttribute("data-end-pose") || p1;
+            var mood1 = actor.getAttribute("data-mood") || "neutral";
+            var mood2 = actor.getAttribute("data-end-mood") || mood1;
+            var hasPivot = actor.getAttribute("data-has-pivot") === "1";
+            var intensity = Number(actor.getAttribute("data-intensity") || "1");
+            var baseX = Number(actor.getAttribute("data-tx") || "0");
+            var baseY = Number(actor.getAttribute("data-ty") || "0");
+            var scale = Number(actor.getAttribute("data-scale") || "1");
+            var flip = Number(actor.getAttribute("data-flip") || "1");
+            var climbDy = Number(actor.getAttribute("data-climb-dy") || "0");
+            var sprintDx = Number(actor.getAttribute("data-sprint-dx") || "0");
+
+            var cycleRate = p1 === "sprinting" || p1 === "typing" ? 2.4 : p1 === "climbing" || p1 === "lifting" || p1 === "digging" ? 1.15 : 0.85;
+            var ph = t * cycleRate * intensity;
+            var fA = computeStickPoseFrame(p1, ph, prog, intensity);
+            var fB = (hasPivot && p2 !== p1) ? computeStickPoseFrame(p2, ph, prog, intensity) : fA;
+            var mix = (hasPivot && p2 !== p1) ? pivotMix : 0;
+
+            var curRootRot = stickLerp(fA.rootRotate, fB.rootRotate, mix);
+            var curX = baseX + (sprintDx * prog);
+            var curY = baseY + (climbDy * prog);
+            actor.setAttribute("transform", "translate(" + curX.toFixed(2) + "," + curY.toFixed(2) + ") scale(" + (flip * scale) + "," + scale + ") rotate(" + curRootRot.toFixed(2) + ")");
+
+            var crouchEl = actor.querySelector('[data-joint="crouch"]');
+            var torsoEl = actor.querySelector('[data-joint="torso"]');
+            var headEl = actor.querySelector('[data-joint="head"]');
+            var armLEl = actor.querySelector('[data-joint="arm_l"]');
+            var foreLEl = actor.querySelector('[data-joint="forearm_l"]');
+            var armREl = actor.querySelector('[data-joint="arm_r"]');
+            var foreREl = actor.querySelector('[data-joint="forearm_r"]');
+            var legLEl = actor.querySelector('[data-joint="leg_l"]');
+            var shinLEl = actor.querySelector('[data-joint="shin_l"]');
+            var legREl = actor.querySelector('[data-joint="leg_r"]');
+            var shinREl = actor.querySelector('[data-joint="shin_r"]');
+            var propEl = actor.querySelector('[data-joint="prop"]');
+            var faceEl = actor.querySelector('[data-joint="face"]');
+            var shadowEl = actor.querySelector('[data-joint="shadow"]');
+            var waterEl = actor.querySelector('[data-joint="water_stream"]');
+            var tailEl = actor.querySelector('[data-joint="headband_tail"]');
+            var ptEls = actor.querySelectorAll('[data-joint="particles"] [data-pt]');
+
+            var cY = stickLerp(fA.crouchY, fB.crouchY, mix);
+            if (crouchEl) crouchEl.setAttribute("transform", "translate(0," + cY.toFixed(2) + ")");
+            if (shadowEl) {
+              var sRatio = stickClamp(1 - Math.abs(cY) * 0.012, 0.72, 1.15);
+              shadowEl.setAttribute("rx", (34 * sRatio).toFixed(1));
+            }
+            setJointRot(torsoEl, stickLerp(fA.torsoAngle, fB.torsoAngle, mix));
+            if (headEl) {
+              headEl.setAttribute("transform", "translate(0," + stickLerp(fA.headY, fB.headY, mix).toFixed(2) + ") rotate(" + stickLerp(fA.headTilt, fB.headTilt, mix).toFixed(2) + ")");
+            }
+            setJointRot(armLEl, stickLerp(fA.shoulderL, fB.shoulderL, mix));
+            setJointRot(foreLEl, stickLerp(fA.elbowL, fB.elbowL, mix));
+            setJointRot(armREl, stickLerp(fA.shoulderR, fB.shoulderR, mix));
+            setJointRot(foreREl, stickLerp(fA.elbowR, fB.elbowR, mix));
+            setJointRot(legLEl, stickLerp(fA.hipL, fB.hipL, mix));
+            setJointRot(shinLEl, stickLerp(fA.kneeL, fB.kneeL, mix));
+            setJointRot(legREl, stickLerp(fA.hipR, fB.hipR, mix));
+            setJointRot(shinREl, stickLerp(fA.kneeR, fB.kneeR, mix));
+
+            if (propEl && (fA.propX || fA.propY || fA.propRot || fB.propX || fB.propY)) {
+              var px2 = stickLerp(fA.propX, fB.propX, mix);
+              var py2 = stickLerp(fA.propY, fB.propY, mix);
+              var pr2 = stickLerp(fA.propRot, fB.propRot, mix);
+              propEl.setAttribute("transform", "translate(" + px2.toFixed(2) + "," + py2.toFixed(2) + ") rotate(" + pr2.toFixed(2) + ")");
+            }
+            if (tailEl) {
+              setJointRot(tailEl, Math.sin(ph * 4.5) * 14);
+            }
+            var activeMood = mix >= 0.5 ? mood2 : mood1;
+            var blinkMod = (t % 2.9 > 2.75) ? 0.12 : 1;
+            applyMoodFace(faceEl, activeMood, blinkMod);
+
+            if (waterEl) {
+              var drops = waterEl.querySelectorAll('[data-drop]');
+              drops.forEach(function (dr, di) {
+                var dp = (t * 2.2 + di * 0.33) % 1;
+                dr.setAttribute("cx", (28 + dp * 26).toFixed(1));
+                dr.setAttribute("cy", (-6 + dp * 68).toFixed(1));
+                dr.setAttribute("opacity", (1 - dp * 0.7).toFixed(2));
+              });
+            }
+
+            if (ptEls && ptEls.length > 0 && (p1 === "digging" || p1 === "sprinting" || activeMood === "triumph")) {
+              ptEls.forEach(function (pt, pi) {
+                var u = (t * 1.6 + pi * 0.28) % 1;
+                var pxP = 18 + u * 44 * (pi % 2 === 0 ? 1 : -0.6);
+                var pyP = 42 - Math.sin(u * Math.PI) * 38;
+                pt.setAttribute("cx", pxP.toFixed(1));
+                pt.setAttribute("cy", pyP.toFixed(1));
+                pt.setAttribute("opacity", ((1 - u) * 0.85).toFixed(2));
+              });
+            }
+          });
+
+          if (dominoEls && dominoEls.length > 0) {
+            dominoEls.forEach(function (dom, di) {
+              var trigAt = pivotLocal * 0.45 + di * 0.22;
+              var dp = stickClamp((t - trigAt) / 0.28, 0, 1);
+              var easeD = 1 - Math.pow(1 - dp, 2);
+              var tx = dom.getAttribute("data-tx") || "0";
+              var ty = dom.getAttribute("data-ty") || "0";
+              var angle = di === dominoEls.length - 1 ? easeD * 18 : easeD * 72;
+              dom.setAttribute("transform", "translate(" + tx + "," + ty + ") rotate(" + angle.toFixed(2) + ")");
+            });
+          }
+
+          if (barGrowEls && barGrowEls.length > 0) {
+            barGrowEls.forEach(function (bar, bi) {
+              var bp = stickClamp((t - bi * 0.25) / 0.75, 0.15, 1);
+              bar.setAttribute("opacity", (0.35 + bp * 0.65).toFixed(2));
+            });
+          }
+
+          if (scaleBeam) {
+            var bProg = stickClamp((t - pivotLocal * 0.4) / 0.8, 0, 1);
+            var tilt = stickLerp(-16, 14, bProg * bProg * (3 - 2 * bProg));
+            scaleBeam.setAttribute("transform", "translate(450, 490) rotate(" + tilt.toFixed(2) + ")");
+          }
+
+          if (distractEls && distractEls.length > 0) {
+            distractEls.forEach(function (tag) {
+              var side = Number(tag.getAttribute("data-side") || "1");
+              var dFade = stickClamp((t - pivotLocal * 0.5) / 0.6, 0, 1);
+              tag.setAttribute("opacity", (1 - dFade * 0.85).toFixed(2));
+              var xBase = side < 0 ? 155 : 745;
+              tag.setAttribute("transform", "translate(" + (xBase + side * dFade * 110).toFixed(1) + "," + (250 + (side < 0 ? 0 : 190)) + ")");
+            });
+          }
+
+          if (dustEls && dustEls.length > 0) {
+            dustEls.forEach(function (dm, di) {
+              var dy = Math.sin(t * 1.4 + di * 1.7) * 14;
+              var dx = Math.cos(t * 0.9 + di * 2.1) * 10;
+              dm.setAttribute("transform", "translate(" + dx.toFixed(1) + "," + dy.toFixed(1) + ")");
+            });
+          }
+
+          if (alarmEl && t < pivotLocal) {
+            var rattle = Math.sin(t * 36) * 4;
+            alarmEl.setAttribute("transform", "translate(" + (190 + rattle).toFixed(1) + ", 314) rotate(" + (rattle * 1.4).toFixed(1) + ")");
+          }
+
+          if (calDays && calDays.length > 0) {
+            var step = Math.min(calDays.length - 1, Math.floor(prog * calDays.length));
+            calDays.forEach(function (cd, ci) {
+              cd.setAttribute("opacity", ci === step ? "1" : "0");
+            });
+          }
+
+          if (screenBars && screenBars.length > 0) {
+            screenBars.forEach(function (sb, si) {
+              sb.setAttribute("opacity", (0.45 + 0.5 * Math.abs(Math.sin(t * 4.5 + si))).toFixed(2));
+            });
+          }
+        }
+      });
+      sceneTl.to(state, { t: dur, duration: dur, ease: "none" }, 0);
+      master.add(sceneTl, st);
+      return true;
+    }`;
 }

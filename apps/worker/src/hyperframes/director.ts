@@ -1,12 +1,15 @@
 import {
   HyperframesBlockTypeSchema,
   HyperframesSceneSpecSchema,
+  extractAnchorPhraseFromText,
   type HyperframesSceneSpec,
   type HyperframesThemeId,
   type ProjectConfig,
   type RemotionSceneProp,
   type RemotionVideoProps,
+  type StickmanCameraFraming,
   type StickmanEnvironment,
+  type StickmanMood,
   type StickmanPose,
 } from "@video-gen/shared";
 import { z } from "zod";
@@ -132,6 +135,14 @@ function pickDeterministicBlock(
       blockType = "stacked_split";
     } else if (/\b(vs\.?|contra|iniciador|terminador|motivaci[oó]n|disciplina|perfeccionista|acci[oó]n|antes|despu[eé]s|dinero|gasto|ahorr|distracci[oó]n)\b/i.test(spoken)) {
       blockType = idx % 2 === 0 ? "stacked_split" : "versus_split";
+    } else if (/\b(domin[oó]|efecto compuesto|cadena|peque[nñ]a acci[oó]n|bola de nieve)\b/i.test(spoken)) {
+      blockType = "domino_chain";
+    } else if (/\b(multitud|masa|reban[oó]|en fila|mayoria|mayor[ií]a|romper el patr[oó]n|destacar|sobresalir)\b/i.test(spoken) && !/\bescal|cima|acantilado\b/i.test(spoken)) {
+      blockType = "crowd_breakout";
+    } else if (/\b(balanza|placer inmediato|recompensa|sacrificio|equilibrio|costo|beneficio)\b/i.test(spoken)) {
+      blockType = "scale_balance";
+    } else if (/\b(t[uú]nel|foco absoluto|enfoque absoluto|concentraci[oó]n|ignorando distracciones)\b/i.test(spoken)) {
+      blockType = "tunnel_focus";
     } else if (/\b(ra[ií]ces?|bamb[uú]|invisible|subterr[aá]ne|paciencia|proceso|nada pasa|tiempo|crecimiento|compuest)\b/i.test(spoken)) {
       blockType = "iceberg_roots";
     } else if (/\b(cima|escalar|acantilado|[eé]xito|multitud|meta|pelda[nñ]o|subir|bandera|paso)\b/i.test(spoken)) {
@@ -141,6 +152,10 @@ function pickDeterministicBlock(
         "stacked_split",
         "iceberg_roots",
         "cliff_climb",
+        "domino_chain",
+        "crowd_breakout",
+        "scale_balance",
+        "tunnel_focus",
         "spotlight_desk",
         "versus_split",
       ];
@@ -152,13 +167,63 @@ function pickDeterministicBlock(
         ? "standing_focus"
         : blockType === "cliff_climb"
           ? "climbing"
-          : /ansied|miedo|duda|pensar/i.test(spoken)
-            ? "sitting_anxious"
-            : /correr|sprint|r[aá]pido/i.test(spoken)
-              ? "sprinting"
-              : /gimnasio|fuerza|disciplina/i.test(spoken)
-                ? "lifting"
-                : "typing";
+          : blockType === "domino_chain"
+            ? "pushing_domino"
+            : blockType === "scale_balance"
+              ? "balancing"
+              : blockType === "tunnel_focus"
+                ? "walking"
+                : /ansied|miedo|duda|pensar/i.test(spoken)
+                  ? "sitting_anxious"
+                  : /correr|sprint|r[aá]pido/i.test(spoken)
+                    ? "sprinting"
+                    : /gimnasio|fuerza|disciplina/i.test(spoken)
+                      ? "lifting"
+                      : "typing";
+
+    const leftPose: StickmanPose =
+      blockType === "stacked_split" || blockType === "versus_split" ? contrast.leftPose : soloPose;
+    const rightPose: StickmanPose =
+      blockType === "stacked_split" || blockType === "versus_split"
+        ? contrast.rightPose
+        : blockType === "crowd_breakout"
+          ? "standing_focus"
+          : "standing_focus";
+    const endLeftPose: StickmanPose =
+      blockType === "domino_chain" || blockType === "scale_balance"
+        ? "celebrating"
+        : blockType === "tunnel_focus"
+          ? "standing_focus"
+          : blockType === "versus_split" && leftPose === "digging"
+            ? "exhausted"
+            : leftPose === "sitting_anxious"
+              ? "thinking"
+              : leftPose;
+    const endRightPose: StickmanPose =
+      blockType === "crowd_breakout" ? "sprinting" : rightPose;
+
+    const cameraFraming: StickmanCameraFraming =
+      blockType === "cliff_climb"
+        ? "tracking"
+        : blockType === "domino_chain" || blockType === "tunnel_focus"
+          ? "punch_in"
+          : blockType === "crowd_breakout"
+            ? "wide"
+            : idx % 4 === 2
+              ? "close_up"
+              : "medium";
+    const leftMood: StickmanMood =
+      leftPose === "sitting_anxious" || leftPose === "thinking"
+        ? "anxious"
+        : leftPose === "lying_bed"
+          ? "sleepy"
+          : leftPose === "digging" || leftPose === "lifting"
+            ? "strain"
+            : "focused";
+    const rightMood: StickmanMood =
+      rightPose === "lifting" || rightPose === "sprinting" ? "triumph" : "focused";
+    const pivotPhrase = scene.animation?.triggerPhrase || extractAnchorPhraseFromText(spoken);
+
     return {
       sceneId: scene.id,
       blockType,
@@ -176,8 +241,15 @@ function pickDeterministicBlock(
         .slice(0, 4),
       leftLabel: contrast.leftLabel,
       rightLabel: contrast.rightLabel,
-      leftPose: blockType === "stacked_split" || blockType === "versus_split" ? contrast.leftPose : soloPose,
-      rightPose: blockType === "stacked_split" || blockType === "versus_split" ? contrast.rightPose : "standing_focus",
+      leftPose,
+      rightPose,
+      endLeftPose,
+      endRightPose,
+      pivotPhrase,
+      leftMood,
+      rightMood,
+      cameraFraming,
+      actionIntensity: blockType === "cliff_climb" || blockType === "domino_chain" ? 1.2 : 1,
       environment: contrast.environment,
       metricLabel: contrast.metricLabel,
       calloutTag: contrast.calloutTag,
@@ -272,12 +344,12 @@ export async function enrichPropsForHyperframes(params: {
 
     const isStickman = activeTheme === "stickman_mentality";
     const blockGuide = isStickman
-      ? "USA EXCLUSIVAMENTE blockType de Stickman Mentality fieles al GUION Y TEMA REAL (nunca inventes alarmas ni camas si el guion habla de dinero, estudio, historia u otro tema): stacked_split (contraste arriba vs abajo en environment='bedroom'|'desk'|'gym'|'finance'|'social'|'track', con leftLabel/rightLabel y metricLabel sacados literalmente de la frase; incluye topBubble/calloutTag/counterSteps solo si la escena tiene diálogo interno o repeticiones), versus_split (comparación lado a lado), iceberg_roots (progreso invisible/raíces), cliff_climb (peldaños con 3-4 bullets literales de esa frase), spotlight_desk (plano individual bajo foco cálido). Poses válidas: lying_bed, reaching_alarm, drinking_water, digging, typing, lifting, climbing, sprinting, sitting_anxious, standing_focus, watching."
+      ? "USA EXCLUSIVAMENTE blockType de Stickman Mentality fieles al GUION Y TEMA REAL (nunca inventes alarmas ni camas si el guion habla de dinero, estudio, historia u otro tema): stacked_split (contraste arriba vs abajo en environment='bedroom'|'desk'|'gym'|'finance'|'social'|'track', con leftLabel/rightLabel y metricLabel sacados literalmente de la frase; incluye topBubble/calloutTag/counterSteps solo si hay diálogo interno o repeticiones), versus_split (duelo lado a lado), iceberg_roots (progreso invisible/raíces), cliff_climb (escalada con 3-4 bullets literales), domino_chain (efecto compuesto/dominó), crowd_breakout (romper la fila de la multitud), scale_balance (balanza de decisiones/sacrificio), tunnel_focus (eliminar distracciones en túnel de foco), spotlight_desk (plano individual). COREOGRAFÍA OBLIGATORIA EN CADA ESCENA: define leftPose/rightPose (inicio), endLeftPose/endRightPose (después del giro de la frase), pivotPhrase (1-3 palabras EXACTAS sacadas de spokenText donde cambia la postura o golpea la cámara), leftMood/rightMood ('neutral'|'anxious'|'focused'|'strain'|'triumph'|'sleepy'), cameraFraming ('wide'|'medium'|'close_up'|'punch_in'|'tracking'|'low_angle') y actionIntensity (0.7..1.6). Poses válidas: lying_bed, reaching_alarm, drinking_water, digging, typing, lifting, climbing, sprinting, sitting_anxious, standing_focus, watching, thinking, celebrating, exhausted, walking, pushing_domino, balancing."
       : "REGLA DE FIDELIDAD AL GUION Y CONTEXTO: cuando hasSvg=true usa 'svg_stage_beat' o 'evidence_board' para NO perder la ilustración SVG del guion; cuando infographicData/cifras tenga valores reales usa 'animated_counter' o 'stat_callout'; para comparaciones o pasos usa 'timeline_steps'/'ui_feature_card'; para clips reales usa 'broll_split'. Extrae titulares, kickers, métricas y bullets estrictamente de spokenText y calloutBadge.";
 
     const { data } = await generateStructuredJson({
       systemPrompt: isStickman
-        ? "Eres director visual de videos Stickman Mentality (noir minimalista oscuro, personajes 2.5D blancos, conos cálidos y metáforas visuales). Adapta el entorno, etiquetas, métricas y globos 100% al tema y frase exacta de cada escena, sin meter clichés ajenos al guion."
+        ? "Eres director de animación y coreografía cinematográfica Stickman Mentality (noir oscuro, personajes articulados 2.5D con cinemática inversa, planos dinámicos y arcos de actuación sincronizados a la voz). Adapta metáfora, poses iniciales/finales, pivotPhrase exacto, estado emocional y encuadre de cámara al significado real de cada frase."
         : "Eres director de motion graphics editorial en HyperFrames (GSAP). Diseña cada escena respetando literalmente el tema, las entidades, los datos y la ilustración de cada frase del guion.",
       userPrompt: `Tema: ${params.props.title}\nEstilo visual activo: ${activeTheme}\nFormato: ${params.config.aspectRatio}\nGuion: ${params.scriptText.slice(0, 3000)}\nEscenas JSON:\n${JSON.stringify(sceneInputs)}\n\nDevuelve un array scenes con exactamente ${sceneInputs.length} elementos usando sceneId idénticos. ${blockGuide}`,
       schema: DirectorPlanSchema,

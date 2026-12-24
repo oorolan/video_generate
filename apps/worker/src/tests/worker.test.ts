@@ -2664,3 +2664,88 @@ test("enrichPropsForHyperframes adapts Stickman environment and labels to financ
   assert.equal(enriched.hyperframesPlan?.[0]?.calloutTag, undefined);
   assert.equal(enriched.hyperframesPlan?.[1]?.environment, "social");
 });
+
+test("Stickman Phase 2-3: director maps acting beats/new metaphors and sfxSynthesizer emits diegetic action audio", async () => {
+  const { enrichPropsForHyperframes } = await import("../hyperframes/director.js");
+  const cfg = ProjectConfigSchema.parse({ hyperframesTheme: "stickman_mentality" });
+
+  const enriched = await enrichPropsForHyperframes({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Efecto Compuesto y Enfoque",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 270,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: cfg.subtitleStyle,
+      words: [
+        { word: "Empuja", startMs: 100, endMs: 450 },
+        { word: "el", startMs: 470, endMs: 600 },
+        { word: "primer", startMs: 620, endMs: 1000 },
+        { word: "dominó", startMs: 1020, endMs: 1500 },
+        { word: "hoy.", startMs: 1520, endMs: 1950 },
+      ],
+      scenes: [
+        {
+          id: "ph2-1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Empuja el primer dominó hoy para activar el efecto compuesto.",
+        },
+        {
+          id: "ph2-2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Mientras la multitud camina en fila tú puedes romper el patrón.",
+        },
+        {
+          id: "ph2-3",
+          startFrame: 180,
+          endFrame: 270,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Entra en tu túnel de foco absoluto ignorando distracciones.",
+        },
+      ],
+    },
+    config: cfg,
+    scriptText: "Efecto compuesto, multitud y túnel de foco.",
+  });
+
+  assert.equal(enriched.hyperframesPlan?.[0]?.blockType, "domino_chain");
+  assert.equal(enriched.hyperframesPlan?.[0]?.leftPose, "pushing_domino");
+  assert.equal(enriched.hyperframesPlan?.[0]?.endLeftPose, "celebrating");
+  assert.ok(enriched.hyperframesPlan?.[0]?.pivotPhrase);
+  assert.equal(enriched.hyperframesPlan?.[0]?.cameraFraming, "punch_in");
+
+  assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "crowd_breakout");
+  assert.equal(enriched.hyperframesPlan?.[1]?.endRightPose, "sprinting");
+  assert.equal(enriched.hyperframesPlan?.[2]?.blockType, "tunnel_focus");
+
+  const wav = synthesizeSceneSfxWav(enriched);
+  assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
+  let maxAbsSample = 0;
+  for (let off = 44; off < wav.length - 1; off += 2) {
+    const val = Math.abs(wav.readInt16LE(off));
+    if (val > maxAbsSample) maxAbsSample = val;
+  }
+  assert.ok(maxAbsSample > 1500, `Expected audible Stickman diegetic SFX, got peak=${maxAbsSample}`);
+});

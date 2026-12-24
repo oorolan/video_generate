@@ -114,6 +114,66 @@ export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
     }
   };
 
+  const emitShovelDig = (startSample: number, gain = 0.22) => {
+    const len = Math.floor(0.18 * sr);
+    for (let j = 0; j < len; j++) {
+      const t = j / sr;
+      const crunch = noise() * Math.exp(-t * 24) * 0.7;
+      const thud = Math.sin(2 * Math.PI * (140 - 420 * t) * t) * Math.exp(-t * 28) * 0.55;
+      add(startSample + j, (crunch + thud) * gain, 0);
+    }
+  };
+
+  const emitKeystrokeBursts = (startSec: number, endSec: number, gain = 0.12) => {
+    for (let ts = startSec + 0.18; ts < endSec - 0.12; ts += 0.16) {
+      const s0 = Math.floor(ts * sr);
+      const len = Math.floor(0.032 * sr);
+      const pan = ((Math.round(ts * 10) % 5) - 2) * 0.12;
+      for (let j = 0; j < len; j++) {
+        const t = j / sr;
+        const click = Math.sin(2 * Math.PI * 1850 * t) * Math.exp(-t * 140) * 0.45 + noise() * Math.exp(-t * 110) * 0.55;
+        add(s0 + j, click * gain, pan);
+      }
+    }
+  };
+
+  const emitAlarmRing = (startSec: number, stopSec: number, gain = 0.16) => {
+    for (let ts = startSec + 0.08; ts < stopSec; ts += 0.34) {
+      const s0 = Math.floor(ts * sr);
+      const len = Math.floor(0.18 * sr);
+      for (let j = 0; j < len; j++) {
+        const t = j / sr;
+        const ring =
+          (Math.sin(2 * Math.PI * 1560 * t) + 0.7 * Math.sin(2 * Math.PI * 2093 * t)) *
+          Math.exp(-t * 12) *
+          (0.65 + 0.35 * Math.sin(2 * Math.PI * 26 * t));
+        add(s0 + j, ring * gain, -0.25);
+      }
+    }
+  };
+
+  const emitWaterDrop = (startSample: number, gain = 0.15) => {
+    const len = Math.floor(0.09 * sr);
+    for (let j = 0; j < len; j++) {
+      const t = j / sr;
+      const freq = 580 + 780 * Math.min(1, t * 14);
+      add(startSample + j, Math.sin(2 * Math.PI * freq * t) * Math.exp(-t * 42) * gain, 0.12);
+    }
+  };
+
+  const emitDominoCascades = (startSec: number, count = 5, gain = 0.22) => {
+    for (let d = 0; d < count; d++) {
+      const s0 = Math.floor((startSec + d * 0.22) * sr);
+      const len = Math.floor(0.075 * sr);
+      const f = 520 + d * 95;
+      for (let j = 0; j < len; j++) {
+        const t = j / sr;
+        const tap = Math.sin(2 * Math.PI * f * t) * Math.exp(-t * 68) + noise() * Math.exp(-t * 95) * 0.35;
+        add(s0 + j, tap * gain, -0.35 + d * 0.18);
+      }
+    }
+  };
+
   let lpWind = 0;
   const alphaWind = 1 - Math.exp((-2 * Math.PI * 520) / sr);
 
@@ -229,6 +289,66 @@ export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
       else if (anim.sfxCue === "vineBoom") emitBoom(cueSample, 0.72);
       else if (anim.sfxCue === "whip") emitWhip(cueSample, 0.24);
       else emitWhoosh(cueSample, 1, 0.18);
+    }
+
+    // Phase 3: Diegetic Stickman Mentality SFX aligned with pose cycles & spoken pivotPhrase
+    if (props.hyperframesTheme === "stickman_mentality") {
+      const planSpec = props.hyperframesPlan?.find((p) => p.sceneId === sc.id);
+      if (planSpec) {
+        const pivotLocalFrame = resolvePhraseTriggerFrame({
+          words: props.words ?? [],
+          sceneStartMs,
+          sceneEndMs,
+          triggerPhrase: planSpec.pivotPhrase ?? anim?.triggerPhrase,
+          fps,
+          defaultDelayFrames: Math.round(sceneFrames * 0.42),
+        });
+        const pivotSec = tStart + pivotLocalFrame / fps;
+        const pivotSample = Math.max(0, Math.min(N - 1, Math.round(pivotSec * sr)));
+
+        const poses = [
+          planSpec.leftPose,
+          planSpec.rightPose,
+          planSpec.endLeftPose,
+          planSpec.endRightPose,
+        ].filter(Boolean);
+
+        if (planSpec.blockType === "domino_chain") {
+          emitDominoCascades(tStart + Math.max(0.15, (pivotSec - tStart) * 0.45), 5, 0.22);
+        }
+        if (planSpec.blockType === "iceberg_roots") {
+          for (let tw = tStart + 0.2; tw < tEnd - 0.15; tw += 0.48) {
+            emitWaterDrop(Math.floor(tw * sr), 0.14);
+          }
+          emitDing(pivotSample, true, 0.2);
+        }
+        if (planSpec.environment === "bedroom" && (poses.includes("lying_bed") || poses.includes("reaching_alarm"))) {
+          emitAlarmRing(tStart, Math.min(tEnd - 0.1, pivotSec), 0.14);
+        }
+        if (poses.includes("digging")) {
+          for (let td = tStart + 0.22; td < tEnd - 0.2; td += 0.85) {
+            emitShovelDig(Math.floor(td * sr), 0.2);
+          }
+        }
+        if (poses.includes("typing")) {
+          emitKeystrokeBursts(tStart, tEnd, 0.11);
+        }
+        if (poses.includes("sprinting") || poses.includes("walking") || planSpec.blockType === "crowd_breakout") {
+          const fast = poses.includes("sprinting");
+          emitSteps(tStart + 0.1, tEnd - 0.08, fast ? 0.28 : 0.48, fast ? 0.24 : 0.15);
+        }
+        if (poses.includes("lifting")) {
+          emitBoom(Math.min(N - 1, i0 + Math.floor(0.45 * sr)), 0.35);
+          emitDing(pivotSample, true, 0.18);
+        }
+        if (planSpec.pivotPhrase) {
+          if (planSpec.endLeftPose === "celebrating" || planSpec.endRightPose === "sprinting" || planSpec.rightMood === "triumph") {
+            emitDing(pivotSample, true, 0.2);
+          } else {
+            emitWhoosh(pivotSample, 1, 0.16);
+          }
+        }
+      }
     }
   }
 

@@ -6,8 +6,8 @@ import type {
   RemotionVideoProps,
   WordTiming,
 } from "./schemas.js";
-import { resolvePhraseTriggerFrame } from "./speechSync.js";
-import { renderStickmanCompositionHtml } from "./stickmanRig.js";
+import { extractAnchorPhraseFromText, resolvePhraseTriggerFrame } from "./speechSync.js";
+import { renderStickmanCompositionHtml, renderStickmanRuntimeJs } from "./stickmanRig.js";
 import { sanitizeVectorSvg } from "./svg.js";
 
 export interface HyperframesTextBox {
@@ -114,12 +114,30 @@ function inferDefaultSpec(
     let blockType: HyperframesBlockType = "spotlight_desk";
     if (/\b(vs\.?|contra|iniciador|terminador|motivaci[oó]n|disciplina|perfeccionista|acci[oó]n|sobrepens|overthink|doer|ejecutor|alarma|despertar|antes|despu[eé]s)\b/i.test(rawSpoken)) {
       blockType = "stacked_split";
+    } else if (/\b(domin[oó]|efecto compuesto|cadena|peque[nñ]a acci[oó]n|bola de nieve)\b/i.test(rawSpoken)) {
+      blockType = "domino_chain";
+    } else if (/\b(multitud|masa|reban[oó]|todo el mundo|mayoria|mayor[ií]a|romper|destacar|sobresalir)\b/i.test(rawSpoken) && !/\bescal/i.test(rawSpoken)) {
+      blockType = "crowd_breakout";
+    } else if (/\b(balanza|placer inmediato|recompensa|sacrificio|equilibrio|costo|beneficio)\b/i.test(rawSpoken)) {
+      blockType = "scale_balance";
+    } else if (/\b(t[uú]nel|foco|concentraci[oó]n|ruido|distracci[oó]n|enfoque absoluto)\b/i.test(rawSpoken)) {
+      blockType = "tunnel_focus";
     } else if (/\b(ra[ií]ces?|bamb[uú]|invisible|subterr[aá]ne|paciencia|proceso|nada pasa|tiempo)\b/i.test(rawSpoken)) {
       blockType = "iceberg_roots";
     } else if (/\b(cima|escalar|acantilado|[eé]xito|multitud|meta|pelda[nñ]o|subir|bandera)\b/i.test(rawSpoken)) {
       blockType = "cliff_climb";
     } else {
-      const cycle: HyperframesBlockType[] = ["stacked_split", "versus_split", "iceberg_roots", "cliff_climb", "spotlight_desk"];
+      const cycle: HyperframesBlockType[] = [
+        "stacked_split",
+        "versus_split",
+        "iceberg_roots",
+        "cliff_climb",
+        "domino_chain",
+        "crowd_breakout",
+        "scale_balance",
+        "tunnel_focus",
+        "spotlight_desk",
+      ];
       blockType = cycle[index % cycle.length]!;
     }
     const useBedroom = /\b(alarma|dormir|cama|despertar|posponer|snooze|ma[nñ]ana)\b/i.test(rawSpoken);
@@ -135,6 +153,7 @@ function inferDefaultSpec(
           : useGym
             ? "gym"
             : "desk";
+    const pivotPhrase = scene.animation?.triggerPhrase || extractAnchorPhraseFromText(rawSpoken);
     return {
       sceneId: scene.id,
       blockType,
@@ -154,8 +173,52 @@ function inferDefaultSpec(
       metricLabel: useFinance ? "RIESGO" : "TENSIÓN",
       calloutTag: useBedroom ? "POSPONER" : undefined,
       counterSteps: useBedroom ? ["×1", "×2", "×3", "×4", "×5"] : undefined,
-      leftPose: blockType === "stacked_split" ? (useBedroom ? "lying_bed" : "sitting_anxious") : blockType === "versus_split" ? "digging" : "standing_focus",
-      rightPose: blockType === "stacked_split" ? (useBedroom ? "drinking_water" : useGym ? "lifting" : "standing_focus") : blockType === "versus_split" ? "digging" : "standing_focus",
+      pivotPhrase,
+      cameraFraming:
+        blockType === "cliff_climb"
+          ? "tracking"
+          : blockType === "tunnel_focus" || blockType === "domino_chain"
+            ? "punch_in"
+            : index % 4 === 2
+              ? "close_up"
+              : "medium",
+      actionIntensity: 1,
+      leftPose:
+        blockType === "stacked_split"
+          ? useBedroom
+            ? "lying_bed"
+            : "sitting_anxious"
+          : blockType === "versus_split"
+            ? "digging"
+            : blockType === "domino_chain"
+              ? "pushing_domino"
+              : blockType === "scale_balance"
+                ? "balancing"
+                : blockType === "tunnel_focus"
+                  ? "walking"
+                  : "standing_focus",
+      rightPose:
+        blockType === "stacked_split"
+          ? useBedroom
+            ? "drinking_water"
+            : useGym
+              ? "lifting"
+              : "standing_focus"
+          : blockType === "versus_split"
+            ? "digging"
+            : blockType === "crowd_breakout"
+              ? "standing_focus"
+              : "standing_focus",
+      endLeftPose:
+        blockType === "domino_chain" || blockType === "scale_balance"
+          ? "celebrating"
+          : blockType === "tunnel_focus"
+            ? "standing_focus"
+            : blockType === "versus_split"
+              ? "exhausted"
+              : undefined,
+      endRightPose:
+        blockType === "crowd_breakout" ? "sprinting" : undefined,
     };
   }
 
@@ -374,6 +437,10 @@ function renderBlockMarkup(
     case "iceberg_roots":
     case "cliff_climb":
     case "spotlight_desk":
+    case "domino_chain":
+    case "crowd_breakout":
+    case "scale_balance":
+    case "tunnel_focus":
       inner = renderStickmanCompositionHtml(spec, kicker, headline);
       break;
 
@@ -1081,27 +1148,41 @@ export function renderHyperframesHtmlDocument(
   (function () {
     var DURATION = ${durationSec};
     var SCENES = ${safeJsonForScript(
-      timelineSpecs.map((s) => ({
-        sceneId: s.sceneId,
-        startSec: s.startSec,
-        durationSec: s.durationSec,
-        cues: (s.scene.animation?.svgCueReveals ?? []).map((cue) => {
-          const triggerFrame = resolvePhraseTriggerFrame({
-            words: props.words ?? [],
-            triggerPhrase: cue.phrase,
-            sceneStartMs: s.startSec * 1000,
-            sceneEndMs: s.endSec * 1000,
-            fps,
-            defaultDelayFrames: Math.round((cue.defaultRatio ?? 0.35) * s.durationSec * fps),
-          });
-          return {
-            cueId: cue.cueId,
-            atSec: Number((s.startSec + triggerFrame / fps).toFixed(3)),
-          };
-        }),
-      })),
+      timelineSpecs.map((s) => {
+        const pivotPhrase = s.spec.pivotPhrase || s.scene.animation?.triggerPhrase;
+        const pivotFrame = resolvePhraseTriggerFrame({
+          words: props.words ?? [],
+          triggerPhrase: pivotPhrase,
+          sceneStartMs: s.startSec * 1000,
+          sceneEndMs: s.endSec * 1000,
+          fps,
+          defaultDelayFrames: Math.round(0.42 * s.durationSec * fps),
+        });
+        return {
+          sceneId: s.sceneId,
+          startSec: s.startSec,
+          durationSec: s.durationSec,
+          pivotSec: Number((s.startSec + pivotFrame / fps).toFixed(3)),
+          cameraFraming: s.spec.cameraFraming ?? "medium",
+          cues: (s.scene.animation?.svgCueReveals ?? []).map((cue) => {
+            const triggerFrame = resolvePhraseTriggerFrame({
+              words: props.words ?? [],
+              triggerPhrase: cue.phrase,
+              sceneStartMs: s.startSec * 1000,
+              sceneEndMs: s.endSec * 1000,
+              fps,
+              defaultDelayFrames: Math.round((cue.defaultRatio ?? 0.35) * s.durationSec * fps),
+            });
+            return {
+              cueId: cue.cueId,
+              atSec: Number((s.startSec + triggerFrame / fps).toFixed(3)),
+            };
+          }),
+        };
+      }),
     )};
     var WORDS = ${safeJsonForScript(captionWords)};
+${renderStickmanRuntimeJs()}
 
     window.__timelines = window.__timelines || {};
     var master = window.gsap ? window.gsap.timeline({ paused: true }) : null;
@@ -1149,9 +1230,14 @@ export function renderHyperframesHtmlDocument(
           );
         }
 
+        var hasStickActors = setupStickmanScene(master, el, entry, st, dur);
+
         var parts = el.querySelectorAll('[data-role="part"]');
         parts.forEach(function (partEl, idx) {
           var joint = partEl.getAttribute("data-joint") || "";
+          if (hasStickActors && joint !== "roots" && joint !== "bamboo") {
+            return;
+          }
           var halfCycle = Math.min(1.15, Math.max(0.38, dur / 3.5));
           if (joint === "roots") {
             master.fromTo(

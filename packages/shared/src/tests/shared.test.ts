@@ -896,3 +896,181 @@ test("Stickman Mentality theme and blocks compile with articulated joints and re
   assert.ok(financeDoc.html.includes("SOLO UN GUSTO"));
   assert.ok(!financeDoc.html.includes("POSPONER"));
 });
+
+test("Stickman Phase 1-2: 2-bone IK hits target coordinates accurately and all 9 Stickman metaphors compile valid JS/GSAP choreography", async () => {
+  const {
+    StickmanPoseSchema,
+    HyperframesBlockTypeSchema,
+    renderHyperframesHtmlDocument,
+    solveTwoBoneIK,
+  } = await import("../index.js");
+
+  // 1. Verify 2-bone IK forward kinematics reaches target within 0.5px
+  const L1 = 24;
+  const L2 = 22;
+  for (const [tx, ty] of [
+    [22, 18],
+    [-16, 26],
+    [0, 44],
+    [30, -10],
+  ] as const) {
+    const ik = solveTwoBoneIK({ targetX: tx, targetY: ty, len1: L1, len2: L2, bendDir: 1 });
+    const a1 = (ik.upperDeg * Math.PI) / 180;
+    const a2 = ((ik.upperDeg + ik.lowerDeg) * Math.PI) / 180;
+    const endX = -L1 * Math.sin(a1) - L2 * Math.sin(a2);
+    const endY = L1 * Math.cos(a1) + L2 * Math.cos(a2);
+    assert.ok(Math.hypot(endX - tx, endY - ty) < 0.5, `IK miss for (${tx},${ty}): (${endX},${endY})`);
+  }
+
+  // 2. Verify new poses & 4 new metaphors parse cleanly
+  for (const p of ["thinking", "celebrating", "exhausted", "walking", "pushing_domino", "balancing"]) {
+    assert.equal(StickmanPoseSchema.parse(p), p);
+  }
+  for (const b of ["domino_chain", "crowd_breakout", "scale_balance", "tunnel_focus"]) {
+    assert.equal(HyperframesBlockTypeSchema.parse(b), b);
+  }
+
+  // 3. Verify compiled HTML contains articulated forearms/shins/face, camera rig, pivotSec from WORDS, and syntactically valid JS
+  const doc = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Efecto Compuesto",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 360,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [
+        { word: "Empuja", startMs: 200, endMs: 650 },
+        { word: "una", startMs: 660, endMs: 900 },
+        { word: "ficha", startMs: 920, endMs: 1400 },
+        { word: "hoy.", startMs: 1420, endMs: 1900 },
+      ],
+      scenes: [
+        {
+          id: "m-1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Empuja una ficha hoy.",
+        },
+        {
+          id: "m-2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Sal de la multitud gris.",
+        },
+        {
+          id: "m-3",
+          startFrame: 180,
+          endFrame: 270,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Balanza entre placer y recompensa.",
+        },
+        {
+          id: "m-4",
+          startFrame: 270,
+          endFrame: 360,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#050608", "#111216"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Túnel de enfoque total.",
+        },
+      ],
+      hyperframesPlan: [
+        {
+          sceneId: "m-1",
+          blockType: "domino_chain",
+          headline: "Efecto Dominó",
+          leftPose: "pushing_domino",
+          endLeftPose: "celebrating",
+          pivotPhrase: "ficha hoy",
+          leftMood: "focused",
+          rightMood: "triumph",
+          cameraFraming: "punch_in",
+          actionIntensity: 1.25,
+          accentColor: "#22D3EE",
+          metrics: [],
+          bullets: ["DÍA 1", "DÍA 7", "DÍA 30"],
+        },
+        {
+          sceneId: "m-2",
+          blockType: "crowd_breakout",
+          headline: "Rompe la fila",
+          leftLabel: "MULTITUD",
+          rightLabel: "TÚ",
+          cameraFraming: "wide",
+          accentColor: "#22D3EE",
+          metrics: [],
+          bullets: [],
+        },
+        {
+          sceneId: "m-3",
+          blockType: "scale_balance",
+          headline: "Placer vs Valor",
+          leftLabel: "DOPAMINA",
+          rightLabel: "FUTURO",
+          cameraFraming: "medium",
+          accentColor: "#FACC15",
+          metrics: [],
+          bullets: [],
+        },
+        {
+          sceneId: "m-4",
+          blockType: "tunnel_focus",
+          headline: "Foco Total",
+          cameraFraming: "tracking",
+          accentColor: "#22D3EE",
+          metrics: [],
+          bullets: ["NOTIFICACIONES", "DUDAS", "EXCUSAS"],
+        },
+      ],
+    },
+  });
+
+  assert.ok(doc.html.includes('data-stick-actor="true"'));
+  assert.ok(doc.html.includes('data-joint="forearm_l"'));
+  assert.ok(doc.html.includes('data-joint="shin_l"'));
+  assert.ok(doc.html.includes('data-joint="face"'));
+  assert.ok(doc.html.includes('data-hf-camera="true"'));
+  assert.ok(doc.html.includes("hf-domino-piece"));
+  assert.ok(doc.html.includes("hf-scale-beam"));
+  assert.ok(doc.html.includes("hf-tunnel-ring"));
+  assert.match(doc.html, /"pivotSec":0\.9\d*/);
+
+  // Validate compiled inline <script> parses cleanly as valid JS
+  const scriptMatches = Array.from(doc.html.matchAll(/<script>([\s\S]*?)<\/script>/g));
+  assert.ok(scriptMatches.length >= 1);
+  const inlineJs = scriptMatches[scriptMatches.length - 1]![1]!;
+  assert.doesNotThrow(() => new Function(inlineJs));
+});

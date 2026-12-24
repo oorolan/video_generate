@@ -788,8 +788,34 @@ export const StickmanPoseSchema = z.enum([
   "lying_bed",
   "reaching_alarm",
   "drinking_water",
+  "thinking",
+  "celebrating",
+  "exhausted",
+  "walking",
+  "pushing_domino",
+  "balancing",
 ]);
 export type StickmanPose = z.infer<typeof StickmanPoseSchema>;
+
+export const StickmanMoodSchema = z.enum([
+  "neutral",
+  "anxious",
+  "focused",
+  "strain",
+  "triumph",
+  "sleepy",
+]);
+export type StickmanMood = z.infer<typeof StickmanMoodSchema>;
+
+export const StickmanCameraFramingSchema = z.enum([
+  "wide",
+  "medium",
+  "close_up",
+  "punch_in",
+  "tracking",
+  "low_angle",
+]);
+export type StickmanCameraFraming = z.infer<typeof StickmanCameraFramingSchema>;
 
 export const StickmanEnvironmentSchema = z.enum([
   "bedroom",
@@ -818,6 +844,10 @@ export const HyperframesBlockTypeSchema = z.enum([
   "iceberg_roots",
   "cliff_climb",
   "spotlight_desk",
+  "domino_chain",
+  "crowd_breakout",
+  "scale_balance",
+  "tunnel_focus",
 ]);
 export type HyperframesBlockType = z.infer<typeof HyperframesBlockTypeSchema>;
 
@@ -840,6 +870,13 @@ export const HyperframesSceneSpecSchema = z.object({
   rightLabel: z.string().max(40).optional(),
   leftPose: StickmanPoseSchema.optional(),
   rightPose: StickmanPoseSchema.optional(),
+  endLeftPose: StickmanPoseSchema.optional(),
+  endRightPose: StickmanPoseSchema.optional(),
+  pivotPhrase: z.string().max(48).optional(),
+  leftMood: StickmanMoodSchema.optional(),
+  rightMood: StickmanMoodSchema.optional(),
+  cameraFraming: StickmanCameraFramingSchema.optional(),
+  actionIntensity: z.number().min(0.3).max(2.0).optional(),
   anchorWord: z.string().max(32).optional(),
   metricLabel: z.string().max(24).optional(),
   calloutTag: z.string().max(28).optional(),
