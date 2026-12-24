@@ -179,7 +179,7 @@ export function buildTimelineFromNarrationOnly(params: {
   scenes: ScenePlanItem[];
   sceneAssets: ResolvedSceneAsset[];
 } {
-  const targetCount = Math.max(4, Math.min(20, Math.round(params.durationSec / 14)));
+  const targetCount = Math.max(4, Math.min(100, Math.round(params.durationSec / 14)));
   const windows =
     params.words.length >= 6
       ? buildSpokenSentenceWindows(params.words, targetCount, params.durationSec)
@@ -234,6 +234,19 @@ export function pickCandidateSceneIndices(total: number, maxSlots = 18): number[
   return out;
 }
 
+/**
+ * Splits custom_media B-roll candidate slots into chunks of at most `maxPerChunk`
+ * so long-form 30-100 scene videos never hit output truncation during Gemini planning.
+ */
+export function chunkBrollSlots<T>(items: T[], maxPerChunk = 18): T[][] {
+  const size = Math.max(1, Math.floor(maxPerChunk));
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
 export async function enrichCustomMediaScenes(params: {
   userId: string;
   projectId: string;
@@ -260,7 +273,7 @@ export async function enrichCustomMediaScenes(params: {
   const aspectRatio: ImageAspectRatio = params.config.aspectRatio;
   const geminiKey = getActiveUserKeys().geminiApiKey;
 
-  const candidateIndices = pickCandidateSceneIndices(params.scenes.length, 18);
+  const candidateIndices = pickCandidateSceneIndices(params.scenes.length, 100);
 
   const slotBriefs = candidateIndices.map((scIdx, slotIdx) => {
     const sc = params.scenes[scIdx]!;
@@ -279,45 +292,54 @@ export async function enrichCustomMediaScenes(params: {
 
   const decisions = new Map<number, SlotDecision>();
 
+  const slotChunks = chunkBrollSlots(slotBriefs, 18);
   if (geminiKey && slotBriefs.length > 0) {
-    try {
-      const targetGuidance =
-        mode === "pip_overlay"
-          ? `El usuario aparece en cámara/clips. Pon displayMode="pip" en todos los apoyos relevantes para mostrar tarjetas o fotos flotantes a un lado SIN cortar al hablante.`
-          : params.hasUserVisuals
-            ? `El usuario aparece en cámara/clips. Sé MUY SELECTIVO:
+    const targetGuidance =
+      mode === "pip_overlay"
+        ? `El usuario aparece en cámara/clips. Pon displayMode="pip" en todos los apoyos relevantes para mostrar tarjetas o fotos flotantes a un lado SIN cortar al hablante.`
+        : params.hasUserVisuals
+          ? `El usuario aparece en cámara/clips. Sé MUY SELECTIVO:
 - Usa "keep_as_is" cuando solo es charla general, saludo o relleno conversacional. ¡NO inventes fotos para frases genéricas!
 - Usa "web_image" (con displayMode="pip") o "web_video" (solo si hay video stock obvio) ÚNICAMENTE cuando el tramo mencione un sustantivo visual concreto: una persona famosa, cámara/marca concreta, app, ciudad, comida, objeto o tema específico (ej. "Casey Neistat", "Canon G5X camera", "Adobe Premiere Pro", "Leonardo DiCaprio", "Mexico City subway").
 - Usa "topic_card" o "stat_card" (preferiblemente displayMode="pip") cuando haya una PREGUNTA nueva (Q&A), cambio de tema, lista de cosas o dato interesante.`
-            : `No hay video del usuario (es un video narrado / blog): asigna "web_image", "web_video", "topic_card" o "stat_card" a cada tramo según lo que se explica.`;
+          : `No hay video del usuario (es un video narrado / blog): asigna "web_image", "web_video", "topic_card" o "stat_card" a cada tramo según lo que se explica.`;
 
-      const inlineParts: Array<{ mimeType: string; data: string; label?: string }> = [];
-      const visualSlotOrder: number[] = [];
-      for (const brief of slotBriefs) {
-        const b64 = params.keyframesBySceneIdx?.get(brief.sceneIndex);
-        if (b64 && inlineParts.length < 16) {
-          inlineParts.push({
-            mimeType: "image/jpeg",
-            data: b64,
-            label: `Fotograma slotIndex=${brief.sceneIndex} (${brief.startSec}s)`,
-          });
-          visualSlotOrder.push(brief.sceneIndex);
-        }
+    for (let start = 0; start < slotChunks.length; start += 2) {
+      if (params.shouldCancel && (await params.shouldCancel())) {
+        throw new Error("JOB_CANCELLED_BY_USER");
       }
+      const wave = slotChunks.slice(start, start + 2);
+      await Promise.all(
+        wave.map(async (chunkBriefs, offset) => {
+          const chunkIdx = start + offset;
+          try {
+            const inlineParts: Array<{ mimeType: string; data: string; label?: string }> = [];
+            const visualSlotOrder: number[] = [];
+            for (const brief of chunkBriefs) {
+              const b64 = params.keyframesBySceneIdx?.get(brief.sceneIndex);
+              if (b64 && inlineParts.length < 12) {
+                inlineParts.push({
+                  mimeType: "image/jpeg",
+                  data: b64,
+                  label: `Fotograma slotIndex=${brief.sceneIndex} (${brief.startSec}s)`,
+                });
+                visualSlotOrder.push(brief.sceneIndex);
+              }
+            }
 
-      const visualNote =
-        visualSlotOrder.length > 0
-          ? `
+            const visualNote =
+              visualSlotOrder.length > 0
+                ? `
 Se adjuntan ${visualSlotOrder.length} fotogramas reales del video en orden exacto para los slotIndex: [${visualSlotOrder.join(", ")}].
 Analiza cada fotograma:
 - subjectSide: "left", "center" o "right" según dónde esté el hablante/sujeto principal (para colocar PiP al lado OPUESTO sin tapar su rostro).
 - Si la toma ya muestra texto/gráfico en pantalla o plano muy cerrado, sé más conservador con tarjetas encima.
 - cameraEffect: usa "punch_in" para enfatizar frases clave/remates, "slow_zoom_in" para explicaciones o momentos íntimos, "slow_zoom_out" para cierres/transiciones, o "none". No pongas zoom en todos; alterna con criterio de editor profesional (~40-60% de los tramos).
 - sfxCue: usa "uiSwitch" al sacar "topic_card"/"stat_card", "whoosh" en cutaways o "punch_in" importantes, "ding" en datos/estadísticas, o "none".`
-          : "";
+                : "";
 
-      const { data } = await generateStructuredJson({
-        systemPrompt: `Eres el Director Editorial y Editor Jefe de VideoForge AI para YouTube largo y Vlogs.
+            const { data } = await generateStructuredJson({
+              systemPrompt: `Eres el Director Editorial y Editor Jefe de VideoForge AI para YouTube largo y Vlogs.
 PROHIBIDO buscar fotos absurdas usando palabras sueltas del habla coloquial (nunca busques "hola amigos", "poquito raro", "pero por hoy").
 ${targetGuidance}
 ${visualNote}
@@ -326,24 +348,28 @@ Reglas estrictas por campo:
 - preferEditorial: true SOLO si es un nombre propio real, personaje famoso, marca/producto específico o lugar real (Wikipedia). false para B-Roll genérico (Pexels/Pixabay/Openverse).
 - cardBadge / cardTitle / cardPoints: para "topic_card", "stat_card" o "pip", redacta un título editorial LIMPIO y completo en español (ej. badge="PREGUNTA #1", cardTitle="Lo más raro grabando en la calle", cardPoints=["Entrevista sorpresa", "Momento de tensión"]), NUNCA cortes frases literales a la mitad.
 - chapterTitle: título breve de capítulo (máx 42 chars) SOLO cuando arranca un tema nuevo (${params.config.generateChapters ? "ACTIVADO" : "desactivado"}).`,
-        userPrompt: `Tema: ${params.topic}
+              userPrompt: `Tema: ${params.topic}
+Bloque B-Roll ${chunkIdx + 1} de ${slotChunks.length}
 Instrucción del creador: ${params.config.narratorInstructions || ""}
 ${params.config.referenceContext ? `Contexto/Blog extraído:\n${params.config.referenceContext.slice(0, 4500)}` : ""}
 ${visualSlotOrder.length > 0 ? `Fotogramas reales adjuntos para slotIndex: [${visualSlotOrder.join(", ")}]\n` : ""}Tramos del video:
-${JSON.stringify(slotBriefs)}`,
-        schema: BrollSlotDecisionSchema,
-        inlineParts: inlineParts.length > 0 ? inlineParts : undefined,
-        timeoutMs: 75_000,
-        maxOutputTokens: 6144,
-      });
+${JSON.stringify(chunkBriefs)}`,
+              schema: BrollSlotDecisionSchema,
+              inlineParts: inlineParts.length > 0 ? inlineParts : undefined,
+              timeoutMs: 75_000,
+              maxOutputTokens: 8192,
+            });
 
-      for (const s of data.slots) {
-        decisions.set(s.slotIndex, s);
-      }
-    } catch (err) {
-      console.warn(
-        "[webBrollDirector] Gemini falló en planeación B-Roll; manteniendo clips originales sin inventar imágenes:",
-        err instanceof Error ? err.message : String(err),
+            for (const s of data.slots) {
+              decisions.set(s.slotIndex, s);
+            }
+          } catch (err) {
+            console.warn(
+              `[webBrollDirector] Gemini falló en bloque ${chunkIdx + 1}/${slotChunks.length}; manteniendo clips originales:`,
+              err instanceof Error ? err.message : String(err),
+            );
+          }
+        }),
       );
     }
   }

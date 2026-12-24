@@ -1627,24 +1627,28 @@ PROHIBIDO simplificar personas/animales/objetos en 1 triángulo, óvalo o rectá
         ? sanitizeVectorSvg(envRes.data.sceneBackgroundSvg, {
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
+            stripUiTextNoise: true,
           }) ?? undefined
         : undefined,
       mid: envRes?.data
         ? sanitizeVectorSvg(envRes.data.midgroundSvg, {
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
+            stripUiTextNoise: true,
           }) ?? undefined
         : undefined,
       fg: envRes?.data
         ? sanitizeVectorSvg(envRes.data.foregroundSvg, {
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid slice",
+            stripUiTextNoise: true,
           }) ?? undefined
         : undefined,
       subject: subRes?.data
         ? sanitizeVectorSvg(subRes.data.svgMarkup, {
             defaultViewBox: viewBox,
             preserveAspectRatio: "xMidYMid meet",
+            stripUiTextNoise: true,
           }) ?? undefined
         : undefined,
     });

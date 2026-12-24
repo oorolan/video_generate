@@ -38,6 +38,7 @@ import {
 import {
   buildEditorialVectorCard,
   buildTimelineFromNarrationOnly,
+  chunkBrollSlots,
   enrichCustomMediaScenes,
   pickCandidateSceneIndices,
 } from "../agents/webBrollDirectorAgent.js";
@@ -54,7 +55,10 @@ import {
 } from "../media/renderer.js";
 import { resolveFfmpegPath, resolveFfprobePath } from "../media/ffmpegPath.js";
 import { stageHyperframesProjectDir } from "../hyperframes/staging.js";
-import { enrichPropsForHyperframes } from "../hyperframes/director.js";
+import {
+  chunkDirectorSceneInputs,
+  enrichPropsForHyperframes,
+} from "../hyperframes/director.js";
 import {
   assertCompatibleHyperframesNodeVersion,
   buildHyperframesChildEnv,
@@ -2849,4 +2853,112 @@ test("scene planning scales up to 100 scenes with chunkSpokenWindows and rejects
   ).join("")}<text x="540" y="1700">¡Suscríbete!</text><animateTransform attributeName="transform" type="translate" values="0 0;0 -4;0 0" dur="3s" repeatCount="indefinite"/><animate attributeName="opacity" values="0.9;1;0.9" dur="2.5s" repeatCount="indefinite"/></svg>`;
   const ctaEval = evaluateMultiLayerSvgQuality({ bg: richBg, mid: richMid, subject: subscribeCtaSvg }, "9:16");
   assert.equal(ctaEval.ok, false);
+});
+
+test("HyperFrames director and web B-roll director scale consistently up to 100 scenes across styles", async () => {
+  // 1. Director chunking avoids 4096-token JSON truncation on 100-scene videos
+  const hundredInputs = Array.from({ length: 100 }, (_, i) => ({ sceneId: `sc-${i + 1}` }));
+  const directorChunks = chunkDirectorSceneInputs(hundredInputs, 14);
+  assert.equal(directorChunks.length, 8);
+  assert.equal(directorChunks.reduce((sum, c) => sum + c.length, 0), 100);
+
+  // 2. B-roll chunking & narration timeline scale cleanly beyond 20 up to 100 scenes
+  const brollChunks = chunkBrollSlots(hundredInputs.slice(0, 60), 18);
+  assert.equal(brollChunks.length, 4);
+  assert.equal(brollChunks.reduce((sum, c) => sum + c.length, 0), 60);
+
+  const longWords = Array.from({ length: 300 }, (_, i) => ({
+    word: `Palabra${i}`,
+    startMs: i * 5000,
+    endMs: i * 5000 + 4200,
+  }));
+  const scaledTimeline = buildTimelineFromNarrationOnly({
+    templateId: "narrative_scenes",
+    words: longWords,
+    durationSec: 1200,
+    narrationText: longWords.map((w) => w.word).join(" "),
+  });
+  assert.ok(scaledTimeline.scenes.length >= 60 && scaledTimeline.scenes.length <= 100);
+
+  // 3. Stickman and Cosmos produce full 100-scene & 60-scene plans without consecutive identical fallback blocks
+  const stickCfg = ProjectConfigSchema.parse({
+    productionMode: "short_auto",
+    hyperframesTheme: "stickman_mentality",
+  });
+  const baseScenes = Array.from({ length: 100 }, (_, i) => ({
+    id: `m100-${i + 1}`,
+    startFrame: i * 60,
+    endFrame: (i + 1) * 60,
+    assetType: "gradient" as const,
+    assetUrl: "",
+    fallbackColors: ["#050608", "#111216"] as [string, string],
+    transition: "fade" as const,
+    pixelEffect: false,
+    spokenText: `Observa cómo el hábito ${i + 1} transforma tu enfoque hoy.`,
+  }));
+  const stick100 = await enrichPropsForHyperframes({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "100 Escenas",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 6000,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: stickCfg.subtitleStyle,
+      words: [],
+      scenes: baseScenes,
+    },
+    config: stickCfg,
+    scriptText: "Disciplina constante en 100 bloques.",
+  });
+  assert.equal(stick100.hyperframesPlan?.length, 100);
+  for (let i = 1; i < stick100.hyperframesPlan!.length; i++) {
+    assert.notEqual(
+      stick100.hyperframesPlan![i]!.blockType,
+      stick100.hyperframesPlan![i - 1]!.blockType,
+      `Adjacent Stickman fallback scenes ${i - 1} and ${i} must vary blockType`,
+    );
+  }
+
+  const cosmosCfg = ProjectConfigSchema.parse({
+    productionMode: "short_auto",
+    hyperframesTheme: "cosmos_vector",
+  });
+  const cosmos60 = await enrichPropsForHyperframes({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "cosmos_vector",
+      title: "Cosmos 60 Escenas",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 3600,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: cosmosCfg.subtitleStyle,
+      words: [],
+      scenes: baseScenes.slice(0, 60).map((s, i) => ({
+        ...s,
+        id: `c60-${i + 1}`,
+        spokenText: `El planeta número ${i + 1} orbita la estrella central.`,
+      })),
+    },
+    config: cosmosCfg,
+    scriptText: "Exploración espacial de 60 bloques.",
+  });
+  assert.equal(cosmos60.hyperframesPlan?.length, 60);
+  for (let i = 1; i < cosmos60.hyperframesPlan!.length; i++) {
+    assert.notEqual(
+      cosmos60.hyperframesPlan![i]!.blockType,
+      cosmos60.hyperframesPlan![i - 1]!.blockType,
+      `Adjacent Cosmos fallback scenes ${i - 1} and ${i} must vary blockType`,
+    );
+  }
 });

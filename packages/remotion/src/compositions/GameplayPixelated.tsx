@@ -1,6 +1,6 @@
 import React from "react";
-import { AbsoluteFill, Audio, Img, OffthreadVideo } from "remotion";
-import type { RemotionVideoProps } from "@video-gen/shared";
+import { AbsoluteFill, Audio, Img, OffthreadVideo, Sequence } from "remotion";
+import type { RemotionSceneProp, RemotionVideoProps } from "@video-gen/shared";
 import { AnimatedCaptions } from "../components/AnimatedCaptions.js";
 import { AnimatedPixelGridFallback, PixelEffectLayer } from "../components/PixelEffectLayer.js";
 
@@ -8,37 +8,81 @@ function isVideoUrl(url: string): boolean {
   return /\.(mp4|webm|mov)(\?.*)?$/i.test(url);
 }
 
+const PixelMediaLayer: React.FC<{
+  mediaUrl?: string;
+  colors: [string, string];
+  pixelIntensity: number;
+}> = ({ mediaUrl, colors, pixelIntensity }) => {
+  const hasMedia = Boolean(mediaUrl && !mediaUrl.startsWith("gradient://"));
+  if (!hasMedia || !mediaUrl) {
+    return (
+      <AnimatedPixelGridFallback
+        colors={colors}
+        pixelIntensity={pixelIntensity}
+      />
+    );
+  }
+  return isVideoUrl(mediaUrl) ? (
+    <OffthreadVideo
+      src={mediaUrl}
+      muted
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        imageRendering: pixelIntensity > 0 ? "pixelated" : "auto",
+      }}
+    />
+  ) : (
+    <Img
+      src={mediaUrl}
+      style={{
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        imageRendering: pixelIntensity > 0 ? "pixelated" : "auto",
+      }}
+    />
+  );
+};
+
 export const GameplayPixelated: React.FC<RemotionVideoProps> = (props) => {
+  const uniqueSceneMedia = new Set(
+    props.scenes
+      .map((s) => s.assetUrl)
+      .filter((url) => Boolean(url && !url.startsWith("gradient://"))),
+  );
   const bgUrl = props.backgroundLoopUrl || props.scenes[0]?.assetUrl;
-  const hasMedia = Boolean(bgUrl && !bgUrl.startsWith("gradient://"));
+  const shouldSequenceScenes =
+    props.scenes.length > 1 &&
+    (uniqueSceneMedia.size > 1 || !props.backgroundLoopUrl);
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#020617" }}>
-      {hasMedia && bgUrl ? (
-        isVideoUrl(bgUrl) ? (
-          <OffthreadVideo
-            src={bgUrl}
-            muted
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              imageRendering: props.pixelIntensity > 0 ? "pixelated" : "auto",
-            }}
-          />
-        ) : (
-          <Img
-            src={bgUrl}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              imageRendering: props.pixelIntensity > 0 ? "pixelated" : "auto",
-            }}
-          />
-        )
+      {shouldSequenceScenes ? (
+        props.scenes.map((scene: RemotionSceneProp) => {
+          const durationInFrames = Math.max(1, scene.endFrame - scene.startFrame);
+          const sceneMedia =
+            scene.assetUrl && !scene.assetUrl.startsWith("gradient://")
+              ? scene.assetUrl
+              : props.backgroundLoopUrl;
+          return (
+            <Sequence
+              key={scene.id}
+              from={scene.startFrame}
+              durationInFrames={durationInFrames}
+            >
+              <PixelMediaLayer
+                mediaUrl={sceneMedia}
+                colors={scene.fallbackColors ?? ["#0f172a", "#4338ca"]}
+                pixelIntensity={scene.pixelEffect ? Math.max(4, props.pixelIntensity) : props.pixelIntensity}
+              />
+            </Sequence>
+          );
+        })
       ) : (
-        <AnimatedPixelGridFallback
+        <PixelMediaLayer
+          mediaUrl={bgUrl}
           colors={props.scenes[0]?.fallbackColors ?? ["#0f172a", "#4338ca"]}
           pixelIntensity={props.pixelIntensity}
         />

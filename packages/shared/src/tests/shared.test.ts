@@ -1080,3 +1080,117 @@ test("Stickman Phase 1-2: 2-bone IK hits target coordinates accurately and all 9
   assert.ok(cleanedArt && cleanedArt.includes("<circle"));
   assert.ok(!cleanedArt.includes("Suscríbete"));
 });
+
+test("renderHyperframesHtmlDocument compiles 100 Stickman Mentality scenes and 60 Cosmos/Blueprint scenes cleanly", async () => {
+  const { renderHyperframesHtmlDocument } = await import("../index.js");
+
+  const stickBlocks = [
+    "stacked_split",
+    "versus_split",
+    "iceberg_roots",
+    "cliff_climb",
+    "domino_chain",
+    "crowd_breakout",
+    "scale_balance",
+    "tunnel_focus",
+    "spotlight_desk",
+  ] as const;
+
+  const stickScenes = Array.from({ length: 100 }, (_, i) => ({
+    id: `stick-100-${i + 1}`,
+    startFrame: i * 90,
+    endFrame: (i + 1) * 90,
+    assetType: "gradient" as const,
+    assetUrl: "",
+    fallbackColors: ["#050608", "#111216"] as [string, string],
+    transition: "fade" as const,
+    pixelEffect: false,
+    spokenText: `Escena ${i + 1} de disciplina diaria`,
+  }));
+
+  const stickPlan = stickScenes.map((sc, i) => ({
+    sceneId: sc.id,
+    blockType: stickBlocks[i % stickBlocks.length]!,
+    headline: `Bloque ${i + 1}`,
+    leftPose: "sitting_anxious" as const,
+    endLeftPose: "celebrating" as const,
+    rightPose: "lifting" as const,
+    leftMood: "focused" as const,
+    rightMood: "triumph" as const,
+    cameraFraming: i % 2 === 0 ? ("punch_in" as const) : ("tracking" as const),
+    actionIntensity: 1.15,
+    accentColor: "#22D3EE",
+    metrics: [],
+    bullets: ["PASO A", "PASO B"],
+  }));
+
+  const stickDoc = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "100 Escenas Stickman",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 9000,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [],
+      scenes: stickScenes,
+      hyperframesPlan: stickPlan,
+    },
+  });
+
+  const sceneMatches = stickDoc.html.match(/<section[^>]*\bclass="hf-scene"/g) ?? [];
+  assert.equal(sceneMatches.length, 100);
+  const stickScripts = Array.from(stickDoc.html.matchAll(/<script>([\s\S]*?)<\/script>/g));
+  assert.ok(stickScripts.length >= 1);
+  assert.doesNotThrow(() => new Function(stickScripts[stickScripts.length - 1]![1]!));
+
+  const cosmosDoc = renderHyperframesHtmlDocument({
+    props: {
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "cosmos_vector",
+      title: "60 Escenas Cosmos",
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      durationInFrames: 5400,
+      musicVolume: 0.14,
+      sfxVolume: 0.28,
+      pixelIntensity: 0,
+      crtEffect: false,
+      subtitleStyle: {
+        fontFamily: "Inter, system-ui, sans-serif",
+        fontSize: 64,
+        highlightColor: "#FACC15",
+        textColor: "#FFFFFF",
+        strokeColor: "#000000",
+        backgroundColor: "rgba(0,0,0,0.45)",
+        position: "bottom",
+        wordsPerLine: 3,
+        uppercase: true,
+      },
+      words: [],
+      scenes: stickScenes.slice(0, 60).map((sc, i) => ({
+        ...sc,
+        id: `cosmos-${i + 1}`,
+      })),
+    },
+  });
+  const cosmosMatches = cosmosDoc.html.match(/<section[^>]*\bclass="hf-scene"/g) ?? [];
+  assert.equal(cosmosMatches.length, 60);
+});

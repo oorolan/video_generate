@@ -114,11 +114,33 @@ function inferStickmanContrast(spoken: string, title = ""): {
   };
 }
 
+/**
+ * Splits HyperFrames director scene payloads into bounded chunks so 40-100 scene
+ * plans never hit LLM structured-output token limits.
+ */
+export function chunkDirectorSceneInputs<T>(items: T[], maxPerChunk = 14): T[][] {
+  const safeSize = Math.max(1, Math.floor(maxPerChunk));
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += safeSize) {
+    chunks.push(items.slice(i, i + safeSize));
+  }
+  return chunks;
+}
+
+function summarizeDirectorScript(text: string, maxChars = 4200): string {
+  const clean = text.trim();
+  if (clean.length <= maxChars) return clean;
+  const head = Math.round(maxChars * 0.6);
+  const tail = Math.round(maxChars * 0.32);
+  return `${clean.slice(0, head)}\n[...]\n${clean.slice(-tail)}`;
+}
+
 function pickDeterministicBlock(
   scene: RemotionSceneProp,
   idx: number,
   theme?: HyperframesThemeId,
   projectTitle = "",
+  prevBlockType?: z.infer<typeof HyperframesBlockTypeSchema>,
 ): HyperframesSceneSpec {
   const spoken = (scene.spokenText || scene.overlayText || `Escena ${idx + 1}`).trim();
   const words = spoken.split(/\s+/).filter(Boolean);
@@ -159,7 +181,21 @@ function pickDeterministicBlock(
         "spotlight_desk",
         "versus_split",
       ];
-      blockType = cycle[idx % cycle.length]!;
+      let picked = cycle[idx % cycle.length]!;
+      if (prevBlockType && picked === prevBlockType) {
+        picked = cycle[(idx + 1) % cycle.length]!;
+      }
+      blockType = picked;
+    }
+    if (prevBlockType && blockType === prevBlockType && !/\b(alarma|dormir|cama|posponer|snooze|domin[oó]|multitud|t[uú]nel|cima)\b/i.test(spoken)) {
+      const altCycle: Array<z.infer<typeof HyperframesBlockTypeSchema>> = [
+        "versus_split",
+        "stacked_split",
+        "spotlight_desk",
+        "scale_balance",
+        "iceberg_roots",
+      ];
+      blockType = altCycle.find((b) => b !== prevBlockType) ?? blockType;
     }
     const contrast = inferStickmanContrast(spoken, projectTitle);
     const soloPose: StickmanPose =
@@ -274,6 +310,16 @@ function pickDeterministicBlock(
   } else if (idx % 4 === 3) {
     blockType = "quote_frame";
   }
+  if (!hasSvg && prevBlockType && blockType === prevBlockType) {
+    const editorialCycle: Array<z.infer<typeof HyperframesBlockTypeSchema>> = [
+      "typography_hero",
+      "ui_feature_card",
+      "timeline_steps",
+      "quote_frame",
+      "evidence_board",
+    ];
+    blockType = editorialCycle.find((b) => b !== prevBlockType) ?? blockType;
+  }
 
   const accentPalette = ["#38BDF8", "#FACC15", "#34D399", "#A78BFA"];
 
@@ -318,9 +364,13 @@ export async function enrichPropsForHyperframes(params: {
   }
 
   const activeTheme = params.config.hyperframesTheme ?? "editorial_glass";
-  const deterministicPlan = params.props.scenes.map((sc, idx) =>
-    pickDeterministicBlock(sc, idx, activeTheme, params.props.title),
-  );
+  const deterministicPlan: HyperframesSceneSpec[] = [];
+  for (let idx = 0; idx < params.props.scenes.length; idx++) {
+    const prevBlockType = idx > 0 ? deterministicPlan[idx - 1]?.blockType : undefined;
+    deterministicPlan.push(
+      pickDeterministicBlock(params.props.scenes[idx]!, idx, activeTheme, params.props.title, prevBlockType),
+    );
+  }
   const activeKeys = getActiveUserKeys();
   if (!activeKeys.geminiApiKey) {
     return {
@@ -329,54 +379,68 @@ export async function enrichPropsForHyperframes(params: {
     };
   }
 
-  try {
-    const sceneInputs = params.props.scenes.map((sc, idx) => ({
-      sceneId: sc.id,
-      index: idx,
-      spokenText: sc.spokenText || sc.overlayText || "",
-      narrativeIntent: sc.animation?.narrativeIntent,
-      calloutBadge: sc.animation?.calloutBadge,
-      infographicData: sc.animation?.infographicData,
-      entities: sc.animation?.entities?.map((e) => e.label),
-      hasMedia: Boolean(sc.assetUrl && (sc.assetType === "image" || sc.assetType === "video")),
-      hasSvg: Boolean(sc.animation?.svgMarkup),
-    }));
+  const sceneInputs = params.props.scenes.map((sc, idx) => ({
+    sceneId: sc.id,
+    index: idx,
+    spokenText: sc.spokenText || sc.overlayText || "",
+    narrativeIntent: sc.animation?.narrativeIntent,
+    calloutBadge: sc.animation?.calloutBadge,
+    infographicData: sc.animation?.infographicData,
+    entities: sc.animation?.entities?.map((e) => e.label),
+    hasMedia: Boolean(sc.assetUrl && (sc.assetType === "image" || sc.assetType === "video")),
+    hasSvg: Boolean(sc.animation?.svgMarkup),
+  }));
 
-    const isStickman = activeTheme === "stickman_mentality";
-    const blockGuide = isStickman
-      ? "USA EXCLUSIVAMENTE blockType de Stickman Mentality fieles al GUION Y TEMA REAL (nunca inventes alarmas ni camas si el guion habla de dinero, estudio, historia u otro tema): stacked_split (contraste arriba vs abajo en environment='bedroom'|'desk'|'gym'|'finance'|'social'|'track', con leftLabel/rightLabel y metricLabel sacados literalmente de la frase; incluye topBubble/calloutTag/counterSteps solo si hay diálogo interno o repeticiones), versus_split (duelo lado a lado), iceberg_roots (progreso invisible/raíces), cliff_climb (escalada con 3-4 bullets literales), domino_chain (efecto compuesto/dominó), crowd_breakout (romper la fila de la multitud), scale_balance (balanza de decisiones/sacrificio), tunnel_focus (eliminar distracciones en túnel de foco), spotlight_desk (plano individual). COREOGRAFÍA OBLIGATORIA EN CADA ESCENA: define leftPose/rightPose (inicio), endLeftPose/endRightPose (después del giro de la frase), pivotPhrase (1-3 palabras EXACTAS sacadas de spokenText donde cambia la postura o golpea la cámara), leftMood/rightMood ('neutral'|'anxious'|'focused'|'strain'|'triumph'|'sleepy'), cameraFraming ('wide'|'medium'|'close_up'|'punch_in'|'tracking'|'low_angle') y actionIntensity (0.7..1.6). Poses válidas: lying_bed, reaching_alarm, drinking_water, digging, typing, lifting, climbing, sprinting, sitting_anxious, standing_focus, watching, thinking, celebrating, exhausted, walking, pushing_domino, balancing."
-      : "REGLA DE FIDELIDAD AL GUION Y CONTEXTO: cuando hasSvg=true usa 'svg_stage_beat' o 'evidence_board' para NO perder la ilustración SVG del guion; cuando infographicData/cifras tenga valores reales usa 'animated_counter' o 'stat_callout'; para comparaciones o pasos usa 'timeline_steps'/'ui_feature_card'; para clips reales usa 'broll_split'. Extrae titulares, kickers, métricas y bullets estrictamente de spokenText y calloutBadge.";
+  const isStickman = activeTheme === "stickman_mentality";
+  const blockGuide = isStickman
+    ? "USA EXCLUSIVAMENTE blockType de Stickman Mentality fieles al GUION Y TEMA REAL (nunca inventes alarmas ni camas si el guion habla de dinero, estudio, historia u otro tema): stacked_split (contraste arriba vs abajo en environment='bedroom'|'desk'|'gym'|'finance'|'social'|'track', con leftLabel/rightLabel y metricLabel sacados literalmente de la frase; incluye topBubble/calloutTag/counterSteps solo si hay diálogo interno o repeticiones), versus_split (duelo lado a lado), iceberg_roots (progreso invisible/raíces), cliff_climb (escalada con 3-4 bullets literales), domino_chain (efecto compuesto/dominó), crowd_breakout (romper la fila de la multitud), scale_balance (balanza de decisiones/sacrificio), tunnel_focus (eliminar distracciones en túnel de foco), spotlight_desk (plano individual). COREOGRAFÍA OBLIGATORIA EN CADA ESCENA: define leftPose/rightPose (inicio), endLeftPose/endRightPose (después del giro de la frase), pivotPhrase (1-3 palabras EXACTAS sacadas de spokenText donde cambia la postura o golpea la cámara), leftMood/rightMood ('neutral'|'anxious'|'focused'|'strain'|'triumph'|'sleepy'), cameraFraming ('wide'|'medium'|'close_up'|'punch_in'|'tracking'|'low_angle') y actionIntensity (0.7..1.6). Poses válidas: lying_bed, reaching_alarm, drinking_water, digging, typing, lifting, climbing, sprinting, sitting_anxious, standing_focus, watching, thinking, celebrating, exhausted, walking, pushing_domino, balancing. Evita repetir el mismo blockType o encuadre dos escenas seguidas salvo continuidad dramática explícita."
+    : "REGLA DE FIDELIDAD AL GUION Y CONTEXTO: cuando hasSvg=true usa 'svg_stage_beat' o 'evidence_board' para NO perder la ilustración SVG del guion; cuando infographicData/cifras tenga valores reales usa 'animated_counter' o 'stat_callout'; para comparaciones o pasos usa 'timeline_steps'/'ui_feature_card'; para clips reales usa 'broll_split'. Extrae titulares, kickers, métricas y bullets estrictamente de spokenText y calloutBadge.";
 
-    const { data } = await generateStructuredJson({
-      systemPrompt: isStickman
-        ? "Eres director de animación y coreografía cinematográfica Stickman Mentality (noir oscuro, personajes articulados 2.5D con cinemática inversa, planos dinámicos y arcos de actuación sincronizados a la voz). Adapta metáfora, poses iniciales/finales, pivotPhrase exacto, estado emocional y encuadre de cámara al significado real de cada frase."
-        : "Eres director de motion graphics editorial en HyperFrames (GSAP). Diseña cada escena respetando literalmente el tema, las entidades, los datos y la ilustración de cada frase del guion.",
-      userPrompt: `Tema: ${params.props.title}\nEstilo visual activo: ${activeTheme}\nFormato: ${params.config.aspectRatio}\nGuion: ${params.scriptText.slice(0, 3000)}\nEscenas JSON:\n${JSON.stringify(sceneInputs)}\n\nDevuelve un array scenes con exactamente ${sceneInputs.length} elementos usando sceneId idénticos. ${blockGuide}`,
-      schema: DirectorPlanSchema,
-      temperature: 0.4,
-      maxOutputTokens: 4096,
-      timeoutMs: 45_000,
-    });
+  const systemPrompt = isStickman
+    ? "Eres director de animación y coreografía cinematográfica Stickman Mentality (noir oscuro, personajes articulados 2.5D con cinemática inversa, planos dinámicos y arcos de actuación sincronizados a la voz). Adapta metáfora, poses iniciales/finales, pivotPhrase exacto, estado emocional y encuadre de cámara al significado real de cada frase."
+    : "Eres director de motion graphics editorial en HyperFrames (GSAP). Diseña cada escena respetando literalmente el tema, las entidades, los datos y la ilustración de cada frase del guion.";
 
-    const byId = new Map(data.scenes.map((s) => [s.sceneId, s]));
-    const merged = params.props.scenes.map((sc, idx) => {
-      const matched = byId.get(sc.id) ?? (data.scenes.length === params.props.scenes.length ? data.scenes[idx] : undefined);
-      if (!matched) return deterministicPlan[idx]!;
-      return { ...matched, sceneId: sc.id };
-    });
-    return {
-      ...params.props,
-      hyperframesPlan: merged,
-    };
-  } catch (err) {
-    console.warn(
-      "[hyperframes-director] Usando layout determinístico por error Gemini:",
-      err instanceof Error ? err.message : String(err),
+  const scriptSummary = summarizeDirectorScript(params.scriptText, 4200);
+  const chunks = chunkDirectorSceneInputs(sceneInputs, 14);
+  const byId = new Map<string, HyperframesSceneSpec>();
+
+  for (let start = 0; start < chunks.length; start += 2) {
+    const wave = chunks.slice(start, start + 2);
+    await Promise.all(
+      wave.map(async (chunk, offset) => {
+        const chunkIdx = start + offset;
+        const firstIdx = chunk[0]?.index ?? 0;
+        const prevAnchor = firstIdx > 0 ? byId.get(sceneInputs[firstIdx - 1]!.sceneId) ?? deterministicPlan[firstIdx - 1] : undefined;
+        try {
+          const { data } = await generateStructuredJson({
+            systemPrompt,
+            userPrompt: `Tema: ${params.props.title}\nEstilo visual activo: ${activeTheme}\nFormato: ${params.config.aspectRatio}\nBloque ${chunkIdx + 1} de ${chunks.length} (escenas ${firstIdx + 1}..${firstIdx + chunk.length} de ${sceneInputs.length})${prevAnchor ? `\nContinuidad previa: blockType="${prevAnchor.blockType}", cameraFraming="${prevAnchor.cameraFraming ?? "medium"}", environment="${prevAnchor.environment ?? "desk"}"` : ""}\nResumen del guion: ${scriptSummary}\nEscenas JSON:\n${JSON.stringify(chunk)}\n\nDevuelve un array scenes con exactamente ${chunk.length} elementos usando sceneId idénticos. ${blockGuide}`,
+            schema: DirectorPlanSchema,
+            temperature: 0.4,
+            maxOutputTokens: 16384,
+            timeoutMs: 55_000,
+          });
+          data.scenes.forEach((s, localIdx) => {
+            const targetInput = chunk[localIdx];
+            const resolvedId = s.sceneId || targetInput?.sceneId;
+            if (resolvedId) {
+              byId.set(resolvedId, { ...s, sceneId: resolvedId });
+            }
+          });
+        } catch (err) {
+          console.warn(
+            `[hyperframes-director] Bloque ${chunkIdx + 1}/${chunks.length} usando layout determinístico por error Gemini:`,
+            err instanceof Error ? err.message : String(err),
+          );
+        }
+      }),
     );
-    return {
-      ...params.props,
-      hyperframesPlan: deterministicPlan,
-    };
   }
+
+  const merged = params.props.scenes.map((sc, idx) => byId.get(sc.id) ?? deterministicPlan[idx]!);
+  return {
+    ...params.props,
+    hyperframesPlan: merged,
+  };
 }
 
