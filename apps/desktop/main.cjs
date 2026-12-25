@@ -464,7 +464,6 @@ function startServices() {
 
   const webServerPath = path.join(runtimeRoot, "web/apps/web/server.js");
   const workerEntryPath = path.join(runtimeRoot, "worker/dist/index.js");
-  const remotionBundleDir = path.join(runtimeRoot, "remotion-bundle");
   const ffmpegPath = path.join(runtimeRoot, "bin/ffmpeg.exe");
   const ffprobePath = path.join(runtimeRoot, "bin/ffprobe.exe");
   const node22Path = path.join(runtimeRoot, "bin/node.exe");
@@ -475,7 +474,7 @@ function startServices() {
     : null;
   const whisperModelPath = whisperModelFile ? path.join(whisperDir, whisperModelFile) : null;
   const chromeExe = findFileRecursive(
-    path.join(runtimeRoot, "remotion-browser"),
+    path.join(runtimeRoot, "chromium-browser"),
     "chrome-headless-shell.exe",
   );
 
@@ -524,13 +523,7 @@ function startServices() {
     ...sharedEnv,
     WORKER_ID: `desktop-${process.pid}`,
     WORKER_SESSION_FILE: getUserSessionPath(),
-    REMOTION_SERVE_URL: remotionBundleDir,
-    ...(chromeExe
-      ? {
-        REMOTION_BROWSER_EXECUTABLE: chromeExe,
-        HYPERFRAMES_BROWSER_PATH: chromeExe,
-      }
-      : {}),
+    ...(chromeExe ? { HYPERFRAMES_BROWSER_PATH: chromeExe } : {}),
     ...(fs.existsSync(node22Path) ? { HYPERFRAMES_NODE_BIN: node22Path } : {}),
     ...(fs.existsSync(ffmpegPath)
       ? { FFMPEG_PATH: ffmpegPath, HYPERFRAMES_FFMPEG_PATH: ffmpegPath }

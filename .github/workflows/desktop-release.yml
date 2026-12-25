@@ -55,7 +55,6 @@ jobs:
       - name: Run unit tests & typecheck
         run: |
           npm run build --workspace=@video-gen/shared
-          npm run build --workspace=@video-gen/remotion
           npm run test --workspace=@video-gen/shared
           npm run test --workspace=@video-gen/worker
           npm run test --workspace=@video-gen/desktop
@@ -71,7 +70,7 @@ jobs:
           node -e "const fs=require('fs'); const p='apps/desktop/package.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); j.version=process.argv[1]; fs.writeFileSync(p, JSON.stringify(j,null,2)+'\n');" $ver
           echo "RELEASE_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Build Next.js, Remotion bundle, Worker & Windows NSIS installer
+      - name: Build Next.js, Worker & Windows NSIS installer
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL || vars.NEXT_PUBLIC_SUPABASE_URL }}
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY || vars.NEXT_PUBLIC_SUPABASE_ANON_KEY || secrets.SUPABASE_PUBLISHABLE_KEY || vars.SUPABASE_PUBLISHABLE_KEY }}
@@ -85,7 +84,7 @@ jobs:
             "apps/desktop/stage/bin/node.exe",
             "apps/desktop/stage/bin/ffmpeg.exe",
             "apps/desktop/stage/bin/ffprobe.exe",
-            "apps/desktop/stage/remotion-browser/chrome-headless-shell/chrome-headless-shell.exe"
+            "apps/desktop/stage/chromium-browser/chrome-headless-shell/chrome-headless-shell.exe"
           )) {
             if (-not (Test-Path $bin)) {
               Write-Error "Falta binario requerido en stage: $bin"

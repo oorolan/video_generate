@@ -919,13 +919,14 @@ export function renderAdaptiveStickmanStageHtml(opts: {
       <stop offset="65%" stop-color="#e4e4e7"/>
       <stop offset="100%" stop-color="#9ca3af"/>
     </radialGradient>
-    <linearGradient id="hf-stage-sky-${sceneIdSlug}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="${pal.skyTop}"/>
-      <stop offset="100%" stop-color="${pal.skyBot}"/>
+    <linearGradient id="hf-stage-ground-${sceneIdSlug}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${pal.groundFill}"/>
+      <stop offset="72%" stop-color="#05070d"/>
+      <stop offset="100%" stop-color="#030407"/>
     </linearGradient>
-    <radialGradient id="hf-stage-beam-${sceneIdSlug}" cx="50%" cy="22%" r="65%">
-      <stop offset="0%" stop-color="${pal.glowColor}" stop-opacity="0.34"/>
-      <stop offset="65%" stop-color="${pal.glowColor}" stop-opacity="0.06"/>
+    <radialGradient id="hf-stage-beam-${sceneIdSlug}" cx="50%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="${pal.glowColor}" stop-opacity="0.26"/>
+      <stop offset="58%" stop-color="${pal.glowColor}" stop-opacity="0.06"/>
       <stop offset="100%" stop-color="${pal.glowColor}" stop-opacity="0"/>
     </radialGradient>
   </defs>`;
@@ -1018,16 +1019,22 @@ export function renderAdaptiveStickmanStageHtml(opts: {
             : []),
         ];
 
+  const baseStageScale = w > 1200 ? 1.5 : w === h ? 1.62 : 1.82;
   const actorsHtml = resolvedPlacements
     .map((act, idx) => {
       const cast = act.castId ? castById.get(act.castId) : undefined;
-      const scale = act.scale ?? cast?.scale ?? (w > 1200 ? 1.48 : 1.52);
+      const mult = act.scale ?? cast?.scale ?? 1;
+      const scale = Number(Math.max(0.85, Math.min(2.75, baseStageScale * mult)).toFixed(2));
       const ax = Math.max(70, Math.min(w - 70, Math.round(act.x)));
-      const ay = Math.max(150, Math.min(h - 70, Math.round(act.y)));
+      const pose = act.startPose ?? "standing_focus";
+      const isAerial = pose === "climbing" || pose === "falling";
+      const ay = isAerial
+        ? Math.max(150, Math.min(h - 70, Math.round(act.y)))
+        : Math.round(groundY - 64 * scale);
       return renderStickmanActorV2Svg({
         x: ax,
         y: ay,
-        pose: act.startPose ?? "standing_focus",
+        pose,
         endPose: act.endPose ?? act.startPose,
         mood: act.startMood ?? cast?.defaultMood,
         endMood: act.endMood ?? act.startMood ?? cast?.defaultMood,
@@ -1072,15 +1079,14 @@ export function renderAdaptiveStickmanStageHtml(opts: {
     <div class="hf-stick-stage hf-stick-adaptive">
       ${topLabelMarkup}
       <div class="hf-stick-canvas hf-stick-canvas-adaptive" style="aspect-ratio:${w} / ${h};" data-hf-hero>
-        <svg viewBox="${stageDims.viewBox}" aria-hidden="true">
+        <svg viewBox="${stageDims.viewBox}" overflow="visible" aria-hidden="true">
           ${sharedV2Defs}
           <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="${Math.round(w / 2)}" data-pivot-y="${Math.round(groundY - 140)}">
-            <rect x="0" y="0" width="${w}" height="${groundY}" fill="url(#hf-stage-sky-${sceneIdSlug})"/>
-            <ellipse cx="${Math.round(w / 2)}" cy="${Math.round(groundY * 0.42)}" rx="${Math.round(w * 0.56)}" ry="${Math.round(h * 0.42)}" fill="url(#hf-stage-beam-${sceneIdSlug})"/>
+            <rect x="-600" y="-400" width="${w + 1200}" height="${groundY + 400}" fill="url(#hf-stage-beam-${sceneIdSlug})"/>
             ${renderDustMotes(Math.round(w / 2), Math.round(h * 0.12), Math.round(w * 0.25))}
             ${wrapNestedSvg(sanitizedBg)}
-            <rect x="0" y="${groundY}" width="${w}" height="${h - groundY}" fill="${pal.groundFill}"/>
-            <line x1="0" y1="${groundY}" x2="${w}" y2="${groundY}" stroke="${pal.rimStroke}" stroke-width="3"/>
+            <rect x="-600" y="${groundY}" width="${w + 1200}" height="${h + 900}" fill="url(#hf-stage-ground-${sceneIdSlug})"/>
+            <line x1="-600" y1="${groundY}" x2="${w + 600}" y2="${groundY}" stroke="${pal.rimStroke}" stroke-width="3" opacity="0.72"/>
             ${wrapNestedSvg(sanitizedProp)}
             ${crowdMarkup}
             <g filter="url(#stick-glow)">

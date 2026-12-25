@@ -28,9 +28,6 @@ jobs:
 - name: Build shared package
         run: npm run build --workspace=@video-gen/shared
 
-- name: Build remotion package
-        run: npm run build --workspace=@video-gen/remotion
-
 - name: Typecheck (all workspaces)
         run: npm run typecheck
 

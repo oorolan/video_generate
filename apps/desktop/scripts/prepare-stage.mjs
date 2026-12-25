@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -37,11 +38,6 @@ function resolvePackageDir(pkgName, fromDir) {
   return null;
 }
 
-function shouldSkipOptionalPkg(pkgName) {
-  if (!pkgName.startsWith("@remotion/compositor-")) return false;
-  return pkgName !== "@remotion/compositor-win32-x64-msvc";
-}
-
 function collectWorkerPackages(workerDir) {
   const collected = new Map(); // pkgName -> sourceDir
   const queue = [];
@@ -53,7 +49,7 @@ function collectWorkerPackages(workerDir) {
 
   while (queue.length > 0) {
     const { pkgName, fromDir } = queue.shift();
-    if (collected.has(pkgName) || shouldSkipOptionalPkg(pkgName)) continue;
+    if (collected.has(pkgName)) continue;
 
     const resolvedDir = resolvePackageDir(pkgName, fromDir);
     if (!resolvedDir) {
@@ -78,17 +74,11 @@ function collectWorkerPackages(workerDir) {
 
 function copyPackageTrimmed(srcDir, destDir, pkgName) {
   mkdirSync(path.dirname(destDir), { recursive: true });
-  if (pkgName === "@video-gen/shared" || pkgName === "@video-gen/remotion") {
+  if (pkgName === "@video-gen/shared") {
     mkdirSync(destDir, { recursive: true });
     cpSync(path.join(srcDir, "package.json"), path.join(destDir, "package.json"));
     if (existsSync(path.join(srcDir, "dist"))) {
       cpSync(path.join(srcDir, "dist"), path.join(destDir, "dist"), {
-        recursive: true,
-        dereference: true,
-      });
-    }
-    if (pkgName === "@video-gen/remotion" && existsSync(path.join(srcDir, "src"))) {
-      cpSync(path.join(srcDir, "src"), path.join(destDir, "src"), {
         recursive: true,
         dereference: true,
       });
@@ -99,11 +89,6 @@ function copyPackageTrimmed(srcDir, destDir, pkgName) {
   cpSync(srcDir, destDir, {
     recursive: true,
     dereference: true,
-    filter: (source) => {
-      const rel = path.relative(srcDir, source).replace(/\\/g, "/");
-      if (rel === ".remotion" || rel.startsWith(".remotion/")) return false;
-      return true;
-    },
   });
 }
 
@@ -111,11 +96,44 @@ const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
 if (process.env.SKIP_BUILD !== "1") {
   console.log("=== 1. Compilando workspaces para Desktop ===");
   run(`${npmBin} run build --workspace=@video-gen/shared`);
-  run(`${npmBin} run build --workspace=@video-gen/remotion`);
   run(`${npmBin} run build --workspace=@video-gen/worker`);
   run(`${npmBin} run build --workspace=@video-gen/web`);
 } else {
   console.log("=== 1. Usando compilaciones existentes (SKIP_BUILD=1) ===");
+}
+
+const findChromeExeDir = (roots) => {
+  for (const root of roots) {
+    if (!root || !existsSync(root)) continue;
+    const stack = [root];
+    while (stack.length > 0) {
+      const dir = stack.pop();
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) stack.push(full);
+        else if (entry.name.toLowerCase() === "chrome-headless-shell.exe") {
+          return path.dirname(full);
+        }
+      }
+    }
+  }
+  return null;
+};
+
+// Preserve any locally downloaded chrome-headless-shell across stage rebuilds
+const toolsChromiumCache = path.join(repoRoot, ".tools/chromium");
+if (!findChromeExeDir([toolsChromiumCache])) {
+  const previousStageChrome = findChromeExeDir([
+    path.join(stageDir, "chromium-browser"),
+    path.join(stageDir, "remotion-browser"),
+  ]);
+  if (previousStageChrome) {
+    mkdirSync(toolsChromiumCache, { recursive: true });
+    cpSync(previousStageChrome, path.join(toolsChromiumCache, "chrome-headless-shell"), {
+      recursive: true,
+      dereference: true,
+    });
+  }
 }
 
 console.log("=== 2. Preparando carpeta apps/desktop/stage ===");
@@ -143,22 +161,8 @@ if (existsSync(webPublicSrc)) {
   });
 }
 
-// 2b. Pre-bundle Remotion composition (avoids webpack bundling inside installed .exe)
-console.log("=== 3. Pre-empaquetando composición Remotion ===");
-const require = createRequire(path.join(repoRoot, "apps/worker/package.json"));
-const { bundle } = await import(pathToFileURL(require.resolve("@remotion/bundler")).href);
-const remotionEntry = require.resolve("@video-gen/remotion/entry");
-const remotionPublicDir = path.join(repoRoot, "packages/remotion/public");
-const remotionBundleOut = path.join(stageDir, "remotion-bundle");
-await bundle({
-  entryPoint: remotionEntry,
-  outDir: remotionBundleOut,
-  publicDir: existsSync(remotionPublicDir) ? remotionPublicDir : undefined,
-});
-console.log("Remotion bundle listo en:", remotionBundleOut);
-
-// 2c. Worker dist + transitive node_modules
-console.log("=== 4. Copiando @video-gen/worker y dependencias ===");
+// 2b. Worker dist + transitive node_modules
+console.log("=== 3. Copiando @video-gen/worker y dependencias ===");
 const workerSrcDir = path.join(repoRoot, "apps/worker");
 const workerStageDir = path.join(stageDir, "worker");
 mkdirSync(workerStageDir, { recursive: true });
@@ -175,58 +179,63 @@ for (const [pkgName, srcPath] of pkgMap.entries()) {
   copyPackageTrimmed(srcPath, destPath, pkgName);
 }
 
-// 2d. Remotion Chrome Headless Shell
-console.log("=== 5. Copiando Chrome Headless Shell + FFmpeg ===");
+// 2c. Chrome Headless Shell + FFmpeg for HyperFrames
+console.log("=== 4. Copiando Chrome Headless Shell + FFmpeg ===");
+const require = createRequire(path.join(repoRoot, "apps/worker/package.json"));
+const envBrowserPath = process.env.HYPERFRAMES_BROWSER_PATH?.trim();
+const envBrowserDir =
+  envBrowserPath && existsSync(envBrowserPath)
+    ? envBrowserPath.toLowerCase().endsWith("chrome-headless-shell.exe")
+      ? path.dirname(envBrowserPath)
+      : envBrowserPath
+    : null;
 const browserCandidates = [
-  ...new Set([
-    path.join(repoRoot, "apps/worker/node_modules/.remotion/chrome-headless-shell"),
-    path.join(desktopDir, "node_modules/.remotion/chrome-headless-shell"),
-    path.join(repoRoot, "node_modules/.remotion/chrome-headless-shell"),
-    path.join(process.cwd(), "node_modules/.remotion/chrome-headless-shell"),
-  ]),
+  ...new Set(
+    [
+      envBrowserDir,
+      toolsChromiumCache,
+      path.join(os.homedir(), ".hyperframes/chrome"),
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "hyperframes/chrome") : null,
+      path.join(os.homedir(), ".cache/puppeteer/chrome-headless-shell"),
+    ].filter(Boolean),
+  ),
 ];
-const findChromeExeDir = (roots) => {
-  for (const root of roots) {
-    if (!root || !existsSync(root)) continue;
-    const stack = [root];
-    while (stack.length > 0) {
-      const dir = stack.pop();
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const full = path.join(dir, entry.name);
-        if (entry.isDirectory()) stack.push(full);
-        else if (entry.name.toLowerCase() === "chrome-headless-shell.exe") {
-          return path.dirname(full);
-        }
-      }
-    }
-  }
-  return null;
-};
 
 let foundBrowserSrc = findChromeExeDir(browserCandidates);
 if (!foundBrowserSrc) {
-  console.log("Descargando Chrome Headless Shell con @remotion/renderer...");
-  const { ensureBrowser } = await import(pathToFileURL(require.resolve("@remotion/renderer")).href);
-  const status = await ensureBrowser();
-  const ensuredExePath =
-    status && typeof status === "object" && "path" in status && typeof status.path === "string"
-      ? status.path
-      : null;
-  if (ensuredExePath && existsSync(ensuredExePath)) {
-    foundBrowserSrc = path.dirname(ensuredExePath);
+  console.log("Descargando Chrome Headless Shell (158.0.8127.107) con @puppeteer/browsers...");
+  const hfPkgJson = require.resolve("hyperframes/package.json");
+  const hfRequire = createRequire(hfPkgJson);
+  const { install, Browser, BrowserPlatform } = await import(
+    pathToFileURL(hfRequire.resolve("@puppeteer/browsers")).href
+  );
+  mkdirSync(toolsChromiumCache, { recursive: true });
+  const installed = await install({
+    browser: Browser.CHROMEHEADLESSSHELL,
+    platform: BrowserPlatform.WIN64,
+    buildId: "158.0.8127.107",
+    cacheDir: toolsChromiumCache,
+    downloadProgressCallback: "default",
+  });
+  if (installed?.executablePath && existsSync(installed.executablePath)) {
+    foundBrowserSrc = path.dirname(installed.executablePath);
   } else {
-    foundBrowserSrc = findChromeExeDir(browserCandidates);
+    foundBrowserSrc = findChromeExeDir([toolsChromiumCache]);
   }
 }
 if (!foundBrowserSrc) {
   throw new Error(
-    `No se encontró chrome-headless-shell.exe después de ensureBrowser(). Revisados: ${browserCandidates.join(", ")}`,
+    `No se encontró chrome-headless-shell.exe. Revisados: ${browserCandidates.join(", ")}`,
   );
 }
-cpSync(foundBrowserSrc, path.join(stageDir, "remotion-browser/chrome-headless-shell"), {
+const stagedChromeDir = path.join(stageDir, "chromium-browser/chrome-headless-shell");
+cpSync(foundBrowserSrc, stagedChromeDir, {
   recursive: true,
   dereference: true,
 });
+if (!existsSync(path.join(stagedChromeDir, "chrome-headless-shell.exe"))) {
+  throw new Error(`No se encontró chrome-headless-shell.exe en ${stagedChromeDir}`);
+}
 
 // 2e. FFmpeg, FFprobe, Node >= 22.19 & optional Whisper.cpp runtime binaries
 let ffmpegStaticPath = require("ffmpeg-static");

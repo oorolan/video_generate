@@ -1511,3 +1511,91 @@ test("renderHyperframesHtmlDocument eliminates opacity-0 hero dark flash and hon
   assert.ok(compiled.html.includes('viewBox="0 0 1600 900"'));
   assert.ok(compiled.html.includes("bottom: 6.5%"));
 });
+
+test("renderAdaptiveStickmanStageHtml blends edge-to-edge ground without opaque sky box and scales cast responsively", () => {
+  const stageDims = resolveStickmanStageDimensions("9:16");
+  const castById = new Map([
+    [
+      "king",
+      {
+        castId: "king",
+        name: "Rey",
+        bodyColor: "#ffffff",
+        accentColor: "#facc15",
+        accessories: ["crown", "royal_robe"] as const,
+        scale: 1,
+        defaultMood: "determined" as const,
+      },
+    ],
+  ]);
+  const html = renderAdaptiveStickmanStageHtml({
+    spec: {
+      sceneId: "s-throne",
+      blockType: "svg_stage_beat",
+      headline: "El trono",
+      accentColor: "#facc15",
+      metrics: [],
+      bullets: [],
+      paletteMood: "gold_glory",
+      omitLabels: true,
+      actors: [
+        {
+          castId: "king",
+          x: 450,
+          y: 780,
+          startPose: "enthroned",
+          startMood: "determined",
+          flipX: false,
+        },
+      ],
+    },
+    stageDims,
+    castById: castById as unknown as Map<string, any>,
+  });
+
+  // Must not draw an opaque rectangle across the SVG sky box (avoids sharp box borders inside 1080x1920)
+  assert.ok(!html.includes('height="840" fill="url(#hf-stage-sky-'));
+  // Must extend ground edge-to-edge smoothly
+  assert.ok(html.includes('x="-600" y="840"'));
+  // Cast scale=1 should scale up to vertical stage size (>=1.6) rather than shrinking to 1
+  const scaleMatch = html.match(/data-scale="([0-9.]+)"/);
+  assert.ok(scaleMatch && Number(scaleMatch[1]) >= 1.6, `expected stage scale >= 1.6, got ${scaleMatch?.[1]}`);
+  // Crown and royal robe must render onto the actor
+  assert.ok(html.includes('data-accessory="crown"'));
+  assert.ok(html.includes('data-accessory="royal_robe"'));
+
+  const doc = renderHyperframesHtmlDocument({
+    props: RemotionVideoPropsSchema.parse({
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Prueba",
+      width: 1080,
+      height: 1920,
+      durationInFrames: 90,
+      scenes: [
+        {
+          id: "s-throne",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          spokenText: "El rey subió al trono",
+        },
+      ],
+      hyperframesPlan: [
+        {
+          sceneId: "s-throne",
+          blockType: "svg_stage_beat",
+          headline: "El trono",
+          accentColor: "#facc15",
+          metrics: [],
+          bullets: [],
+          paletteMood: "gold_glory",
+          omitLabels: true,
+        },
+      ],
+    }),
+  });
+  assert.ok(doc.html.includes(".hf-stick-canvas-adaptive svg { overflow: visible; }"));
+  assert.ok(doc.html.includes("linear-gradient(180deg, var(--bg-a"));
+});

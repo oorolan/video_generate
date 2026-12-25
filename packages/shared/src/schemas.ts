@@ -530,6 +530,7 @@ export const SceneAnimationSpecSchema = z.object({
   characterPose: CharacterPoseSchema.default("explaining"),
   emotion: CharacterEmotionSchema.optional(),
   actors: z.array(SceneActorSchema).max(5).default([]),
+  stickmanActors: z.array(AdaptiveStickmanActorPlacementSchema).max(6).optional(),
   narrativeIntent: z.string().max(140).optional(),
   entities: z.array(SemanticEntitySchema).max(6).optional(),
   cameraIntent: CameraIntentSchema.optional(),

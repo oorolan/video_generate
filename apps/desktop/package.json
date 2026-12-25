@@ -2,7 +2,7 @@
   "name": "@video-gen/desktop",
   "version": "1.0.0",
   "private": true,
-  "description": "VideoForge AI Desktop — Generador de videos con Next.js, Remotion y Worker integrados",
+  "description": "VideoForge AI Desktop — Generador de videos con Next.js, HyperFrames y Worker integrados",
   "author": "VideoForge AI",
   "main": "main.cjs",
   "scripts": {

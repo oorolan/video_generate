@@ -262,7 +262,12 @@ function buildNarrativeDeterministicSpec(
 
   return {
     ...baseSpec,
-    actors: clampActorsToStage(undefined, stageDims, cast, baseSpec),
+    actors: clampActorsToStage(
+      scene.animation?.stickmanActors,
+      stageDims,
+      cast,
+      baseSpec,
+    ),
   };
 }
 
@@ -314,7 +319,13 @@ function sanitizeAdaptiveStickmanPlan(
           );
 
     const fallbackAnchor = extractAnchorPhraseFromText(spoken);
-    const actors = clampActorsToStage(spec.actors, stageDims, cast, spec);
+    const explicitActors = sc?.animation?.stickmanActors;
+    const actors = clampActorsToStage(
+      explicitActors && explicitActors.length > 0 ? explicitActors : spec.actors,
+      stageDims,
+      cast,
+      spec,
+    );
 
     return {
       ...spec,
@@ -406,8 +417,8 @@ export async function enrichPropsForHyperframes(params: {
             systemPrompt: `Eres Director Coreográfico de Stickman Studio.
 Para cada escena coloca 1 a 4 personajes del ELENCO sobre el escenario SVG (${stageDims.viewBox}, suelo y=${stageDims.groundY}) usando blockType="svg_stage_beat".
 REGLAS:
-1. Usa castId reales del elenco provisto y coordenadas (x entre 90 y ${stageDims.width - 90}, y alrededor de ${stageDims.groundY - 96}).
-2. Elige paletteMood ("dark_conflict"|"gold_glory"|"cold_mystery"|"warm_dawn"|"urban_neutral"), poses (enthroned, crowned_standing, kneeling, reaching_up, pointing, chained_hunched, shielding, conversing, falling, walking, thinking, celebrating, watching, standing_focus) y pivotPhrase literal de spokenText.
+1. Usa castId reales del elenco provisto y coordenadas (x entre 90 y ${stageDims.width - 90}, y alrededor de ${stageDims.groundY - 96}). Cuando la escena involucre interacción, diálogo o confrontación entre 2 personajes del elenco, coloca ambos castId frente a frente (uno a la izquierda con flipX=false y otro a la derecha con flipX=true).
+2. Elige paletteMood ("dark_conflict"|"gold_glory"|"cold_mystery"|"warm_dawn"|"urban_neutral"), poses variadas según la acción real (enthroned, crowned_standing, kneeling, reaching_up, pointing, chained_hunched, shielding, conversing, falling, walking, thinking, celebrating, watching, standing_focus) y pivotPhrase literal de spokenText.
 3. Deja omitLabels=true y bullets=[] por defecto; SOLO pon leftLabel+rightLabel o conceptTag si spokenText plantea una comparación explícita o métrica numérica. PROHIBIDO escribir "ESCENA X" o dividir palabras sueltas en cajas.`,
             userPrompt: `Tema: ${params.props.title}\nFormato: ${aspectRatio} (${stageDims.viewBox})\nElenco disponible: ${JSON.stringify(resolvedCast)}\nBloque ${chunkIdx + 1}/${chunks.length}\nResumen del guion: ${scriptSummary}\nEscenas:\n${JSON.stringify(chunk)}\nDevuelve exactamente ${chunk.length} elementos en scenes con sceneId idénticos.`,
             schema: DirectorPlanSchema,

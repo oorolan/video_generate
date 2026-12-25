@@ -16,11 +16,17 @@ async function main() {
   const outRoot = path.resolve(process.cwd(), "renders/smoke-hyperframes");
   mkdirSync(outRoot, { recursive: true });
 
-  const theme = process.argv[2] || "editorial_glass";
-  const isStickman = theme === "stickman_mentality";
-  const script = isStickman
-    ? "Mientras el sobrepensador pospone la alarma con dolor creciente, el ejecutor se levanta al instante."
-    : "Bienvenido a HyperFrames con Whisper y FFmpeg funcionando al cien por ciento en tu equipo.";
+  const theme = process.argv[2] || "narrative_throne";
+  const aspectRatio =
+    process.argv[3] === "16:9" || process.argv[3] === "1:1" ? process.argv[3] : "9:16";
+  const isNarrative = theme === "narrative_throne";
+  const isStickman = isNarrative || theme === "stickman_mentality";
+  const effectiveTheme = isNarrative ? "stickman_mentality" : theme;
+  const script = isNarrative
+    ? "El rey orgulloso levantó un muro de oro creyendo que nadie lo derribaría. Pero el anciano profeta entró al salón del trono y anunció el fin de su reino. En silencio, su corona cayó ante las estrellas del desierto."
+    : isStickman
+      ? "Mientras el sobrepensador pospone la alarma con dolor creciente, el ejecutor se levanta al instante."
+      : "Bienvenido a HyperFrames con Whisper y FFmpeg funcionando al cien por ciento en tu equipo.";
   console.log("[1/4] Generando narración Edge-TTS en español...");
   const tts = await synthesizeVoice({
     text: script,
@@ -43,24 +49,55 @@ async function main() {
   );
 
   const fps = 30;
-  const totalFrames = Math.max(60, Math.round(durationSec * fps));
+  const totalFrames = Math.max(90, Math.round(durationSec * fps));
+  const third = Math.round(totalFrames / 3);
   const half = Math.round(totalFrames / 2);
   const config = ProjectConfigSchema.parse({
-    aspectRatio: "9:16",
+    aspectRatio,
     resolution: "1080p",
-    hyperframesTheme: theme,
+    hyperframesTheme: effectiveTheme,
     voicePolish: true,
     cinemaFinish: true,
   });
+
+  const width = aspectRatio === "16:9" ? 1920 : aspectRatio === "1:1" ? 1080 : 1080;
+  const height = aspectRatio === "16:9" ? 1080 : aspectRatio === "1:1" ? 1080 : 1920;
+
+  const narrativeCast = isNarrative
+    ? [
+        {
+          castId: "king",
+          name: "Rey orgulloso",
+          bodyColor: "#ffffff",
+          accentColor: "#facc15",
+          accessories: ["crown", "royal_robe"],
+          scale: 1,
+          defaultMood: "determined",
+        },
+        {
+          castId: "prophet",
+          name: "Anciano profeta",
+          bodyColor: "#e2e8f0",
+          accentColor: "#38bdf8",
+          accessories: ["royal_robe", "staff"],
+          scale: 1,
+          defaultMood: "focused",
+        },
+      ]
+    : undefined;
 
   const enriched = await enrichPropsForHyperframes({
     props: {
       templateId: "hyperframes_motion",
       hyperframesTheme: config.hyperframesTheme,
       animationLevel: "animated_v2",
-      title: isStickman ? "Iniciador vs Terminador" : "Prueba Local HyperFrames",
-      width: 1080,
-      height: 1920,
+      title: isNarrative
+        ? "La caída del rey orgulloso"
+        : isStickman
+          ? "Iniciador vs Terminador"
+          : "Prueba Local HyperFrames",
+      width,
+      height,
       fps,
       durationInFrames: totalFrames,
       audioUrl: tts.audioPath,
@@ -70,8 +107,145 @@ async function main() {
       crtEffect: false,
       subtitlesEnabled: true,
       subtitleStyle: config.subtitleStyle,
+      stickmanCast: narrativeCast,
       words: aligned.words,
-      scenes: isStickman
+      scenes: isNarrative
+        ? [
+            {
+              id: "scene-1",
+              startFrame: 0,
+              endFrame: third,
+              assetType: "gradient",
+              assetUrl: "",
+              fallbackColors: ["#171006", "#3b2307"],
+              transition: "fade",
+              pixelEffect: false,
+              spokenText: "El rey orgulloso levantó un muro de oro creyendo que nadie lo derribaría.",
+              animation: {
+                narratorVisible: false,
+                character: "none",
+                characterPose: "enthroned",
+                stickmanActors: [
+                  {
+                    castId: "king",
+                    x: width > height ? 780 : 450,
+                    y: 740,
+                    scale: 1,
+                    flipX: false,
+                    lookDir: 1,
+                    startPose: "enthroned",
+                    startMood: "determined",
+                  },
+                ],
+                visualStyle: "editorial_stickman",
+                celestialBody: "none",
+                sceneProp: "throne",
+                crowdCount: 0,
+                svgMotif: "story_spark",
+                infographicData: [],
+                mood: "gold_glory",
+                accentColor: "#FACC15",
+                cameraMove: "parallax_float",
+                sfxCue: "whoosh",
+                visualFx: "light_burst",
+                sceneBackgroundSvg: `<svg viewBox="0 0 900 1100"><g opacity="0.48"><path d="M120 820 L120 260 L240 260 L240 820 Z M660 820 L660 260 L780 260 L780 820 Z" fill="#facc15" opacity="0.22"/><path d="M160 820 L740 820 L700 760 L200 760 Z" fill="#92400e" opacity="0.45"/></g></svg>`,
+                svgMarkup: `<svg viewBox="0 0 900 1100"><g data-role="object"><path d="M330 780 L570 780 L560 440 L340 440 Z" fill="#451a03" stroke="#facc15" stroke-width="6"/><polygon points="360,440 450,350 540,440" fill="#facc15" opacity="0.8"/></g></svg>`,
+              },
+            },
+            {
+              id: "scene-2",
+              startFrame: third,
+              endFrame: third * 2,
+              assetType: "gradient",
+              assetUrl: "",
+              fallbackColors: ["#12090d", "#2c1118"],
+              transition: "zoom_in",
+              pixelEffect: false,
+              spokenText: "Pero el anciano profeta entró al salón del trono y anunció el fin de su reino.",
+              animation: {
+                narratorVisible: false,
+                character: "none",
+                characterPose: "pointing",
+                stickmanActors: [
+                  {
+                    castId: "prophet",
+                    x: 270,
+                    y: 740,
+                    scale: 1,
+                    flipX: false,
+                    lookDir: 1,
+                    startPose: "pointing",
+                    startMood: "determined",
+                  },
+                  {
+                    castId: "king",
+                    x: 630,
+                    y: 740,
+                    scale: 1,
+                    flipX: true,
+                    lookDir: -1,
+                    startPose: "crowned_standing",
+                    startMood: "angry",
+                  },
+                ],
+                visualStyle: "editorial_stickman",
+                celestialBody: "none",
+                sceneProp: "scroll",
+                crowdCount: 0,
+                svgMotif: "story_spark",
+                infographicData: [],
+                mood: "dark_conflict",
+                accentColor: "#F97316",
+                cameraMove: "punch_in",
+                sfxCue: "impact_hit",
+                visualFx: "shockwave_ring",
+                sceneBackgroundSvg: `<svg viewBox="0 0 900 1100"><g opacity="0.45"><line x1="80" y1="820" x2="820" y2="820" stroke="#f97316" stroke-width="4" opacity="0.5"/><path d="M220 260 L220 820 M680 260 L680 820" stroke="#94a3b8" stroke-width="18" opacity="0.24"/></g></svg>`,
+                svgMarkup: `<svg viewBox="0 0 900 1100"><g data-role="object" transform="translate(450,520)"><rect x="-46" y="-58" width="92" height="116" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="4"/><line x1="-26" y1="-22" x2="26" y2="-22" stroke="#78350f" stroke-width="4"/><line x1="-26" y1="4" x2="26" y2="4" stroke="#78350f" stroke-width="4"/><line x1="-26" y1="30" x2="14" y2="30" stroke="#78350f" stroke-width="4"/></g></svg>`,
+              },
+            },
+            {
+              id: "scene-3",
+              startFrame: third * 2,
+              endFrame: totalFrames,
+              assetType: "gradient",
+              assetUrl: "",
+              fallbackColors: ["#060b16", "#111c33"],
+              transition: "fade",
+              pixelEffect: false,
+              spokenText: "En silencio, su corona cayó ante las estrellas del desierto.",
+              animation: {
+                narratorVisible: false,
+                character: "none",
+                characterPose: "kneeling",
+                stickmanActors: [
+                  {
+                    castId: "king",
+                    x: 430,
+                    y: 740,
+                    scale: 1,
+                    flipX: false,
+                    lookDir: 1,
+                    startPose: "kneeling",
+                    startMood: "sorrow",
+                  },
+                ],
+                visualStyle: "editorial_stickman",
+                celestialBody: "moon",
+                sceneProp: "desert",
+                crowdCount: 0,
+                svgMotif: "story_spark",
+                infographicData: [],
+                mood: "cold_mystery",
+                accentColor: "#38BDF8",
+                cameraMove: "zoom_out",
+                sfxCue: "chime",
+                visualFx: "floating_embers",
+                sceneBackgroundSvg: `<svg viewBox="0 0 900 1100"><g opacity="0.7"><circle cx="190" cy="180" r="4" fill="#e0f2fe"/><circle cx="340" cy="130" r="3" fill="#bae6fd"/><circle cx="640" cy="160" r="5" fill="#e0f2fe"/><circle cx="760" cy="240" r="3" fill="#38bdf8"/><path d="M0 860 Q260 790 520 850 T900 830 L900 1100 L0 1100 Z" fill="#0f172a" opacity="0.7"/></g></svg>`,
+                svgMarkup: `<svg viewBox="0 0 900 1100"><g data-role="object" transform="translate(560,860) rotate(22)"><polygon points="-28,12 -34,-12 -14,2 0,-18 14,2 34,-12 28,12" fill="#facc15" stroke="#fef08a" stroke-width="3"/></g></svg>`,
+              },
+            },
+          ]
+        : isStickman
         ? [
             {
               id: "scene-1",

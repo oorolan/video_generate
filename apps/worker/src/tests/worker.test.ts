@@ -3078,6 +3078,57 @@ test("Stickman narrative director fallback produces zero productivity clichés o
   }
 });
 
+test("enrichPropsForHyperframes preserves explicit multi-actor stickmanActors choreography", async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "";
+  try {
+    const props = RemotionVideoPropsSchema.parse({
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Duelo en el trono",
+      width: 1080,
+      height: 1920,
+      durationInFrames: 180,
+      stickmanCast: [
+        { castId: "king", name: "Rey", accessories: ["crown", "royal_robe"], scale: 1, defaultMood: "determined" },
+        { castId: "prophet", name: "Profeta", accessories: ["royal_robe", "staff"], scale: 1, defaultMood: "focused" },
+      ],
+      scenes: [
+        {
+          id: "sc_duel",
+          startFrame: 0,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          spokenText: "El profeta confrontó al rey en el salón.",
+          animation: {
+            stickmanActors: [
+              { castId: "prophet", x: 260, y: 740, startPose: "pointing", startMood: "determined", flipX: false, lookDir: 1 },
+              { castId: "king", x: 640, y: 740, startPose: "crowned_standing", startMood: "angry", flipX: true, lookDir: -1 },
+            ],
+          },
+        },
+      ],
+    });
+
+    const enriched = await enrichPropsForHyperframes({
+      props,
+      config: ProjectConfigSchema.parse({}),
+      scriptText: "El profeta confrontó al rey en el salón.",
+    });
+
+    const plan = enriched.hyperframesPlan?.[0];
+    assert.ok(plan);
+    assert.equal(plan.actors?.length, 2);
+    assert.equal(plan.actors?.[0]?.castId, "prophet");
+    assert.equal(plan.actors?.[0]?.startPose, "pointing");
+    assert.equal(plan.actors?.[1]?.castId, "king");
+    assert.equal(plan.actors?.[1]?.startPose, "crowned_standing");
+  } finally {
+    process.env.GEMINI_API_KEY = prevKey ?? "";
+  }
+});
+
 test("sanitizeStickmanStageSvg strips full-canvas opaque backdrop rects, scripts and UI text", () => {
   const dirty =
     '<svg viewBox="0 0 900 1100"><script>bad()</script><rect x="0" y="0" width="900" height="1100" fill="#000"/><text x="20" y="40">ESCENA 1</text><path d="M200 700 L700 700 L650 840 L250 840 Z" fill="#facc15"/></svg>';

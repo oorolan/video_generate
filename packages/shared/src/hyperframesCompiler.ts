@@ -175,7 +175,22 @@ function renderBlockMarkup(
   const kicker = escapeHtml(spec.kicker || "");
   const headline = escapeHtml(spec.headline);
   const subline = escapeHtml(spec.subline || "");
-  const [bgA, bgB] = scene.fallbackColors ?? ["#0f172a", "#1e1b4b"];
+  const MOOD_GRADIENT_BY_PALETTE: Record<StickmanPaletteMood, [string, string]> = {
+    dark_conflict: ["#06080f", "#121726"],
+    gold_glory: ["#0c1426", "#2a1f10"],
+    cold_mystery: ["#030b16", "#0c2738"],
+    warm_dawn: ["#14111d", "#36201a"],
+    urban_neutral: ["#0d1016", "#1e2430"],
+  };
+  const moodColors = spec.paletteMood
+    ? MOOD_GRADIENT_BY_PALETTE[spec.paletteMood]
+    : undefined;
+  const [rawBgA, rawBgB] = scene.fallbackColors ?? ["#0f172a", "#1e1b4b"];
+  const isDefaultFallback =
+    (rawBgA === "#0f172a" && rawBgB === "#1e1b4b") ||
+    (rawBgA === "#050608" && rawBgB === "#111216");
+  const bgA = moodColors && isDefaultFallback ? moodColors[0] : rawBgA;
+  const bgB = moodColors && isDefaultFallback ? moodColors[1] : rawBgB;
   const assetSrc = scene.assetUrl ? rewriteAssetUrl(scene.assetUrl) : "";
 
   const sanitizedSubject = scene.animation?.svgMarkup
@@ -914,6 +929,7 @@ export function renderHyperframesHtmlDocument(
     max-height: 100%;
     margin-inline: 0;
   }
+  .hf-stick-canvas-adaptive svg { overflow: visible; }
   .hf-stick-top-pair {
     width: 100%;
     display: grid;
@@ -979,7 +995,7 @@ export function renderHyperframesHtmlDocument(
     color: rgba(228, 228, 231, 0.78);
   }
   #hf-root[data-hf-theme="stickman_mentality"] .hf-scene {
-    background: radial-gradient(100% 75% at 50% 28%, #16161a 0%, #09090c 60%, #030305 100%);
+    background: linear-gradient(180deg, var(--bg-a, #06080f) 0%, var(--bg-b, #121726) 68%, #040509 100%);
     color: #fafafa;
   }
   #hf-root[data-hf-theme="stickman_mentality"] .hf-grid-overlay {
