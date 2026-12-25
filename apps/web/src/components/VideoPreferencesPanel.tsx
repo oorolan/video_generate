@@ -25,7 +25,6 @@ import {
   resolveDimensionsFromFormat,
   type AnimationLevel,
   type EditingPace,
-  type HyperframesThemeId,
   type PrimaryToneId,
   type PublishMode,
   type SecondaryToneTrait,
@@ -154,14 +153,13 @@ export function VideoPreferencesPanel({
   const updateStudio = (patch: Partial<StudioPreferences>) => {
     const nextStudio = StudioPreferencesSchema.parse({
       ...studio,
+      visualPreset: "hyperframes_editorial",
+      hyperframesTheme: "stickman_mentality",
       ...patch,
     });
     onChange({
       ...prefs,
-      default_template:
-        nextStudio.visualPreset === "hyperframes_editorial"
-          ? "hyperframes_motion"
-          : "animated_story",
+      default_template: "hyperframes_motion",
       studio_settings: nextStudio,
     });
   };
@@ -265,100 +263,27 @@ export function VideoPreferencesPanel({
         </div>
       )}
 
-      {/* Selector de motor visual activo */}
+      {/* Motor visual unificado */}
       <SectionCard
         icon={<Sparkles className="h-4 w-4" />}
-        title="Motor visual y de renderizado"
-        subtitle="Elige entre escenas SVG multicapa (Remotion) o Motion Graphics editorial (HyperFrames GSAP + Whisper)."
-        badge={studio.visualPreset === "hyperframes_editorial" ? "HyperFrames GSAP" : "Remotion SVG"}
+        title="Estilo visual activo: Stickman Studio"
+        subtitle="Personajes Stickman con silueta continua, expresiones faciales, elenco persistente y escenarios SVG adaptados a cada escena del guion."
+        badge="HyperFrames GSAP + Whisper"
       >
-        <div className="grid gap-3 sm:grid-cols-2">
-          <button
-            type="button"
-            onClick={() =>
-              onChange({
-                ...prefs,
-                default_template: "animated_story",
-                studio_settings: { ...studio, visualPreset: "2d_characters" },
-              })
-            }
-            className={`rounded-xl border p-3.5 text-left transition ${
-              studio.visualPreset !== "hyperframes_editorial"
-                ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
-                : "border-gray-200 hover:border-gray-300"
-            }`}
-          >
-            <div className="text-sm font-semibold text-gray-900">SVG Multi-Capa (Remotion)</div>
-            <p className="mt-1 text-xs text-gray-600">
-              Escenarios ilustrados en 4 capas SVG, personajes y clima sincronizados al guion.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              onChange({
-                ...prefs,
-                default_template: "hyperframes_motion",
-                studio_settings: { ...studio, visualPreset: "hyperframes_editorial" },
-              })
-            }
-            className={`rounded-xl border p-3.5 text-left transition ${
-              studio.visualPreset === "hyperframes_editorial"
-                ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
-                : "border-gray-200 hover:border-gray-300"
-            }`}
-          >
-            <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
-              <span>HyperFrames Motion (GSAP)</span>
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                Nuevo
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-gray-600">
-              Tipografía cinética, tarjetas UI, métricas, SVGs y B-roll renderizados con Chromium + FFmpeg.
-            </p>
-          </button>
-        </div>
-
-        {studio.visualPreset === "hyperframes_editorial" && (
-          <div className="mt-4 border-t border-gray-100 pt-3.5">
-            <div className="text-xs font-semibold text-gray-700">
-              Tema visual predeterminado para HyperFrames
-            </div>
-            <div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-              {(
-                [
-                  { id: "editorial_glass", label: "Editorial Glass", hint: "Oscuro moderno" },
-                  { id: "paper_halftone", label: "Paper Halftone", hint: "Estilo Vox / papel" },
-                  { id: "blueprint_tech", label: "Blueprint", hint: "Plano técnico" },
-                  { id: "documentary_board", label: "Board Spotlight", hint: "Documental 1-Take" },
-                  { id: "cosmos_vector", label: "Cosmos Vector", hint: "Espacial / SVG" },
-                  { id: "stickman_mentality", label: "Stickman Mentality", hint: "Noir viral / contraste" },
-                ] as const
-              ).map((themeOpt: { id: HyperframesThemeId; label: string; hint: string }) => {
-                const active = (studio.hyperframesTheme ?? "editorial_glass") === themeOpt.id;
-                return (
-                  <button
-                    key={themeOpt.id}
-                    type="button"
-                    onClick={() => updateStudio({ hyperframesTheme: themeOpt.id })}
-                    className={`rounded-xl border px-3 py-2 text-left transition ${
-                      active
-                        ? "border-zinc-900 bg-zinc-900 text-white"
-                        : "border-gray-200 bg-white text-gray-800 hover:border-gray-300"
-                    }`}
-                  >
-                    <div className="truncate text-xs font-semibold">{themeOpt.label}</div>
-                    <div className={`truncate text-[10px] ${active ? "text-zinc-300" : "text-gray-500"}`}>
-                      {themeOpt.hint}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+        <div className="rounded-xl border border-zinc-900/15 bg-zinc-950 p-4 text-white">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-semibold">Stickman Studio Adaptativo</div>
+            <span className="rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+              Motor único activo
+            </span>
           </div>
-        )}
+          <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
+            Cada video automático construye un elenco coherente por guion (vestimenta, rol y poses expresivas), genera fondos y objetos SVG específicos para lo que narra la voz, sincroniza subtítulos cuadro a cuadro con Whisper y se adapta automáticamente a 9:16, 1:1 o 16:9.
+          </p>
+          <p className="mt-2 text-[11px] text-zinc-400">
+            Para ensamblar clips o imágenes subidas manualmente en la pestaña <strong className="text-zinc-200">Video personalizado</strong>, el sistema usa FFmpeg directo sin pasar por escenas SVG.
+          </p>
+        </div>
       </SectionCard>
 
       {/* Comportamiento inteligente + Idioma */}
@@ -749,10 +674,16 @@ export function VideoPreferencesPanel({
       <SectionCard
         icon={<SlidersHorizontal className="h-4 w-4" />}
         title="Formato, duración y ritmo"
-        subtitle={`Salida configurada: ${dims.width} × ${dims.height} px a 30 fps con subtítulos superiores limpios.`}
+        subtitle={`Salida configurada: ${dims.width} × ${dims.height} px a 30 fps · subtítulos en posición ${
+          prefs.default_subtitle_style.position === "top"
+            ? "superior"
+            : prefs.default_subtitle_style.position === "center"
+              ? "central"
+              : "inferior"
+        }.`}
         badge={`${studio.aspectRatio} · ${studio.resolution}`}
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div>
             <label htmlFor="pref-aspect" className="block text-xs font-semibold text-gray-700">
               Relación de aspecto
@@ -821,6 +752,30 @@ export function VideoPreferencesPanel({
               <option value="slow">Pausado (tomas largas 4.5–7s)</option>
             </select>
           </div>
+
+          <div>
+            <label htmlFor="pref-sub-pos" className="block text-xs font-semibold text-gray-700">
+              Posición de subtítulos
+            </label>
+            <select
+              id="pref-sub-pos"
+              value={prefs.default_subtitle_style.position}
+              onChange={(e) =>
+                onChange({
+                  ...prefs,
+                  default_subtitle_style: {
+                    ...prefs.default_subtitle_style,
+                    position: e.target.value as SubtitleStyle["position"],
+                  },
+                })
+              }
+              className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-blue-600"
+            >
+              <option value="bottom">Inferior (Recomendado)</option>
+              <option value="top">Superior</option>
+              <option value="center">Centro</option>
+            </select>
+          </div>
         </div>
 
         <div className="mt-4 grid gap-2.5 border-t border-gray-100 pt-4 sm:grid-cols-2">
@@ -828,13 +783,13 @@ export function VideoPreferencesPanel({
             [
               {
                 id: "animated_v2" as AnimationLevel,
-                title: "Motor SVG Multi-Capa 2.5D (Recomendado)",
-                desc: "Personajes y escenarios en 4 capas SVG generados según el guion, con parallax, clima, cámara dinámica y SFX.",
+                title: "Stickman Studio Dinámico (Recomendado)",
+                desc: "Actuación expresiva de elenco, escenarios SVG generados por escena, transiciones fluidas GSAP y diseño sonoro SFX.",
               },
               {
                 id: "classic" as AnimationLevel,
-                title: "Estándar (Compatible)",
-                desc: "Usa el mismo motor SVG multi-capa optimizado para proyectos previos.",
+                title: "Estándar (Sereno)",
+                desc: "Usa el mismo motor Stickman Studio con ritmo más pausado para narraciones reflexivas.",
               },
             ] as const
           ).map((opt) => {

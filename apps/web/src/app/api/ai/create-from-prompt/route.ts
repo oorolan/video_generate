@@ -30,7 +30,7 @@ const SemanticPlanZodSchema = z.object({
   language: z.string().default("es"),
   tone: z.string().default("dinámico y envolvente"),
   recommendedVoiceId: z.string(),
-  recommendedTemplate: TemplateIdSchema.default("animated_story"),
+  recommendedTemplate: TemplateIdSchema.default("hyperframes_motion"),
   adaptationNote: z.string().optional(),
   summary: z.string(),
   items: z
@@ -61,7 +61,7 @@ const SEMANTIC_RESPONSE_SCHEMA = {
     recommendedVoiceId: { type: Type.STRING },
     recommendedTemplate: {
       type: Type.STRING,
-      enum: ["animated_story", "narrative_scenes", "gameplay_pixelated", "hyperframes_motion"],
+      enum: ["hyperframes_motion"],
     },
     adaptationNote: { type: Type.STRING },
     summary: { type: Type.STRING },
@@ -97,7 +97,7 @@ const SeriesMetaZodSchema = z.object({
   language: z.string().default("es"),
   tone: z.string().default("dinámico y envolvente"),
   recommendedVoiceId: z.string(),
-  recommendedTemplate: TemplateIdSchema.default("animated_story"),
+  recommendedTemplate: TemplateIdSchema.default("hyperframes_motion"),
   summary: z.string(),
   hashtags: z.array(z.string()).default(["#Shorts"]),
   episodes: z
@@ -120,7 +120,7 @@ const SERIES_META_SCHEMA = {
     recommendedVoiceId: { type: Type.STRING },
     recommendedTemplate: {
       type: Type.STRING,
-      enum: ["animated_story", "narrative_scenes", "gameplay_pixelated", "hyperframes_motion"],
+      enum: ["hyperframes_motion"],
     },
     summary: { type: Type.STRING },
     hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -233,11 +233,11 @@ export async function POST(req: Request) {
   const hasActiveYoutube = Boolean(ytRes.data?.id);
   const studio = StudioPreferencesSchema.parse(prefs?.studio_settings ?? {});
   const subtitleStyle = SubtitleStyleSchema.parse({
-    ...(prefs?.default_subtitle_style ?? {}),
-    position: "top",
+    position: "bottom",
     wordsPerLine: 3,
     uppercase: false,
     backgroundColor: "rgba(4, 6, 12, 0.24)",
+    ...(prefs?.default_subtitle_style ?? {}),
   });
   const defaultLanguage = prefs?.default_language || "es";
   const defaultTone =
@@ -416,13 +416,10 @@ Devuelve JSON con:
             editingPace: studio.editingPace,
             animationLevel: studio.animationLevel,
             dominantStyle: presetMap.dominantStyle,
-          hyperframesTheme: requestedHyperframesTheme || studio.hyperframesTheme,
+          hyperframesTheme: "stickman_mentality",
             customVisualStyle: studio.customVisualStyle,
-            pixelIntensity:
-              templateId === "gameplay_pixelated"
-                ? (prefs?.default_pixel_intensity || presetMap.pixelIntensity)
-                : 0,
-            crtEffect: templateId === "gameplay_pixelated" ? studio.crtEffect : false,
+            pixelIntensity: 0,
+            crtEffect: false,
             enableResearch: true,
             musicEnabled: studio.musicEnabled,
             musicDb: studio.musicDb,
@@ -507,7 +504,7 @@ ${preferencesContextBlock}
 ${decisionInstructionHint}
 2. Elige "recommendedVoiceId" del catálogo del proveedor activo (${effectiveProvider}):
 ${voiceCatalogStr}
-3. Elige "recommendedTemplate": usa "animated_story" (escenas SVG multicapa con personajes y escenarios generados a medida del guion) salvo que pida explícitamente "gameplay_pixelated" (pixel art / gameplay retro).
+3. Elige "recommendedTemplate": usa siempre "hyperframes_motion" (Stickman Studio adaptativo con personajes persistentes y escenarios SVG generados a medida del guion).
 4. Para cada objeto en "items", redacta un "title" llamativo (<70 chars), "topic", "instruction" detallada acorde al tono (${defaultTone}) y 5–7 "hashtags" relevantes.`;
 
   const promptForLlm =
@@ -658,13 +655,10 @@ ${referenceContext ? `\nContexto extraído de los enlaces:\n${referenceContext}`
           editingPace: studio.editingPace,
           animationLevel: studio.animationLevel,
           dominantStyle: presetMap.dominantStyle,
-          hyperframesTheme: requestedHyperframesTheme || studio.hyperframesTheme,
+          hyperframesTheme: "stickman_mentality",
           customVisualStyle: studio.customVisualStyle,
-          pixelIntensity:
-            resolvedTemplate === "gameplay_pixelated"
-              ? (prefs?.default_pixel_intensity || presetMap.pixelIntensity)
-              : 0,
-          crtEffect: resolvedTemplate === "gameplay_pixelated" ? studio.crtEffect : false,
+          pixelIntensity: 0,
+          crtEffect: false,
           enableResearch: !effectivePreserveVerbatim,
           musicEnabled: studio.musicEnabled,
           musicDb: studio.musicDb,

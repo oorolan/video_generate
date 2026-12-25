@@ -300,7 +300,7 @@ export function CustomVideoComposer({
         body: JSON.stringify({
           topic: derivedTopic.slice(0, 220),
           userInstruction: resolvedInstruction,
-          templateId: "narrative_scenes",
+          templateId: "hyperframes_motion",
           publishMode,
           targetPlatforms: ["youtube"],
           config: {

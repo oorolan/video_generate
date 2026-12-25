@@ -79,19 +79,16 @@ export async function GET() {
 
   const studioSettings = StudioPreferencesSchema.parse(data?.studio_settings ?? {});
   const subtitleStyle = SubtitleStyleSchema.parse({
-    ...(data?.default_subtitle_style ?? {}),
-    position: "top",
+    position: "bottom",
     wordsPerLine: 3,
     uppercase: false,
     backgroundColor: "rgba(4, 6, 12, 0.24)",
+    ...(data?.default_subtitle_style ?? {}),
   });
 
   return NextResponse.json({
     preferences: {
-      default_template:
-        studioSettings.visualPreset === "hyperframes_editorial"
-          ? "hyperframes_motion"
-          : (data?.default_template ?? "animated_story"),
+      default_template: "hyperframes_motion",
       default_language: data?.default_language ?? "es",
       default_tone:
         data?.default_tone ??
@@ -132,11 +129,11 @@ export async function PUT(req: Request) {
     : undefined;
   const presetMap = studio ? resolveVisualPresetMapping(studio.visualPreset) : undefined;
   const subtitleStyle = SubtitleStyleSchema.parse({
-    ...(body.default_subtitle_style ?? {}),
-    position: "top",
+    position: "bottom",
     wordsPerLine: 3,
     uppercase: false,
     backgroundColor: "rgba(4, 6, 12, 0.24)",
+    ...(body.default_subtitle_style ?? {}),
   });
 
   const provider = body.default_tts_provider ?? "edge_tts";

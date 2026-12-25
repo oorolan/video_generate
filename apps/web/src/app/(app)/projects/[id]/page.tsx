@@ -33,18 +33,6 @@ import { StoryboardPanel } from "@/components/StoryboardPanel";
 import { getClientCache, setClientCache } from "@/lib/desktopClientCache";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
-const LazyRemotionPreview = dynamic(
-  () => import("@/components/RemotionPreview").then((m) => m.RemotionPreview),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex aspect-[9/16] w-full items-center justify-center rounded-2xl border border-gray-200 bg-zinc-950 text-xs text-gray-300">
-        Cargando vista previa...
-      </div>
-    ),
-  },
-);
-
 const LazyHyperframesPreview = dynamic(
   () => import("@/components/HyperframesPreview").then((m) => m.HyperframesPreview),
   {
@@ -68,6 +56,7 @@ interface ProjectDetail {
   publish_mode: string;
   final_video_url: string | null;
   duration_seconds: number | null;
+  config?: { productionMode?: string } | null;
   remotion_props: RemotionVideoProps | null;
   error_message: string | null;
 }
@@ -461,7 +450,7 @@ export default function ProjectDetailPage() {
         <div className="mt-6 grid gap-6 sm:mt-7 sm:gap-8 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-4">
             <div className="mx-auto w-full lg:sticky lg:top-6">
-              {livePreview ? (
+              {livePreview && project.config?.productionMode !== "custom_media" ? (
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-900">
                     <span className="truncate">Preview: {livePreview.label}</span>
@@ -473,11 +462,7 @@ export default function ProjectDetailPage() {
                       Volver al MP4
                     </button>
                   </div>
-                  {livePreview.props.templateId === "hyperframes_motion" ? (
-                    <LazyHyperframesPreview props={livePreview.props} />
-                  ) : (
-                    <LazyRemotionPreview props={livePreview.props} />
-                  )}
+                  <LazyHyperframesPreview props={livePreview.props} />
                 </div>
               ) : project.final_video_url ? (
                 <>
@@ -796,19 +781,35 @@ export default function ProjectDetailPage() {
               </div>
             </section>
 
-            {/* Tarjeta 3: Storyboard interactivo y edición por escena */}
-            <StoryboardPanel
-              projectId={project.id}
-              projectTitle={project.title}
-              templateId={project.template_id}
-              baseProps={project.remotion_props}
-              scenesPlan={scenesPlan}
-              renderQa={renderQa}
-              busy={busy || isWorking}
-              onRefresh={loadProject}
-              onNotify={setToast}
-              onPreviewChange={setLivePreview}
-            />
+            {/* Tarjeta 3: Storyboard interactivo o resumen Video Personalizado */}
+            {project.config?.productionMode === "custom_media" ? (
+              <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-bold text-gray-900">
+                    Composición directa con FFmpeg
+                  </h2>
+                  <span className="rounded-full bg-zinc-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    Video personalizado
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs text-gray-600">
+                  Este proyecto ensambla directamente tus imágenes y clips cargados mediante FFmpeg con subtítulos y audio sincronizados, sin escenas SVG.
+                </p>
+              </section>
+            ) : (
+              <StoryboardPanel
+                projectId={project.id}
+                projectTitle={project.title}
+                templateId={project.template_id}
+                baseProps={project.remotion_props}
+                scenesPlan={scenesPlan}
+                renderQa={renderQa}
+                busy={busy || isWorking}
+                onRefresh={loadProject}
+                onNotify={setToast}
+                onPreviewChange={setLivePreview}
+              />
+            )}
 
             {/* Enlace discreto para regenerar otras etapas técnicas */}
             <details className="px-1 text-xs text-gray-600">

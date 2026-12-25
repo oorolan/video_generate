@@ -164,6 +164,7 @@ export function StoryboardPanel({
       cursor = endFrame;
       const baseScene = baseProps?.scenes?.find((b) => b.id === sc.id);
       return {
+        ...(baseScene ?? {}),
         id: sc.id,
         startFrame,
         endFrame,
@@ -172,6 +173,7 @@ export function StoryboardPanel({
         fallbackColors: baseScene?.fallbackColors ?? (["#0f172a", "#312e81"] as [string, string]),
         transition: sc.transition,
         pixelEffect: false,
+        spokenText: baseScene?.spokenText ?? sc.spokenText,
         animation: sc.animation,
       };
     });
@@ -185,8 +187,13 @@ export function StoryboardPanel({
         endMs: Math.max(60, w.endMs - baseOffsetMs),
       }));
 
+    const filteredPlan = baseProps?.hyperframesPlan?.filter((hp) =>
+      chosen.some((c) => c.id === hp.sceneId),
+    );
+
     return {
-      templateId: (baseProps?.templateId ?? templateId) as RemotionVideoProps["templateId"],
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
       animationLevel: baseProps?.animationLevel ?? "animated_v2",
       title: projectTitle,
       width: baseProps?.width ?? 1080,
@@ -197,6 +204,8 @@ export function StoryboardPanel({
       sfxVolume: baseProps?.sfxVolume ?? 0.28,
       pixelIntensity: 0,
       crtEffect: false,
+      stickmanCast: baseProps?.stickmanCast,
+      hyperframesPlan: filteredPlan?.length ? filteredPlan : undefined,
       subtitleStyle: baseProps?.subtitleStyle ?? {
         fontFamily: "Inter, system-ui, sans-serif",
         fontSize: 64,
