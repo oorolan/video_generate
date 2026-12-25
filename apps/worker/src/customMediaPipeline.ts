@@ -933,7 +933,7 @@ export async function runCustomMediaPipeline(params: {
       userId: project.user_id,
       stageName: "render",
       status: "running",
-      agentName: "Remotion & FFmpeg Renderer",
+      agentName: "FFmpeg Direct Compositor",
     });
     await logJob(
       job.id,
@@ -953,7 +953,7 @@ export async function runCustomMediaPipeline(params: {
       userId: project.user_id,
       stageName: "render",
       status: "completed",
-      agentName: "Remotion & FFmpeg Renderer",
+      agentName: "FFmpeg Direct Compositor",
       output: renderOut,
     });
 

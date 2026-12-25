@@ -38,8 +38,8 @@ import {
   type MediaQaInspection,
 } from "./media/qaValidator.js";
 import { enrichPropsForHyperframes } from "./hyperframes/director.js";
+import { renderCustomMediaWithFfmpeg } from "./media/customMediaRenderer.js";
 import { renderHyperframesVideo } from "./media/hyperframesRenderer.js";
-import { renderAndPostProcessVideo } from "./media/renderer.js";
 import { synthesizeVoice } from "./media/tts.js";
 import { alignAudioSubtitles, measureAudioDurationSec } from "./media/whisper.js";
 import { publishToPlatform } from "./publishers/socialPublishers.js";
@@ -239,8 +239,9 @@ async function runRenderStage(params: {
   thumbnailUrl: string;
   mediaQa: MediaQaInspection;
 }> {
-    const activeProps =
-    !params.props.hyperframesPlan?.length
+    const isCustomMedia = params.config?.productionMode === "custom_media";
+  const activeProps =
+    !isCustomMedia && !params.props.hyperframesPlan?.length
       ? await enrichPropsForHyperframes({
           props: params.props,
           config: params.config ?? ProjectConfigSchema.parse({}),
@@ -284,9 +285,9 @@ async function runRenderStage(params: {
     let rendered: { finalVideoPath: string; thumbnailPath: string };
     try {
       const renderFn =
-        activeProps.templateId === "hyperframes_motion"
-          ? renderHyperframesVideo
-          : renderAndPostProcessVideo;
+        isCustomMedia
+          ? renderCustomMediaWithFfmpeg
+          : renderHyperframesVideo;
       rendered = await renderFn({
         props: activeProps,
         workDir: tmpDir,
@@ -883,10 +884,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         userId: project.user_id,
         stageName: "render",
         status: "completed",
-        agentName:
-          project.template_id === "hyperframes_motion"
-            ? "HyperFrames GSAP & FFmpeg Renderer"
-            : "Remotion & FFmpeg Renderer",
+        agentName: "HyperFrames GSAP & FFmpeg Renderer",
         output: rendered,
         incrementVersion: true,
       });
@@ -1156,10 +1154,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         current_stage: "render",
       })
       .eq("id", project.id);
-    const renderAgentLabel =
-      project.template_id === "hyperframes_motion"
-        ? "HyperFrames GSAP & FFmpeg Renderer"
-        : "Remotion & FFmpeg Renderer";
+    const renderAgentLabel = "HyperFrames GSAP & FFmpeg Renderer";
     await upsertStage({
       projectId: project.id,
       userId: project.user_id,
@@ -1170,9 +1165,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
     await logJob(
       job.id,
       65,
-      `Renderizando MP4 ${config.aspectRatio} (${remotionProps.width}x${remotionProps.height}) con ${
-        project.template_id === "hyperframes_motion" ? "HyperFrames GSAP" : "Remotion"
-      } + FFmpeg...`,
+      `Renderizando MP4 ${config.aspectRatio} (${remotionProps.width}x${remotionProps.height}) con HyperFrames GSAP + FFmpeg...`,
     );
     const renderOut = await runRenderStage({
       project,

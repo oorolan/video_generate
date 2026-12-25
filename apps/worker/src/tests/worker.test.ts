@@ -49,10 +49,12 @@ import { synthesizeAmbientBedWav } from "../media/musicFinder.js";
 import { synthesizeSceneSfxWav } from "../media/sfxSynthesizer.js";
 import { analyzeRawGrayMotionFrames, parseFfmpegMediaInspection } from "../media/qaValidator.js";
 import {
+  buildCustomMediaFilterGraph,
+} from "../media/customMediaRenderer.js";
+import {
   buildAssSubtitlesFromWords,
   buildAudioMixFilterGraph,
   buildVoicePolishFilterChain,
-  resolveChromiumGl,
 } from "../media/renderer.js";
 import { resolveFfmpegPath, resolveFfprobePath } from "../media/ffmpegPath.js";
 import { stageHyperframesProjectDir } from "../hyperframes/staging.js";
@@ -93,13 +95,6 @@ import {
 } from "../agents/geminiClient.js";
 import { resolveVisualStylePromptHint } from "../agents/imageProviders.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
-
-test("resolveChromiumGl uses swangle on GPU-less Linux servers and honors REMOTION_GL", () => {
-  assert.equal(resolveChromiumGl(undefined, "linux"), "swangle");
-  assert.equal(resolveChromiumGl(undefined, "win32"), "angle");
-  assert.equal(resolveChromiumGl("angle-egl", "linux"), "angle-egl");
-  assert.equal(resolveChromiumGl("bogus", "linux"), "swangle");
-});
 
 test("resolveFfmpegPath falls back to system ffmpeg when bundled binary is missing", () => {
   assert.equal(resolveFfmpegPath("/opt/ffmpeg", () => true, ""), "/opt/ffmpeg");
@@ -3096,4 +3091,58 @@ test("sanitizeStickmanStageSvg strips full-canvas opaque backdrop rects, scripts
   assert.ok(!cleaned.includes("ESCENA 1"));
   assert.ok(!cleaned.includes('height="1100" fill="#000"'));
   assert.ok(cleaned.includes("#facc15"));
+});
+
+test("buildCustomMediaFilterGraph builds FFmpeg concat, trim, camera zoom, logo and chapter overlays without Chromium", () => {
+  const res = buildCustomMediaFilterGraph({
+    outWidth: 1920,
+    outHeight: 1080,
+    fps: 30,
+    brandLogoInputIndex: 2,
+    brandLogo: { localUri: "local-asset://logo.png", position: "top_right", opacity: 0.9, scale: 1 },
+    scenes: [
+      {
+        inputIndex: 0,
+        durationSec: 6,
+        isVideo: true,
+        trimStartSec: 2,
+        trimEndSec: 8,
+        cameraEffect: "slow_zoom_in",
+        chapterTitle: "Introducción",
+      },
+      {
+        inputIndex: 1,
+        durationSec: 4,
+        isVideo: false,
+        cameraEffect: "punch_in",
+      },
+    ],
+  });
+
+  assert.ok(res.filterComplex.includes("trim="));
+  assert.ok(res.filterComplex.includes("concat=n=2:v=1:a=0"));
+  assert.ok(res.filterComplex.includes("overlay="));
+  assert.ok(res.filterComplex.includes("drawtext="));
+  assert.ok(res.outVideoLabel.startsWith("["));
+
+  // Edge case (Review Focus #5): empty scenes and fallback gradient without pipCard/logo produce valid graph
+  const fallbackEmpty = buildCustomMediaFilterGraph({
+    outWidth: 1080,
+    outHeight: 1920,
+    fps: 30,
+    scenes: [],
+  });
+  assert.ok(fallbackEmpty.filterComplex.includes("color=c=#0f172a"));
+
+  const mixedGradAndClip = buildCustomMediaFilterGraph({
+    outWidth: 1080,
+    outHeight: 1920,
+    fps: 30,
+    scenes: [
+      { durationSec: 4, isVideo: false, fallbackColor: "#1e293b" },
+      { inputIndex: 0, durationSec: 5, isVideo: true, trimStartSec: 1, trimEndSec: 6 },
+    ],
+  });
+  assert.ok(mixedGradAndClip.filterComplex.includes("color=c=#1e293b"));
+  assert.ok(mixedGradAndClip.filterComplex.includes("concat=n=2:v=1:a=0"));
 });
