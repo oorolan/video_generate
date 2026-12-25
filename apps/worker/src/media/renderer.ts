@@ -11,10 +11,30 @@ import {
   type WordTiming,
 } from "@video-gen/shared";
 import { resolveLocalAssetFsPath } from "@video-gen/shared/localMediaNode";
-import { resolveFfmpegPath } from "./ffmpegPath.js";
+import { resolveFfmpegPath, resolveFfprobePath } from "./ffmpegPath.js";
 import { synthesizeSceneSfxWav } from "./sfxSynthesizer.js";
 
 const execFileAsync = promisify(execFile);
+
+async function probeHasAudioStream(ffprobePath: string, filePath: string): Promise<boolean> {
+  if (!ffprobePath || !existsSync(filePath)) return false;
+  try {
+    const { stdout } = await execFileAsync(ffprobePath, [
+      "-v",
+      "error",
+      "-select_streams",
+      "a",
+      "-show_entries",
+      "stream=index",
+      "-of",
+      "csv=p=0",
+      filePath,
+    ]);
+    return stdout.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
 
 let cachedNvencSupport: boolean | null = null;
 
@@ -194,8 +214,15 @@ export async function postProcessRenderedVideo(params: {
     return { finalVideoPath: params.rawVideoPath, thumbnailPath };
   }
 
+  const hasOverrideVoice = Boolean(params.overrideVoicePath && existsSync(params.overrideVoicePath));
+  const rawHasAudio = hasOverrideVoice
+    ? true
+    : await probeHasAudioStream(resolveFfprobePath(ffmpegPath), params.rawVideoPath);
+  const hasPrimaryAudio = hasOverrideVoice || rawHasAudio;
+  const durationSec = Math.max(1, params.props.durationInFrames / (params.props.fps || 30));
+
   const localMusicPath =
-    params.props.musicUrl && (params.props.audioUrl || params.overrideVoicePath)
+    params.props.musicUrl && (params.props.audioUrl || hasOverrideVoice || rawHasAudio)
       ? await downloadMusicToTemp(params.props.musicUrl, params.workDir)
       : null;
 
@@ -224,13 +251,11 @@ export async function postProcessRenderedVideo(params: {
     ? ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "20", "-b:v", "0", "-pix_fmt", "yuv420p"]
     : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p"];
 
-  const durationSec = Math.max(1, params.props.durationInFrames / (params.props.fps || 30));
-
   let localSfxPath: string | null = null;
   if (
     params.props.animationLevel === "animated_v2" &&
     (params.props.sfxVolume ?? 0.28) > 0 &&
-    (params.props.audioUrl || params.overrideVoicePath) &&
+    hasPrimaryAudio &&
     params.props.scenes.length > 0
   ) {
     localSfxPath = path.join(params.workDir, "sfx-bed.wav");
@@ -239,13 +264,24 @@ export async function postProcessRenderedVideo(params: {
 
   const ffArgs = ["-y", "-i", params.rawVideoPath];
   let nextInputIdx = 1;
-  let voiceInputLabel = "0:a";
-  if (params.overrideVoicePath && existsSync(params.overrideVoicePath)) {
+  let voiceInputLabel: string | null = rawHasAudio ? "0:a" : null;
+  if (hasOverrideVoice && params.overrideVoicePath) {
     ffArgs.push("-i", params.overrideVoicePath);
     voiceInputLabel = `${nextInputIdx}:a`;
     nextInputIdx += 1;
+  } else if (!voiceInputLabel && (localMusicPath || localSfxPath)) {
+    ffArgs.push(
+      "-f",
+      "lavfi",
+      "-t",
+      String(Math.max(1, Number(durationSec.toFixed(3)))),
+      "-i",
+      "anullsrc=channel_layout=stereo:sample_rate=48000",
+    );
+    voiceInputLabel = `${nextInputIdx}:a`;
+    nextInputIdx += 1;
   }
-  const polishChain = buildVoicePolishFilterChain(Boolean(params.voicePolish));
+  const polishChain = buildVoicePolishFilterChain(Boolean(params.voicePolish) && hasPrimaryAudio);
   const voicePrep = polishChain ? `${polishChain},` : "";
 
   if (localMusicPath && localSfxPath) {
@@ -321,7 +357,7 @@ export async function postProcessRenderedVideo(params: {
     } else {
       ffArgs.push("-filter_complex", audioGraph, "-map", "0:v", "-map", "[aout]");
     }
-  } else {
+  } else if (voiceInputLabel) {
     if (videoFilters.length > 0) {
       ffArgs.push("-vf", videoFilters.join(","));
     }
@@ -329,14 +365,16 @@ export async function postProcessRenderedVideo(params: {
       ffArgs.push("-map", "0:v", "-map", voiceInputLabel);
     }
     ffArgs.push("-af", `${voicePrep}loudnorm=I=-14:TP=-1.5:LRA=11`);
+  } else {
+    if (videoFilters.length > 0) {
+      ffArgs.push("-vf", videoFilters.join(","));
+    }
+    ffArgs.push("-map", "0:v", "-an");
   }
 
   ffArgs.push(
     ...videoCodecArgs,
-    "-c:a",
-    "aac",
-    "-b:a",
-    "192k",
+    ...(voiceInputLabel ? ["-c:a", "aac", "-b:a", "192k"] : []),
     "-shortest",
     "-movflags",
     "+faststart",

@@ -555,6 +555,7 @@ ${JSON.stringify(chunkBriefs)}`,
           sfxCue: dec.sfxCue !== "none" ? dec.sfxCue : "uiSwitch",
           svgMarkup: fallbackSvg,
           cardTitle: dec.cardTitle || params.topic,
+          cardCaption: dec.cardPoints[0] || undefined,
         });
       }),
     );
@@ -591,8 +592,8 @@ ${JSON.stringify(chunkBriefs)}`,
       ? {
           kind: "svg" as const,
           svgMarkup: enr.svgMarkup,
-          title: undefined,
-          caption: undefined,
+          title: enr.cardTitle,
+          caption: enr.cardCaption,
           position: pos,
         }
       : {
@@ -629,6 +630,7 @@ ${JSON.stringify(chunkBriefs)}`,
         nextScenes.push({
           ...baseNarrationScene,
           visualType: "ai_image",
+          pipCard,
           animation: SceneAnimationSpecSchema.parse({
             ...(baseNarrationScene.animation ?? {}),
             visualStyle: "flat_vector",

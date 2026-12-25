@@ -923,13 +923,6 @@ export function renderHyperframesHtmlDocument(
     font-size: calc(min(var(--hf-width), var(--hf-height)) * 0.024);
     font-weight: 800;
   }
-  .hf-stick-canvas-adaptive {
-    width: 100%;
-    max-width: 100%;
-    max-height: 100%;
-    margin-inline: 0;
-  }
-  .hf-stick-canvas-adaptive svg { overflow: visible; }
   .hf-stick-top-pair {
     width: 100%;
     display: grid;
@@ -964,6 +957,13 @@ export function renderHyperframesHtmlDocument(
     max-height: calc(var(--hf-height) * 0.8);
     aspect-ratio: 900 / 1180;
   }
+  .hf-stick-canvas-adaptive {
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    margin-inline: 0;
+  }
+  .hf-stick-canvas-adaptive svg { overflow: visible; }
   .hf-tick-step { opacity: 0; }
   .hf-stick-bubble { opacity: 0; }
   .hf-stick-canvas svg {

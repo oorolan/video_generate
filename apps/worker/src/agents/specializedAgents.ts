@@ -377,7 +377,8 @@ ${params.config.narratorInstructions ? `- Instrucciones de estilo de voz/narrado
 - REGLA VISUAL POR ORACIÓN (CRÍTICA PARA ESCENAS SVG): redacta CADA frase de forma pictórica y concreta (sujetos reales, objetos físicos, criaturas, lugares o acciones visibles en pantalla). EVITA frases genéricas sin imagen mental (ej. "pero esto es muy importante", "la historia cambió para siempre") sin explicar qué ocurre visualmente. Así cada segmento del guion genera una ilustración única y fiel.
 - Estilo visual activo: ${params.config.dominantStyle || "flat_vector"}${params.config.customVisualStyle ? ` (${params.config.customVisualStyle})` : ""}.
 - PROHIBIDO copiar texto crudo con viñetas (), anotaciones entre corchetes [como estas], comandos del prompt ("genera video de este tema...") ni iniciar o terminar frases cortadas. Reescribe TODO en prosa natural, fluida y didáctica.
-${params.config.hyperframesTheme === "stickman_mentality" ? "- ESTILO STICKMAN MENTALITY ACTIVO: estructura el guion con contrastes psicológicos memorables (Iniciador vs Terminador, Motivación vs Disciplina, Esfuerzo invisible vs Resultado) y frases breves reflexivas ideales para comparar dos stickmen o metáforas visuales en fondo oscuro.\n" : ""}- Estructura narrativa OBLIGATORIA en 5 beats (la suma de durationSec ~ ${params.config.targetDurationSec}s):
+- GUION STICKMAN STUDIO: escribe escenas con personajes claros y recurrentes, acciones físicas visibles y escenarios específicos del tema del usuario (nunca fuerces contrastes de productividad como Iniciador vs Terminador ni autoayuda genérica salvo que el usuario lo pida).
+- Estructura narrativa OBLIGATORIA en 5 beats (la suma de durationSec ~ ${params.config.targetDurationSec}s):
   1. "hook": Apertura magnética VISUAL e impactante diseñada para retener en los primeros 1.5s–2.0s con un contraste inmediato, paradoja o pregunta visual potente sin decir "Hola chicos" ni rodeos lentos.
   2. "context": Puesta en contexto obligatoria (presenta quién, cuándo, qué obra/pasaje o fenómeno se analiza para que cualquier persona entienda la base desde cero).
   3. "body": Desarrollo profundo y bien conectado de los puntos clave (explica citas o datos con lenguaje claro, mostrando progresión lógica).
@@ -726,8 +727,7 @@ REGLAS ESTRICTAS DEL PLAN VISUAL:
    - "cameraMove", "weather", "accentColor", "visualFx".
    - "dominantStyle": SOLO uno de ("flat_vector" | "isometric" | "line_art" | "infographics" | "whiteboard").
    - "musicMood": SOLO uno de ("epic" | "mystery" | "calm" | "tech" | "dramatic" | "upbeat").
-   - En CADA escena incluye obligatoriamente "id" ("scene_1", "scene_2"...), "beatId" (ej. "${params.script.beats[0]?.id ?? "b1"}") y deja vacíos sceneBackgroundSvg, midgroundSvg y foregroundSvg.
-- Si es "gameplay_pixelated": visualType = "gameplay_loop" o "pixel_art", pixelEffect = true.`;
+   - En CADA escena incluye obligatoriamente "id" ("scene_1", "scene_2"...), "beatId" (ej. "${params.script.beats[0]?.id ?? "b1"}") y deja vacíos sceneBackgroundSvg, midgroundSvg y foregroundSvg.`;
 
   const preprocessPlanPayload = (raw: unknown, startOffset = 0) => {
     if (!raw || typeof raw !== "object") return raw;

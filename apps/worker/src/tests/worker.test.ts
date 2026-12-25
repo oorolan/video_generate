@@ -55,10 +55,12 @@ import {
   buildAssSubtitlesFromWords,
   buildAudioMixFilterGraph,
   buildVoicePolishFilterChain,
+  postProcessRenderedVideo,
 } from "../media/renderer.js";
 import { resolveFfmpegPath, resolveFfprobePath } from "../media/ffmpegPath.js";
 import { stageHyperframesProjectDir } from "../hyperframes/staging.js";
 import {
+  DirectorPlanSchema,
   chunkDirectorSceneInputs,
   enrichPropsForHyperframes,
 } from "../hyperframes/director.js";
@@ -3196,4 +3198,115 @@ test("buildCustomMediaFilterGraph builds FFmpeg concat, trim, camera zoom, logo 
   });
   assert.ok(mixedGradAndClip.filterComplex.includes("color=c=#1e293b"));
   assert.ok(mixedGradAndClip.filterComplex.includes("concat=n=2:v=1:a=0"));
+});
+
+test("buildCustomMediaFilterGraph prevents short PiP video truncation, draws blog cards, and concats clip audio", () => {
+  const res = buildCustomMediaFilterGraph({
+    outWidth: 1080,
+    outHeight: 1920,
+    fps: 30,
+    includeClipAudio: true,
+    scenes: [
+      {
+        inputIndex: 0,
+        durationSec: 14,
+        isVideo: true,
+        trimStartSec: 0,
+        trimEndSec: 14,
+        pipOverlayInputIndex: 1,
+        pipIsVideo: true,
+        pipPosition: "right",
+        preserveVideoAudio: true,
+        hasAudio: true,
+      },
+      {
+        durationSec: 5,
+        isVideo: false,
+        fallbackColor: "#0b1120",
+        isFullCardScene: true,
+        pipTitle: "IMPACTO CLAVE",
+        pipCaption: "La disciplina diaria supera al impulso inicial.",
+      },
+    ],
+  });
+
+  // Short PiP clips must NEVER cut the speaker's main video early with shortest=1
+  assert.ok(!res.filterComplex.includes(":shortest=1"), "must not use :shortest=1 on PiP overlay");
+  assert.ok(res.filterComplex.includes("eof_action=pass"), "must use eof_action=pass on PiP overlay");
+  // Blog-only card scenes must paint visible drawbox + drawtext onto solid canvas
+  assert.ok(res.filterComplex.includes("drawbox="), "blog card scene should draw card box");
+  assert.ok(res.filterComplex.includes("IMPACTO CLAVE"), "blog card scene should draw title");
+  // Clip audio concat output must be produced when includeClipAudio + preserveVideoAudio
+  assert.ok(res.outAudioLabel, "expected concatenated clip audio label");
+  assert.ok(res.filterComplex.includes("concat=n=2:v=0:a=1"), "expected audio concat filter");
+});
+
+test("postProcessRenderedVideo handles raw video without audio stream cleanly even when sfxVolume > 0", async () => {
+  const ffmpeg = resolveFfmpegPath();
+  if (!ffmpeg) return;
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "vf-noaudio-"));
+  try {
+    const rawNoAudio = path.join(tmpDir, "raw-no-audio.mp4");
+    await promisify(execFile)(ffmpeg, [
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=c=#0f172a:s=320x320:d=1.5:r=24",
+      "-an",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      rawNoAudio,
+    ]);
+
+    const res = await postProcessRenderedVideo({
+      rawVideoPath: rawNoAudio,
+      workDir: tmpDir,
+      props: RemotionVideoPropsSchema.parse({
+        templateId: "hyperframes_motion",
+        title: "Solo clip visual",
+        width: 320,
+        height: 320,
+        fps: 24,
+        durationInFrames: 36,
+        animationLevel: "animated_v2",
+        sfxVolume: 0.28,
+        scenes: [
+          {
+            id: "s1",
+            startFrame: 0,
+            endFrame: 36,
+            assetType: "gradient",
+            assetUrl: "",
+          },
+        ],
+      }),
+    });
+
+    assert.ok(res.finalVideoPath.endsWith("final.mp4"));
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("DirectorPlanSchema coerces LLM synonym poses and bounds without failing entire chunk", () => {
+  const parsed = DirectorPlanSchema.parse({
+    scenes: [
+      {
+        sceneId: "sc1",
+        headline: "El profeta",
+        paletteMood: "dark_conflict",
+        actors: [
+          { castId: "prophet", x: -300, y: 1500, startPose: "praying", startMood: "worried" },
+          { castId: "king", x: 2200, y: 20, startPose: "standing", startMood: "confident" },
+        ],
+      },
+    ],
+  });
+  assert.equal(parsed.scenes[0]?.actors?.[0]?.startPose, "kneeling");
+  assert.equal(parsed.scenes[0]?.actors?.[0]?.startMood, "anxious");
+  assert.equal(parsed.scenes[0]?.actors?.[1]?.startPose, "standing_focus");
+  assert.equal(parsed.scenes[0]?.actors?.[1]?.startMood, "determined");
 });

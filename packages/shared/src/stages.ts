@@ -63,9 +63,9 @@ export const STAGE_DEFINITIONS: Record<StageName, StageDefinition> = {
   },
   render: {
     name: "render",
-    label: "Render Remotion + FFmpeg",
-    agent: "Remotion & FFmpeg Renderer",
-    description: "Compone el MP4 9:16, aplica filtros pixel/CRT y normaliza audio (-14 LUFS).",
+    label: "Render HyperFrames + FFmpeg",
+    agent: "HyperFrames GSAP & FFmpeg Renderer",
+    description: "Compone el MP4 adaptativo con Stickman Studio, mezcla efectos sonoros y normaliza audio (-14 LUFS).",
     editable: false,
     downstream: ["copy_qa"],
   },

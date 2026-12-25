@@ -34,7 +34,7 @@ const resolvedSupabaseAnon =
 const nextConfig: NextConfig = {
   output: "standalone",
   outputFileTracingRoot: path.resolve(__dirname, "../../"),
-  transpilePackages: ["@video-gen/shared", "@video-gen/remotion"],
+  transpilePackages: ["@video-gen/shared"],
   serverExternalPackages: ["msedge-tts"],
   images: {
     unoptimized: true,

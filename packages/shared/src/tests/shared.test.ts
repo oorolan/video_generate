@@ -1598,4 +1598,46 @@ test("renderAdaptiveStickmanStageHtml blends edge-to-edge ground without opaque 
   });
   assert.ok(doc.html.includes(".hf-stick-canvas-adaptive svg { overflow: visible; }"));
   assert.ok(doc.html.includes("linear-gradient(180deg, var(--bg-a"));
+
+  // Cascade order: .hf-stick-canvas-adaptive must appear AFTER .hf-stick-canvas base sizing rules
+  const baseRuleIdx = doc.html.indexOf(".hf-stick-canvas {");
+  const adaptiveRuleIdx = doc.html.indexOf(".hf-stick-canvas-adaptive {");
+  assert.ok(baseRuleIdx !== -1 && adaptiveRuleIdx > baseRuleIdx, "adaptive canvas rule must win CSS cascade");
+});
+
+test("renderStickmanActorV2Svg compensates lookDir under flipX and fallback stage avoids double scaling", () => {
+  // Screen-left opponent (flipX: true, lookDir: -1) must use positive localLook (+1) so scale(-1,1) aims screen-left
+  const flippedSvg = renderStickmanActorV2Svg({
+    x: 640,
+    y: 740,
+    pose: "crowned_standing",
+    flipX: true,
+    lookDir: -1,
+    scale: 1.8,
+    roleId: "king",
+  });
+  assert.ok(flippedSvg.includes('data-look="1"'), "flipped actor looking screen-left needs local data-look=1");
+
+  // Fallback placements (no spec.actors) must not double-multiply stage scale up to 2.75x
+  const fallbackHtml = renderAdaptiveStickmanStageHtml({
+    spec: {
+      sceneId: "s-fallback",
+      blockType: "svg_stage_beat",
+      headline: "Caída",
+      accentColor: "#38bdf8",
+      metrics: [],
+      bullets: [],
+      leftPose: "standing_focus",
+      rightPose: "pointing",
+      paletteMood: "dark_conflict",
+      omitLabels: true,
+    },
+    stageDims: resolveStickmanStageDimensions("9:16"),
+    castById: new Map(),
+  });
+  const scales = Array.from(fallbackHtml.matchAll(/data-scale="([0-9.]+)"/g)).map((m) => Number(m[1]));
+  assert.equal(scales.length, 2);
+  for (const s of scales) {
+    assert.ok(s <= 2.0, `fallback actor scale ${s} should not double-multiply toward 2.75`);
+  }
 });

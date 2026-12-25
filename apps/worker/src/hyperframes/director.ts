@@ -2,7 +2,9 @@ import {
   AdaptiveStickmanActorPlacementSchema,
   HyperframesSceneSpecSchema,
   StickmanCameraFramingSchema,
+  StickmanMoodSchema,
   StickmanPaletteMoodSchema,
+  StickmanPoseSchema,
   extractAnchorPhraseFromText,
   resolveStickmanStageDimensions,
   type AdaptiveStickmanActorPlacement,
@@ -20,9 +22,125 @@ import { z } from "zod";
 import { generateStructuredJson } from "../agents/geminiClient.js";
 import { getActiveUserKeys } from "../userKeysContext.js";
 
-const DirectorPlanSchema = z.object({
-  scenes: z.array(HyperframesSceneSpecSchema).min(1),
-});
+const POSE_SYNONYMS: Record<string, StickmanPose> = {
+  standing: "standing_focus",
+  idle: "standing_focus",
+  stand: "standing_focus",
+  running: "sprinting",
+  run: "sprinting",
+  sprint: "sprinting",
+  jogging: "walking",
+  walk: "walking",
+  sitting: "sitting_anxious",
+  sit: "sitting_anxious",
+  seated: "enthroned",
+  throne: "enthroned",
+  praying: "kneeling",
+  pray: "kneeling",
+  bowing: "kneeling",
+  bow: "kneeling",
+  kneel: "kneeling",
+  shouting: "pointing",
+  point: "pointing",
+  talking: "conversing",
+  speaking: "conversing",
+  chatting: "conversing",
+  rejoicing: "celebrating",
+  jumping: "celebrating",
+  chaining: "chained_hunched",
+  trapped: "chained_hunched",
+  guarding: "shielding",
+  defending: "shielding",
+  reaching: "reaching_up",
+  crying: "kneeling",
+  collapsed: "falling",
+};
+
+const MOOD_SYNONYMS: Record<string, StickmanMood> = {
+  confident: "determined",
+  proud: "determined",
+  bold: "determined",
+  worried: "anxious",
+  afraid: "anxious",
+  scared: "anxious",
+  fearful: "anxious",
+  sad: "sorrow",
+  grief: "sorrow",
+  mourning: "sorrow",
+  happy: "triumph",
+  joy: "triumph",
+  victorious: "triumph",
+  amazed: "awe",
+  surprised: "awe",
+  furious: "angry",
+  mad: "angry",
+  tired: "sleepy",
+  exhausted: "sleepy",
+};
+
+function coercePoseEnum(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if ((StickmanPoseSchema.options as readonly string[]).includes(clean)) return clean;
+  return POSE_SYNONYMS[clean] ?? "standing_focus";
+}
+
+function coerceMoodEnum(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  const clean = raw.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if ((StickmanMoodSchema.options as readonly string[]).includes(clean)) return clean;
+  return MOOD_SYNONYMS[clean] ?? "neutral";
+}
+
+function coerceDirectorActor(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const a = raw as Record<string, unknown>;
+  const xNum = typeof a.x === "number" && Number.isFinite(a.x) ? a.x : 450;
+  const yNum = typeof a.y === "number" && Number.isFinite(a.y) ? a.y : 720;
+  return {
+    ...a,
+    x: Math.max(-100, Math.min(1750, Math.round(xNum))),
+    y: Math.max(80, Math.min(1150, Math.round(yNum))),
+    startPose: coercePoseEnum(a.startPose),
+    endPose: a.endPose !== undefined ? coercePoseEnum(a.endPose) : undefined,
+    startMood: a.startMood !== undefined ? coerceMoodEnum(a.startMood) : undefined,
+    endMood: a.endMood !== undefined ? coerceMoodEnum(a.endMood) : undefined,
+  };
+}
+
+function normalizeDirectorPlanRaw(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const root = raw as Record<string, unknown>;
+  if (!Array.isArray(root.scenes)) return raw;
+  return {
+    ...root,
+    scenes: root.scenes.map((sc) => {
+      if (!sc || typeof sc !== "object") return sc;
+      const s = sc as Record<string, unknown>;
+      return {
+        ...s,
+        leftPose: s.leftPose !== undefined ? coercePoseEnum(s.leftPose) : undefined,
+        rightPose: s.rightPose !== undefined ? coercePoseEnum(s.rightPose) : undefined,
+        endLeftPose: s.endLeftPose !== undefined ? coercePoseEnum(s.endLeftPose) : undefined,
+        endRightPose: s.endRightPose !== undefined ? coercePoseEnum(s.endRightPose) : undefined,
+        leftMood: s.leftMood !== undefined ? coerceMoodEnum(s.leftMood) : undefined,
+        rightMood: s.rightMood !== undefined ? coerceMoodEnum(s.rightMood) : undefined,
+        crowdCount:
+          typeof s.crowdCount === "number" && Number.isFinite(s.crowdCount)
+            ? Math.max(0, Math.min(20, Math.round(s.crowdCount)))
+            : s.crowdCount,
+        actors: Array.isArray(s.actors) ? s.actors.slice(0, 6).map(coerceDirectorActor) : s.actors,
+      };
+    }),
+  };
+}
+
+export const DirectorPlanSchema = z.preprocess(
+  normalizeDirectorPlanRaw,
+  z.object({
+    scenes: z.array(HyperframesSceneSpecSchema).min(1),
+  }),
+);
 
 const BANNED_CLICHE_REGEX =
   /^(SOBREPENSADOR|OVERTHINKER|EJECUTOR|DOER|POSPONER|ESTR[EÉ]S|MENTALITY\.?|ESCENA\s+\d+)$/i;

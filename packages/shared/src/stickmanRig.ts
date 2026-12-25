@@ -583,6 +583,8 @@ export function renderStickmanActorV2Svg(opts: StickmanActorRenderOptions): stri
   const bodyColor = opts.bodyColor || "#f8fafc";
   const accentColor = opts.accentColor || opts.headbandColor || "#facc15";
   const lookDir: -1 | 0 | 1 = opts.lookDir ?? 0;
+  const localLookDir: -1 | 0 | 1 =
+    flip === -1 ? (lookDir === 0 ? 0 : ((-lookDir) as -1 | 1)) : lookDir;
   const propHtml = resolvedProp ? renderStickProp(resolvedProp) : "";
 
   const twoPassSvg = renderTwoPassStickmanBody({
@@ -607,7 +609,7 @@ export function renderStickmanActorV2Svg(opts: StickmanActorRenderOptions): stri
     bodyColor,
     accentColor,
     accessories,
-    lookDir,
+    lookDir: localLookDir,
     propHtml,
   });
 
@@ -954,11 +956,11 @@ export function renderAdaptiveStickmanStageHtml(opts: {
 
   const wrapNestedSvg = (svgMarkup: string | null): string => {
     if (!svgMarkup) return "";
-    const sized = svgMarkup.replace(
-      /<svg\b/i,
-      `<svg x="0" y="0" width="${w}" height="${h}"`,
+    return svgMarkup.replace(
+      /<svg\b([^>]*)>/i,
+      (_match, attrs: string) =>
+        `<svg${attrs.replace(/\s+(?:width|height|x|y)="[^"]*"/gi, "")} x="0" y="0" width="${w}" height="${h}">`,
     );
-    return sized;
   };
 
   const crowdCount = Math.max(0, Math.min(16, spec.crowdCount ?? 0));
@@ -995,7 +997,7 @@ export function renderAdaptiveStickmanStageHtml(opts: {
             castId: undefined,
             x: spec.rightPose ? Math.round(w * 0.34) : Math.round(w * 0.5),
             y: Math.round(groundY - 96),
-            scale: w > 1200 ? 1.5 : 1.56,
+            scale: 1,
             flipX: false,
             startPose: spec.leftPose ?? "standing_focus",
             endPose: spec.endLeftPose,
@@ -1008,7 +1010,7 @@ export function renderAdaptiveStickmanStageHtml(opts: {
                   castId: undefined,
                   x: Math.round(w * 0.66),
                   y: Math.round(groundY - 96),
-                  scale: w > 1200 ? 1.5 : 1.56,
+                  scale: 1,
                   flipX: true,
                   startPose: spec.rightPose,
                   endPose: spec.endRightPose,

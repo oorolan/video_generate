@@ -22,21 +22,22 @@ for (const pkg of [
   "zod",
   "dotenv",
   "ffmpeg-static",
-  "@remotion/renderer",
+  "hyperframes",
   "@video-gen/shared",
-  "@video-gen/remotion",
 ]) {
   const pkgJsonPath = path.join(stageDir, "worker/node_modules", ...pkg.split("/"), "package.json");
   if (!fs.existsSync(pkgJsonPath)) {
     throw new Error("Missing staged worker package: " + pkgJsonPath);
   }
-  wReq.resolve(pkg);
+  wReq.resolve(pkg === "hyperframes" ? "hyperframes/package.json" : pkg);
 }
 console.log("Worker modules resolved: OK");
 console.log("Web server.js:", fs.existsSync(path.join(stageDir, "web/apps/web/server.js")));
 console.log("Web .next/static:", fs.existsSync(path.join(stageDir, "web/apps/web/.next/static")));
-console.log("Remotion bundle:", fs.existsSync(path.join(stageDir, "remotion-bundle/index.html")));
+console.log("Node 22:", fs.existsSync(path.join(stageDir, "bin/node.exe")));
 console.log("FFmpeg:", fs.existsSync(path.join(stageDir, "bin/ffmpeg.exe")));
+console.log("FFprobe:", fs.existsSync(path.join(stageDir, "bin/ffprobe.exe")));
+console.log("Chromium:", fs.existsSync(path.join(stageDir, "chromium-browser/chrome-headless-shell/chrome-headless-shell.exe")));
 `;
 
 if (!existsSync(electronExe)) {

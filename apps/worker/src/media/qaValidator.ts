@@ -104,7 +104,7 @@ export async function validateCompositionBeforeRender(
   );
   for (const c of checks) {
     if (!c.ok) {
-      warnings.push(`Asset externo no respondió (${c.url.slice(0, 60)}); Remotion usará respaldo visual.`);
+      warnings.push(`Asset externo no respondió (${c.url.slice(0, 60)}); HyperFrames usará respaldo visual.`);
     }
   }
 
