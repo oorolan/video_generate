@@ -1,10 +1,18 @@
 import type {
   HyperframesSceneSpec,
   StickmanCameraFraming,
+  StickmanCastMember,
   StickmanEnvironment,
   StickmanMood,
+  StickmanOutfitAccessory,
+  StickmanPaletteMood,
   StickmanPose,
 } from "./schemas.js";
+import {
+  renderTwoPassStickmanBody,
+  resolveMouthPath,
+} from "./stickmanFaceAndOutfits.js";
+import { sanitizeVectorSvg } from "./svg.js";
 
 function esc(raw: string | undefined | null): string {
   if (!raw) return "";
@@ -475,11 +483,6 @@ export const STICKMAN_POSES: Record<StickmanPose, JointSegmentPose> = {
   },
 };
 
-function renderShadedLimbSegment(len: number, widthCore = 10): string {
-  const r = widthCore / 2;
-  return `<rect x="${-r}" y="${-r}" width="${widthCore}" height="${len + widthCore}" rx="${r}" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.6"/>`;
-}
-
 function renderStickProp(prop: JointSegmentPose["prop"]): string {
   switch (prop) {
     case "shovel":
@@ -525,23 +528,100 @@ function renderStickProp(prop: JointSegmentPose["prop"]): string {
   }
 }
 
-function renderFaceRigSvg(mood: StickmanMood): string {
-  const browY = -7;
-  const eyeY = -1;
-  return `<g data-joint="face" data-mood="${mood}" opacity="0.88">
-    <ellipse data-face="eye_l" cx="-6" cy="${eyeY}" rx="2.3" ry="2.6" fill="#0b0b0f"/>
-    <ellipse data-face="eye_r" cx="6" cy="${eyeY}" rx="2.3" ry="2.6" fill="#0b0b0f"/>
-    <line data-face="brow_l" x1="-10" y1="${browY}" x2="-2.5" y2="${browY}" stroke="#0b0b0f" stroke-width="2.1" stroke-linecap="round"/>
-    <line data-face="brow_r" x1="2.5" y1="${browY}" x2="10" y2="${browY}" stroke="#0b0b0f" stroke-width="2.1" stroke-linecap="round"/>
-    <path data-face="sweat" d="M16 -10 Q20 -4 16 1 Q12 -4 16 -10 Z" fill="#38bdf8" opacity="${mood === "strain" || mood === "anxious" ? "0.9" : "0"}"/>
-  </g>`;
+export interface StickmanActorRenderOptions {
+  x: number;
+  y: number;
+  pose: StickmanPose;
+  endPose?: StickmanPose;
+  mood?: StickmanMood;
+  endMood?: StickmanMood;
+  hasPivot?: boolean;
+  intensity?: number;
+  climbDeltaY?: number;
+  sprintDeltaX?: number;
+  opacity?: number;
+  scale?: number;
+  flipX?: boolean;
+  bodyColor?: string;
+  accentColor?: string;
+  accessories?: StickmanOutfitAccessory[];
+  lookDir?: -1 | 0 | 1;
+  headbandColor?: string;
+  hideProp?: boolean;
+  propOverride?: JointSegmentPose["prop"] | "none";
+  showShadow?: boolean;
+  roleId?: string;
 }
 
 /**
- * Generates an articulated 2.5D cylindrical-shaded Stickman rig with independent upper/lower
- * limb joints (`arm_*`/`forearm_*`, `leg_*`/`shin_*`), minimalist Noir face rig, hand-locked
- * props, and GSAP speech-pivot choreography metadata.
+ * Generates an original exterior-contoured Stickman v2 rig using two-pass silhouette
+ * painting (no internal black lines across joints), complete expressive face rig, and
+ * modular role accessories synchronized to the IK skeleton.
  */
+export function renderStickmanActorV2Svg(opts: StickmanActorRenderOptions): string {
+  const k = STICKMAN_POSES[opts.pose] ?? STICKMAN_POSES.standing_focus;
+  const endPose = opts.endPose ?? opts.pose;
+  const kEnd = STICKMAN_POSES[endPose] ?? k;
+  const resolvedProp = opts.hideProp
+    ? undefined
+    : opts.propOverride === "none"
+      ? undefined
+      : (opts.propOverride ?? k.prop);
+  const mood = opts.mood ?? k.defaultMood;
+  const endMood = opts.endMood ?? kEnd.defaultMood;
+  const scale = opts.scale ?? 1;
+  const flip = opts.flipX ? -1 : 1;
+  const rootRot = k.rootRotate ?? 0;
+  const headTilt = k.headTilt ?? 0;
+  const intensity = Number((opts.intensity ?? 1).toFixed(2));
+  const opacityAttr = typeof opts.opacity === "number" ? ` opacity="${opts.opacity}"` : "";
+
+  const accessories: StickmanOutfitAccessory[] = [...(opts.accessories ?? [])];
+  if (opts.headbandColor && !accessories.includes("headband")) {
+    accessories.push("headband");
+  }
+  const bodyColor = opts.bodyColor || "#f8fafc";
+  const accentColor = opts.accentColor || opts.headbandColor || "#facc15";
+  const lookDir: -1 | 0 | 1 = opts.lookDir ?? 0;
+  const propHtml = resolvedProp ? renderStickProp(resolvedProp) : "";
+
+  const twoPassSvg = renderTwoPassStickmanBody({
+    spec: {
+      torsoAngle: k.torsoAngle,
+      headY: k.headY,
+      headTilt,
+      shoulderL: k.shoulderL,
+      elbowL: k.elbowL,
+      shoulderR: k.shoulderR,
+      elbowR: k.elbowR,
+      hipL: k.hipL,
+      kneeL: k.kneeL,
+      hipR: k.hipR,
+      kneeR: k.kneeR,
+      crouchY: k.crouchY,
+      backpack: k.backpack,
+      stressMarks: k.stressMarks,
+    },
+    pose: opts.pose,
+    mood,
+    bodyColor,
+    accentColor,
+    accessories,
+    lookDir,
+    propHtml,
+  });
+
+  return `<g data-stick-actor="true" data-object-id="${esc(opts.roleId || "stickman")}" data-pose="${opts.pose}" data-end-pose="${endPose}" data-mood="${mood}" data-end-mood="${endMood}" data-has-pivot="${opts.hasPivot ? "1" : "0"}" data-intensity="${intensity}" data-tx="${opts.x}" data-ty="${opts.y}" data-scale="${scale}" data-flip="${flip}" data-climb-dy="${opts.climbDeltaY ?? 0}" data-sprint-dx="${opts.sprintDeltaX ?? 0}" transform="translate(${opts.x}, ${opts.y}) scale(${flip * scale}, ${scale}) rotate(${rootRot})"${opacityAttr}>
+    ${opts.showShadow !== false && !k.rootRotate ? `<ellipse data-joint="shadow" cx="0" cy="64" rx="34" ry="7" fill="rgba(0,0,0,0.62)" />` : ""}
+    ${twoPassSvg}
+    <g data-joint="particles">
+      <circle data-pt="0" cx="28" cy="48" r="3" fill="#a8a29e" opacity="0"/>
+      <circle data-pt="1" cx="38" cy="44" r="2.5" fill="#d6d3d1" opacity="0"/>
+      <circle data-pt="2" cx="22" cy="40" r="2.2" fill="#22d3ee" opacity="0"/>
+    </g>
+  </g>`;
+}
+
 export function renderStickmanCharacterSvg(opts: {
   x: number;
   y: number;
@@ -562,88 +642,7 @@ export function renderStickmanCharacterSvg(opts: {
   showShadow?: boolean;
   roleId?: string;
 }): string {
-  const k = STICKMAN_POSES[opts.pose] ?? STICKMAN_POSES.standing_focus;
-  const endPose = opts.endPose ?? opts.pose;
-  const kEnd = STICKMAN_POSES[endPose] ?? k;
-  const resolvedProp = opts.hideProp
-    ? undefined
-    : opts.propOverride === "none"
-      ? undefined
-      : (opts.propOverride ?? k.prop);
-  const mood = opts.mood ?? k.defaultMood;
-  const endMood = opts.endMood ?? kEnd.defaultMood;
-  const scale = opts.scale ?? 1;
-  const flip = opts.flipX ? -1 : 1;
-  const rootRot = k.rootRotate ?? 0;
-  const headTilt = k.headTilt ?? 0;
-  const intensity = Number((opts.intensity ?? 1).toFixed(2));
-  const opacityAttr = typeof opts.opacity === "number" ? ` opacity="${opts.opacity}"` : "";
-
-  return `<g data-stick-actor="true" data-object-id="${esc(opts.roleId || "stickman")}" data-pose="${opts.pose}" data-end-pose="${endPose}" data-mood="${mood}" data-end-mood="${endMood}" data-has-pivot="${opts.hasPivot ? "1" : "0"}" data-intensity="${intensity}" data-tx="${opts.x}" data-ty="${opts.y}" data-scale="${scale}" data-flip="${flip}" data-climb-dy="${opts.climbDeltaY ?? 0}" data-sprint-dx="${opts.sprintDeltaX ?? 0}" transform="translate(${opts.x}, ${opts.y}) scale(${flip * scale}, ${scale}) rotate(${rootRot})"${opacityAttr}>
-    ${opts.showShadow !== false && !k.rootRotate ? `<ellipse data-joint="shadow" cx="0" cy="64" rx="34" ry="7" fill="rgba(0,0,0,0.62)" />` : ""}
-    <g data-joint="crouch" data-tx="0" data-ty="${k.crouchY}" transform="translate(0, ${k.crouchY})">
-      <g data-role="part" data-joint="leg_l" data-tx="-5" data-ty="6" transform="translate(-5, 6) rotate(${k.hipL})">
-        ${renderShadedLimbSegment(28, 10.5)}
-        <g data-role="part" data-joint="shin_l" data-tx="0" data-ty="28" transform="translate(0, 28) rotate(${k.kneeL})">
-          ${renderShadedLimbSegment(26, 9.5)}
-          <ellipse cx="-4" cy="28" rx="11" ry="5.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.5"/>
-        </g>
-      </g>
-      <g data-role="part" data-joint="leg_r" data-tx="5" data-ty="6" transform="translate(5, 6) rotate(${k.hipR})">
-        ${renderShadedLimbSegment(28, 10.5)}
-        <g data-role="part" data-joint="shin_r" data-tx="0" data-ty="28" transform="translate(0, 28) rotate(${k.kneeR})">
-          ${renderShadedLimbSegment(26, 9.5)}
-          <ellipse cx="4" cy="28" rx="11" ry="5.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.5"/>
-        </g>
-      </g>
-      <g data-role="part" data-joint="torso" data-tx="0" data-ty="0" transform="rotate(${k.torsoAngle})">
-        ${
-          k.backpack
-            ? `<rect x="6" y="-44" width="16" height="34" rx="6" fill="#52525b" stroke="#0b0b0f" stroke-width="2.5"/>`
-            : ""
-        }
-        <rect x="-7.5" y="-52" width="15" height="66" rx="7.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2.8"/>
-        <g data-role="part" data-joint="arm_l" data-tx="-3" data-ty="-40" transform="translate(-3, -40) rotate(${k.shoulderL})">
-          ${renderShadedLimbSegment(24, 9.2)}
-          <g data-role="part" data-joint="forearm_l" data-tx="0" data-ty="24" transform="translate(0, 24) rotate(${k.elbowL})">
-            ${renderShadedLimbSegment(22, 8.5)}
-            <circle cx="0" cy="22" r="4.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2"/>
-          </g>
-        </g>
-        <g data-role="part" data-joint="arm_r" data-tx="3" data-ty="-40" transform="translate(3, -40) rotate(${k.shoulderR})">
-          ${renderShadedLimbSegment(24, 9.2)}
-          <g data-role="part" data-joint="forearm_r" data-tx="0" data-ty="24" transform="translate(0, 24) rotate(${k.elbowR})">
-            ${renderShadedLimbSegment(22, 8.5)}
-            <circle cx="0" cy="22" r="4.5" fill="url(#stick-limb-grad)" stroke="#0b0b0f" stroke-width="2"/>
-          </g>
-        </g>
-        <g data-role="part" data-joint="head" data-tx="0" data-ty="${k.headY}" transform="translate(0, ${k.headY}) rotate(${headTilt})">
-          <circle cx="0" cy="0" r="19.5" fill="url(#stick-head-grad)" stroke="#0b0b0f" stroke-width="3" />
-          ${
-            opts.headbandColor
-              ? `<path d="M-19 -5 Q0 -11 19 -5" fill="none" stroke="${esc(opts.headbandColor)}" stroke-width="6.5" stroke-linecap="round"/>
-                 <g data-joint="headband_tail" data-tx="-18" data-ty="-5" transform="translate(-18, -5)">
-                   <path d="M0 0 L-13 -7 M0 2 L-11 7" fill="none" stroke="${esc(opts.headbandColor)}" stroke-width="4" stroke-linecap="round"/>
-                 </g>`
-              : ""
-          }
-          ${renderFaceRigSvg(mood)}
-          <g data-joint="stress_marks" class="hf-stress-sparks" stroke="#e4e4e7" stroke-width="2.6" stroke-linecap="round" opacity="${k.stressMarks ? "1" : "0"}">
-            <line x1="-26" y1="-16" x2="-34" y2="-24"/>
-            <line x1="-30" y1="-4" x2="-40" y2="-5"/>
-            <line x1="-18" y1="-25" x2="-23" y2="-35"/>
-          </g>
-        </g>
-        ${resolvedProp && resolvedProp !== "monitor" && resolvedProp !== "glass_water" ? renderStickProp(resolvedProp) : ""}
-      </g>
-      ${resolvedProp === "monitor" || resolvedProp === "glass_water" ? renderStickProp(resolvedProp) : ""}
-      <g data-joint="particles">
-        <circle data-pt="0" cx="28" cy="48" r="3" fill="#a8a29e" opacity="0"/>
-        <circle data-pt="1" cx="38" cy="44" r="2.5" fill="#d6d3d1" opacity="0"/>
-        <circle data-pt="2" cx="22" cy="40" r="2.2" fill="#22d3ee" opacity="0"/>
-      </g>
-    </g>
-  </g>`;
+  return renderStickmanActorV2Svg(opts);
 }
 
 function renderLampFixture(x: number, y: number): string {
@@ -843,6 +842,256 @@ function splitVersusLabels(spec: HyperframesSceneSpec): { left: string; right: s
  * Renders the 9 viral "Stickman Mentality" compositions with full articulated joints,
  * camera rigs, dynamic room FX, and speech-driven pose morphing.
  */
+/**
+ * Builds the adaptive Stickman v2 SVG stage combining mood palette gradients, semantic
+ * AI environment/prop artwork, persistent story cast actors, and clean comparison badges.
+ */
+export function renderAdaptiveStickmanStageHtml(opts: {
+  spec: HyperframesSceneSpec;
+  stageDims: { width: number; height: number; viewBox: string; groundY: number };
+  castById: Map<string, StickmanCastMember>;
+  kicker?: string;
+  headline?: string;
+  customBgSvg?: string;
+  customPropSvg?: string;
+}): string {
+  const { spec, stageDims, castById } = opts;
+  const w = stageDims.width;
+  const h = stageDims.height;
+  const groundY = stageDims.groundY;
+  const paletteMood: StickmanPaletteMood = spec.paletteMood ?? "dark_conflict";
+
+  const PALETTE_TOKENS: Record<
+    StickmanPaletteMood,
+    { skyTop: string; skyBot: string; glowColor: string; groundFill: string; rimStroke: string }
+  > = {
+    dark_conflict: {
+      skyTop: "#06080f",
+      skyBot: "#121726",
+      glowColor: "#38bdf8",
+      groundFill: "#0f1118",
+      rimStroke: "#334155",
+    },
+    gold_glory: {
+      skyTop: "#0c1426",
+      skyBot: "#2a1f10",
+      glowColor: "#fbbf24",
+      groundFill: "#171412",
+      rimStroke: "#78571a",
+    },
+    cold_mystery: {
+      skyTop: "#030b16",
+      skyBot: "#0c2738",
+      glowColor: "#22d3ee",
+      groundFill: "#08141c",
+      rimStroke: "#155e75",
+    },
+    warm_dawn: {
+      skyTop: "#14111d",
+      skyBot: "#36201a",
+      glowColor: "#fb923c",
+      groundFill: "#171112",
+      rimStroke: "#7c2d12",
+    },
+    urban_neutral: {
+      skyTop: "#0d1016",
+      skyBot: "#1e2430",
+      glowColor: "#94a3b8",
+      groundFill: "#14171f",
+      rimStroke: "#475569",
+    },
+  };
+  const pal = PALETTE_TOKENS[paletteMood] ?? PALETTE_TOKENS.dark_conflict;
+  const sceneIdSlug = esc(spec.sceneId.replace(/[^a-zA-Z0-9_-]/g, "_"));
+
+  const sharedV2Defs = `<defs>
+    <filter id="stick-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4.5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <linearGradient id="stick-limb-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="58%" stop-color="#e4e4e7"/>
+      <stop offset="100%" stop-color="#a1a1aa"/>
+    </linearGradient>
+    <radialGradient id="stick-head-grad" cx="35%" cy="32%" r="68%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="65%" stop-color="#e4e4e7"/>
+      <stop offset="100%" stop-color="#9ca3af"/>
+    </radialGradient>
+    <linearGradient id="hf-stage-sky-${sceneIdSlug}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${pal.skyTop}"/>
+      <stop offset="100%" stop-color="${pal.skyBot}"/>
+    </linearGradient>
+    <radialGradient id="hf-stage-beam-${sceneIdSlug}" cx="50%" cy="22%" r="65%">
+      <stop offset="0%" stop-color="${pal.glowColor}" stop-opacity="0.34"/>
+      <stop offset="65%" stop-color="${pal.glowColor}" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="${pal.glowColor}" stop-opacity="0"/>
+    </radialGradient>
+  </defs>`;
+
+  const rawBg = opts.customBgSvg ?? spec.stageBgSvg;
+  const sanitizedBg = rawBg
+    ? sanitizeVectorSvg(rawBg, {
+        defaultViewBox: stageDims.viewBox,
+        preserveAspectRatio: "xMidYMid slice",
+        idPrefix: `${sceneIdSlug}-bg`,
+        stripUiTextNoise: true,
+        stripLayerBackdrop: true,
+      })
+    : null;
+  const rawProp = opts.customPropSvg ?? spec.stagePropSvg;
+  const sanitizedProp = rawProp
+    ? sanitizeVectorSvg(rawProp, {
+        defaultViewBox: stageDims.viewBox,
+        preserveAspectRatio: "xMidYMid meet",
+        idPrefix: `${sceneIdSlug}-prop`,
+        stripUiTextNoise: true,
+        stripLayerBackdrop: true,
+      })
+    : null;
+
+  const wrapNestedSvg = (svgMarkup: string | null): string => {
+    if (!svgMarkup) return "";
+    const sized = svgMarkup.replace(
+      /<svg\b/i,
+      `<svg x="0" y="0" width="${w}" height="${h}"`,
+    );
+    return sized;
+  };
+
+  const crowdCount = Math.max(0, Math.min(16, spec.crowdCount ?? 0));
+  const crowdMarkup = Array.from({ length: crowdCount })
+    .map((_, ci) => {
+      const spread = (ci + 1) / (crowdCount + 1);
+      const cx = Math.round(w * 0.1 + spread * w * 0.8);
+      const cScale = Number((0.72 + (ci % 3) * 0.06).toFixed(2));
+      const cy = Math.round(groundY - 58 * cScale);
+      return renderStickmanActorV2Svg({
+        x: cx,
+        y: cy,
+        pose: ci % 2 === 0 ? "watching" : "standing_focus",
+        bodyColor: spec.crowdTint || "#64748b",
+        accentColor: pal.glowColor,
+        opacity: 0.42,
+        scale: cScale,
+        flipX: cx > w * 0.5,
+        showShadow: false,
+        roleId: `crowd-${ci}`,
+      });
+    })
+    .join("");
+
+  const hasPivot = Boolean(spec.pivotPhrase || spec.endLeftPose || spec.endRightPose);
+  const framing: StickmanCameraFraming = spec.cameraFraming ?? "medium";
+  const intensity = spec.actionIntensity ?? 1;
+
+  const resolvedPlacements =
+    spec.actors && spec.actors.length > 0
+      ? spec.actors
+      : [
+          {
+            castId: undefined,
+            x: spec.rightPose ? Math.round(w * 0.34) : Math.round(w * 0.5),
+            y: Math.round(groundY - 96),
+            scale: w > 1200 ? 1.5 : 1.56,
+            flipX: false,
+            startPose: spec.leftPose ?? "standing_focus",
+            endPose: spec.endLeftPose,
+            startMood: spec.leftMood,
+            endMood: spec.rightMood,
+          },
+          ...(spec.rightPose
+            ? [
+                {
+                  castId: undefined,
+                  x: Math.round(w * 0.66),
+                  y: Math.round(groundY - 96),
+                  scale: w > 1200 ? 1.5 : 1.56,
+                  flipX: true,
+                  startPose: spec.rightPose,
+                  endPose: spec.endRightPose,
+                  startMood: spec.rightMood ?? spec.leftMood,
+                  endMood: spec.rightMood,
+                },
+              ]
+            : []),
+        ];
+
+  const actorsHtml = resolvedPlacements
+    .map((act, idx) => {
+      const cast = act.castId ? castById.get(act.castId) : undefined;
+      const scale = act.scale ?? cast?.scale ?? (w > 1200 ? 1.48 : 1.52);
+      const ax = Math.max(70, Math.min(w - 70, Math.round(act.x)));
+      const ay = Math.max(150, Math.min(h - 70, Math.round(act.y)));
+      return renderStickmanActorV2Svg({
+        x: ax,
+        y: ay,
+        pose: act.startPose ?? "standing_focus",
+        endPose: act.endPose ?? act.startPose,
+        mood: act.startMood ?? cast?.defaultMood,
+        endMood: act.endMood ?? act.startMood ?? cast?.defaultMood,
+        hasPivot: hasPivot || Boolean(act.endPose || act.pivotPhrase),
+        intensity: act.actionIntensity ?? intensity,
+        scale,
+        flipX: act.flipX,
+        bodyColor: cast?.bodyColor ?? "#f8fafc",
+        accentColor: cast?.accentColor ?? spec.accentColor ?? pal.glowColor,
+        accessories: cast?.accessories ?? [],
+        lookDir: act.lookDir ?? (act.flipX ? -1 : 1),
+        hideProp: true,
+        roleId: cast?.castId || `actor-${idx}`,
+      });
+    })
+    .join("");
+
+  const showConceptualHeader =
+    !spec.omitLabels &&
+    Boolean(
+      (spec.leftLabel && spec.rightLabel) ||
+        spec.conceptTag ||
+        spec.metrics.length > 0,
+    );
+  const topLabelMarkup = showConceptualHeader
+    ? `<div class="hf-stick-header-clean" data-hf-in>
+        ${spec.conceptTag ? `<div class="hf-kicker hf-stick-kicker">${esc(spec.conceptTag)}</div>` : ""}
+        ${
+          spec.leftLabel && spec.rightLabel
+            ? `<div class="hf-stick-compare-bar"><span>${esc(spec.leftLabel)}</span><span class="hf-stick-vs">vs</span><span>${esc(spec.rightLabel)}</span></div>`
+            : ""
+        }
+        ${
+          spec.metrics.length > 0
+            ? `<div class="hf-stick-stat-chip">${esc(spec.metrics[0]!.value)} · ${esc(spec.metrics[0]!.label)}</div>`
+            : ""
+        }
+      </div>`
+    : "";
+
+  return `
+    <div class="hf-stick-stage hf-stick-adaptive">
+      ${topLabelMarkup}
+      <div class="hf-stick-canvas hf-stick-canvas-adaptive" style="aspect-ratio:${w} / ${h};" data-hf-hero>
+        <svg viewBox="${stageDims.viewBox}" aria-hidden="true">
+          ${sharedV2Defs}
+          <g data-hf-camera="true" data-camera-framing="${esc(framing)}" data-pivot-x="${Math.round(w / 2)}" data-pivot-y="${Math.round(groundY - 140)}">
+            <rect x="0" y="0" width="${w}" height="${groundY}" fill="url(#hf-stage-sky-${sceneIdSlug})"/>
+            <ellipse cx="${Math.round(w / 2)}" cy="${Math.round(groundY * 0.42)}" rx="${Math.round(w * 0.56)}" ry="${Math.round(h * 0.42)}" fill="url(#hf-stage-beam-${sceneIdSlug})"/>
+            ${renderDustMotes(Math.round(w / 2), Math.round(h * 0.12), Math.round(w * 0.25))}
+            ${wrapNestedSvg(sanitizedBg)}
+            <rect x="0" y="${groundY}" width="${w}" height="${h - groundY}" fill="${pal.groundFill}"/>
+            <line x1="0" y1="${groundY}" x2="${w}" y2="${groundY}" stroke="${pal.rimStroke}" stroke-width="3"/>
+            ${wrapNestedSvg(sanitizedProp)}
+            ${crowdMarkup}
+            <g filter="url(#stick-glow)">
+              ${actorsHtml}
+            </g>
+          </g>
+        </svg>
+      </div>
+    </div>`;
+}
+
 export function renderStickmanCompositionHtml(
   spec: HyperframesSceneSpec,
   kicker: string,
@@ -1411,29 +1660,52 @@ export function renderStickmanRuntimeJs(): string {
         lower: (-(bendDir || 1) * (Math.PI - beta)) * r2d
       };
     }
-    function setJointRot(el, deg) {
-      if (!el) return;
-      var tx = el.getAttribute("data-tx") || "0";
-      var ty = el.getAttribute("data-ty") || "0";
-      el.setAttribute("transform", "translate(" + tx + "," + ty + ") rotate(" + deg.toFixed(2) + ")");
+    function applyJointListRot(els, deg) {
+      if (!els || els.length === 0) return;
+      els.forEach(function (el) {
+        var tx = el.getAttribute("data-tx") || "0";
+        var ty = el.getAttribute("data-ty") || "0";
+        el.setAttribute("transform", "translate(" + tx + "," + ty + ") rotate(" + deg.toFixed(2) + ")");
+      });
     }
+    var STICK_MOUTH_PATHS = {
+      neutral: "${resolveMouthPath("neutral")}",
+      focused: "${resolveMouthPath("focused")}",
+      anxious: "${resolveMouthPath("anxious")}",
+      strain: "${resolveMouthPath("strain")}",
+      triumph: "${resolveMouthPath("triumph")}",
+      sleepy: "${resolveMouthPath("sleepy")}",
+      sorrow: "${resolveMouthPath("sorrow")}",
+      awe: "${resolveMouthPath("awe")}",
+      angry: "${resolveMouthPath("angry")}",
+      determined: "${resolveMouthPath("determined")}"
+    };
     function applyMoodFace(faceEl, mood, blinkVal) {
       if (!faceEl) return;
       var eyeL = faceEl.querySelector('[data-face="eye_l"]');
       var eyeR = faceEl.querySelector('[data-face="eye_r"]');
+      var pupilL = faceEl.querySelector('[data-face="pupil_l"]');
+      var pupilR = faceEl.querySelector('[data-face="pupil_r"]');
       var browL = faceEl.querySelector('[data-face="brow_l"]');
       var browR = faceEl.querySelector('[data-face="brow_r"]');
+      var mouthEl = faceEl.querySelector('[data-face="mouth"]');
       var sweat = faceEl.querySelector('[data-face="sweat"]');
-      var ry = mood === "sleepy" ? 0.55 : mood === "strain" ? 1.15 : 2.6 * blinkVal;
+      var ry = mood === "sleepy" ? 0.7 : mood === "strain" ? 1.5 : 3.4 * blinkVal;
       if (eyeL) eyeL.setAttribute("ry", ry.toFixed(2));
       if (eyeR) eyeR.setAttribute("ry", ry.toFixed(2));
-      var by1 = -7, by2 = -7;
-      if (mood === "focused") { by1 = -8.5; by2 = -5.5; }
-      else if (mood === "anxious") { by1 = -5.5; by2 = -9.5; }
-      else if (mood === "strain") { by1 = -9; by2 = -4.5; }
-      else if (mood === "triumph") { by1 = -9.5; by2 = -9.5; }
+      var pOp = blinkVal < 0.35 ? "0" : "1";
+      if (pupilL) pupilL.setAttribute("opacity", pOp);
+      if (pupilR) pupilR.setAttribute("opacity", pOp);
+      var by1 = -7.6, by2 = -7.6;
+      if (mood === "focused" || mood === "determined") { by1 = -8.6; by2 = -5.6; }
+      else if (mood === "anxious" || mood === "sorrow") { by1 = -5.6; by2 = -9.6; }
+      else if (mood === "strain" || mood === "angry") { by1 = -9.4; by2 = -4.2; }
+      else if (mood === "triumph" || mood === "awe") { by1 = -10.2; by2 = -10.2; }
       if (browL) { browL.setAttribute("y1", by1); browL.setAttribute("y2", by2); }
       if (browR) { browR.setAttribute("y1", by2); browR.setAttribute("y2", by1); }
+      if (mouthEl && STICK_MOUTH_PATHS[mood]) {
+        mouthEl.setAttribute("d", STICK_MOUTH_PATHS[mood]);
+      }
       if (sweat) {
         sweat.setAttribute("opacity", (mood === "strain" || mood === "anxious") ? "0.9" : "0");
       }
@@ -1565,6 +1837,32 @@ export function renderStickmanRuntimeJs(): string {
         out.shoulderL = 148 + s * 10;
         out.shoulderR = -148 - s * 10;
         out.headTilt = -10 + c * 4;
+      } else if (poseName === "enthroned") {
+        out.torsoAngle += s * 1.4;
+        out.headTilt += c * 2.4;
+      } else if (poseName === "kneeling") {
+        out.torsoAngle += s * 2.5;
+        out.headTilt += c * 3.5;
+        out.shoulderL += s * 4;
+        out.shoulderR -= s * 4;
+      } else if (poseName === "reaching_up") {
+        out.shoulderL += s * 7;
+        out.shoulderR -= s * 7;
+        out.headTilt += c * 3;
+      } else if (poseName === "pointing" || poseName === "conversing") {
+        out.shoulderR -= Math.sin(a * 1.6) * 8;
+        out.elbowR -= Math.cos(a * 1.6) * 7;
+        out.headTilt += s * 2.2;
+      } else if (poseName === "chained_hunched") {
+        out.crouchY += Math.abs(Math.sin(a * 0.8)) * 2.5;
+        out.headTilt += Math.sin(a * 1.2) * 3;
+      } else if (poseName === "shielding") {
+        out.torsoAngle += s * 2;
+        out.shoulderL += Math.sin(a) * 5;
+      } else if (poseName === "falling") {
+        out.rootRotate = stickLerp(24, 72, prog);
+        out.shoulderL = 126 + Math.sin(a * 2.5) * 18;
+        out.shoulderR = -116 - Math.sin(a * 2.5) * 18;
       } else if (poseName === "sitting_anxious" || poseName === "thinking" || poseName === "exhausted") {
         out.torsoAngle += s * 2.2;
         out.headTilt += c * 4.5;
@@ -1642,42 +1940,46 @@ export function renderStickmanRuntimeJs(): string {
             var curY = baseY + (climbDy * prog);
             actor.setAttribute("transform", "translate(" + curX.toFixed(2) + "," + curY.toFixed(2) + ") scale(" + (flip * scale) + "," + scale + ") rotate(" + curRootRot.toFixed(2) + ")");
 
-            var crouchEl = actor.querySelector('[data-joint="crouch"]');
-            var torsoEl = actor.querySelector('[data-joint="torso"]');
-            var headEl = actor.querySelector('[data-joint="head"]');
-            var armLEl = actor.querySelector('[data-joint="arm_l"]');
-            var foreLEl = actor.querySelector('[data-joint="forearm_l"]');
-            var armREl = actor.querySelector('[data-joint="arm_r"]');
-            var foreREl = actor.querySelector('[data-joint="forearm_r"]');
-            var legLEl = actor.querySelector('[data-joint="leg_l"]');
-            var shinLEl = actor.querySelector('[data-joint="shin_l"]');
-            var legREl = actor.querySelector('[data-joint="leg_r"]');
-            var shinREl = actor.querySelector('[data-joint="shin_r"]');
+            var crouchEls = actor.querySelectorAll('[data-joint="crouch"]');
+            var torsoEls = actor.querySelectorAll('[data-joint="torso"]');
+            var headEls = actor.querySelectorAll('[data-joint="head"]');
+            var armLEls = actor.querySelectorAll('[data-joint="arm_l"]');
+            var foreLEls = actor.querySelectorAll('[data-joint="forearm_l"]');
+            var armREls = actor.querySelectorAll('[data-joint="arm_r"]');
+            var foreREls = actor.querySelectorAll('[data-joint="forearm_r"]');
+            var legLEls = actor.querySelectorAll('[data-joint="leg_l"]');
+            var shinLEls = actor.querySelectorAll('[data-joint="shin_l"]');
+            var legREls = actor.querySelectorAll('[data-joint="leg_r"]');
+            var shinREls = actor.querySelectorAll('[data-joint="shin_r"]');
             var propEl = actor.querySelector('[data-joint="prop"]');
-            var faceEl = actor.querySelector('[data-joint="face"]');
+            var faceEls = actor.querySelectorAll('[data-joint="face"]');
             var shadowEl = actor.querySelector('[data-joint="shadow"]');
             var waterEl = actor.querySelector('[data-joint="water_stream"]');
-            var tailEl = actor.querySelector('[data-joint="headband_tail"]');
+            var tailEls = actor.querySelectorAll('[data-joint="headband_tail"]');
             var ptEls = actor.querySelectorAll('[data-joint="particles"] [data-pt]');
 
             var cY = stickLerp(fA.crouchY, fB.crouchY, mix);
-            if (crouchEl) crouchEl.setAttribute("transform", "translate(0," + cY.toFixed(2) + ")");
+            crouchEls.forEach(function (crouchEl) {
+              crouchEl.setAttribute("transform", "translate(0," + cY.toFixed(2) + ")");
+            });
             if (shadowEl) {
               var sRatio = stickClamp(1 - Math.abs(cY) * 0.012, 0.72, 1.15);
               shadowEl.setAttribute("rx", (34 * sRatio).toFixed(1));
             }
-            setJointRot(torsoEl, stickLerp(fA.torsoAngle, fB.torsoAngle, mix));
-            if (headEl) {
-              headEl.setAttribute("transform", "translate(0," + stickLerp(fA.headY, fB.headY, mix).toFixed(2) + ") rotate(" + stickLerp(fA.headTilt, fB.headTilt, mix).toFixed(2) + ")");
-            }
-            setJointRot(armLEl, stickLerp(fA.shoulderL, fB.shoulderL, mix));
-            setJointRot(foreLEl, stickLerp(fA.elbowL, fB.elbowL, mix));
-            setJointRot(armREl, stickLerp(fA.shoulderR, fB.shoulderR, mix));
-            setJointRot(foreREl, stickLerp(fA.elbowR, fB.elbowR, mix));
-            setJointRot(legLEl, stickLerp(fA.hipL, fB.hipL, mix));
-            setJointRot(shinLEl, stickLerp(fA.kneeL, fB.kneeL, mix));
-            setJointRot(legREl, stickLerp(fA.hipR, fB.hipR, mix));
-            setJointRot(shinREl, stickLerp(fA.kneeR, fB.kneeR, mix));
+            applyJointListRot(torsoEls, stickLerp(fA.torsoAngle, fB.torsoAngle, mix));
+            var hY = stickLerp(fA.headY, fB.headY, mix).toFixed(2);
+            var hTilt = stickLerp(fA.headTilt, fB.headTilt, mix).toFixed(2);
+            headEls.forEach(function (headEl) {
+              headEl.setAttribute("transform", "translate(0," + hY + ") rotate(" + hTilt + ")");
+            });
+            applyJointListRot(armLEls, stickLerp(fA.shoulderL, fB.shoulderL, mix));
+            applyJointListRot(foreLEls, stickLerp(fA.elbowL, fB.elbowL, mix));
+            applyJointListRot(armREls, stickLerp(fA.shoulderR, fB.shoulderR, mix));
+            applyJointListRot(foreREls, stickLerp(fA.elbowR, fB.elbowR, mix));
+            applyJointListRot(legLEls, stickLerp(fA.hipL, fB.hipL, mix));
+            applyJointListRot(shinLEls, stickLerp(fA.kneeL, fB.kneeL, mix));
+            applyJointListRot(legREls, stickLerp(fA.hipR, fB.hipR, mix));
+            applyJointListRot(shinREls, stickLerp(fA.kneeR, fB.kneeR, mix));
 
             if (propEl && (fA.propX || fA.propY || fA.propRot || fB.propX || fB.propY)) {
               var px2 = stickLerp(fA.propX, fB.propX, mix);
@@ -1685,12 +1987,12 @@ export function renderStickmanRuntimeJs(): string {
               var pr2 = stickLerp(fA.propRot, fB.propRot, mix);
               propEl.setAttribute("transform", "translate(" + px2.toFixed(2) + "," + py2.toFixed(2) + ") rotate(" + pr2.toFixed(2) + ")");
             }
-            if (tailEl) {
-              setJointRot(tailEl, Math.sin(ph * 4.5) * 14);
-            }
+            applyJointListRot(tailEls, Math.sin(ph * 4.5) * 14);
             var activeMood = mix >= 0.5 ? mood2 : mood1;
             var blinkMod = (t % 2.9 > 2.75) ? 0.12 : 1;
-            applyMoodFace(faceEl, activeMood, blinkMod);
+            faceEls.forEach(function (faceEl) {
+              applyMoodFace(faceEl, activeMood, blinkMod);
+            });
 
             if (waterEl) {
               var drops = waterEl.querySelectorAll('[data-drop]');

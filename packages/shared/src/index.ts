@@ -6,6 +6,7 @@ export * from "./scriptAnalysis.js";
 export * from "./semanticValidator.js";
 export * from "./speechSync.js";
 export * from "./stages.js";
+export * from "./stickmanFaceAndOutfits.js";
 export * from "./stickmanRig.js";
 export * from "./svg.js";
 export * from "./url.js";

@@ -16,6 +16,7 @@ import {
   StudioPreferencesSchema,
   TemplateIdSchema,
   VisualBibleSchema,
+  type StickmanCastMember,
   analyzeTextLength,
   buildLocalAssetUri,
   buildSpokenSentenceWindows,
@@ -31,6 +32,8 @@ import {
   parseStructuredJsonResponse,
   parseYoutubeVideoId,
   regionToXPercent,
+  renderAdaptiveStickmanStageHtml,
+  renderStickmanActorV2Svg,
   resolvePhraseTriggerFrame,
   resolveStickmanStageDimensions,
   sanitizeSourceTextForPrompt,
@@ -1347,4 +1350,92 @@ test("Stickman v2 cast bible, outfits, poses and actor placements validate clean
     ],
   });
   assert.equal(spec.actors?.[0]?.startPose, "enthroned");
+});
+
+test("renderStickmanActorV2Svg renders continuous exterior silhouette with full face and outfits", () => {
+  const svg = renderStickmanActorV2Svg({
+    x: 450,
+    y: 840,
+    pose: "enthroned",
+    endPose: "kneeling",
+    mood: "awe",
+    endMood: "sorrow",
+    accessories: ["crown", "royal_robe"],
+    bodyColor: "#f8fafc",
+    accentColor: "#facc15",
+    lookDir: 1,
+  });
+
+  assert.ok(svg.includes('data-layer="outline"'));
+  assert.ok(svg.includes('data-layer="fill"'));
+  const fillSlice = svg.split('data-layer="fill"')[1] ?? "";
+  const limbCaps = fillSlice.match(/<(?:rect|circle)[^>]*data-limb-cap="[^"]+"[^>]*>/g) ?? [];
+  assert.ok(limbCaps.length >= 9);
+  for (const cap of limbCaps) {
+    assert.ok(!cap.includes("stroke="), `Limb capsule must not carry internal stroke: ${cap}`);
+  }
+
+  assert.ok(svg.includes('data-face="eye_l"'));
+  assert.ok(svg.includes('data-face="brow_l"'));
+  assert.ok(svg.includes('data-face="nose"'));
+  assert.ok(svg.includes('data-face="mouth"'));
+
+  assert.ok(svg.includes('data-accessory="crown"'));
+  assert.ok(svg.includes('data-accessory="royal_robe"'));
+});
+
+test("renderAdaptiveStickmanStageHtml avoids ESCENA X noise, renders multi-cast and custom SVGs", () => {
+  const cast = new Map<string, StickmanCastMember>([
+    [
+      "adam",
+      {
+        castId: "adam",
+        name: "Adán",
+        bodyColor: "#f8fafc",
+        accentColor: "#facc15",
+        accessories: ["crown"],
+        scale: 1,
+        defaultMood: "awe",
+      },
+    ],
+    [
+      "shadow",
+      {
+        castId: "shadow",
+        name: "Sombra",
+        bodyColor: "#52525b",
+        accentColor: "#ef4444",
+        accessories: ["shadow_cloak"],
+        scale: 1.08,
+        defaultMood: "angry",
+      },
+    ],
+  ]);
+
+  const html = renderAdaptiveStickmanStageHtml({
+    spec: {
+      sceneId: "scene_1",
+      blockType: "svg_stage_beat",
+      headline: "El trono vacío",
+      accentColor: "#facc15",
+      metrics: [],
+      bullets: ["ALGUIEN", "SANGRE", "MISMA", "PODÍA"],
+      paletteMood: "gold_glory",
+      omitLabels: true,
+      actors: [
+        { castId: "adam", x: 320, y: 840, startPose: "crowned_standing", flipX: false },
+        { castId: "shadow", x: 600, y: 840, startPose: "enthroned", flipX: true },
+      ],
+    },
+    stageDims: resolveStickmanStageDimensions("9:16"),
+    castById: cast,
+    customBgSvg: '<svg viewBox="0 0 900 1100"><circle cx="450" cy="400" r="180" fill="#1e293b"/></svg>',
+    customPropSvg: '<svg viewBox="0 0 900 1100"><path data-stage-prop="throne" d="M400 720 L500 720 L480 840 L420 840 Z" fill="#facc15"/></svg>',
+  });
+
+  assert.ok(!html.includes("ESCENA 1"));
+  assert.ok(!html.includes("Mentality."));
+  assert.ok(!html.includes(">SANGRE<"));
+  assert.ok(html.includes('data-stage-prop="throne"'));
+  assert.equal((html.match(/data-stick-actor="true"/g) ?? []).length, 2);
 });
