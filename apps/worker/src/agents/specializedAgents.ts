@@ -6,12 +6,15 @@ import {
   ScenePlanItemSchema,
   ScenesStageOutputSchema,
   ScriptStageOutputSchema,
+  StickmanOutfitAccessorySchema,
+  StickmanMoodSchema,
   TemplateIdSchema,
   buildSpokenSentenceWindows,
   countSvgInternalAnimations,
   countSvgPrimitives,
   extractAnchorPhraseFromText,
   regionToXPercent,
+  resolveStickmanStageDimensions,
   sanitizeVectorSvg,
   validateSemanticScenePlan,
   type AssetsStageOutput,
@@ -22,6 +25,7 @@ import {
   type ScenesStageOutput,
   type ScriptStageOutput,
   type SocialPlatform,
+  type StickmanCastMember,
   type TemplateId,
   type VideoAspectRatio,
   type VisualBible,
@@ -193,7 +197,7 @@ export async function generateBatchIdeasAgent(params: {
   const { data, groundingSources } = await generateStructuredJson({
     systemPrompt: `Eres el Estratega Jefe de Contenido Viral para YouTube Shorts.
 Tu trabajo es transformar una instrucción en lenguaje natural en exactamente ${params.count} ideas distintas y virales de videos cortos (${params.language}).
-Responde SIEMPRE en JSON válido con las claves: researchSummary (string) e ideas (array de ${params.count} objetos con topic, title, instruction, recommendedTemplate: "animated_story" | "narrative_scenes" | "gameplay_pixelated").`,
+Responde SIEMPRE en JSON válido con las claves: researchSummary (string) e ideas (array de ${params.count} objetos con topic, title, instruction, recommendedTemplate: "hyperframes_motion").`,
     userPrompt: `Instrucción del usuario: "${params.prompt}"
 Plantilla preferida: ${params.defaultTemplate}
 Idioma: ${params.language}
@@ -224,7 +228,7 @@ Debes entregar obligatoriamente:
    - Quién es la persona, autor, obra, versículo o evento mencionado y en qué época/contexto surgió (puesta en contexto esencial para quien ve el video desde cero).
    - Datos concretos, citas explicadas con claridad o hechos históricos/científicos relevantes.
    - Qué enseñanza, contraste o conclusión clave cierra la historia.
-5. "recommendedTemplate": "animated_story" | "narrative_scenes" | "gameplay_pixelated".
+5. "recommendedTemplate": "hyperframes_motion".
 6. "sources": fuentes reales encontradas o referenciadas.`,
     userPrompt: `Tema: ${params.topic}
 Instrucción editorial: ${params.userInstruction}
@@ -640,11 +644,8 @@ export async function scenePlannerAgent(params: {
   feedbackPrompt?: string;
   deferSvgArt?: boolean;
 }): Promise<ScenesStageOutput> {
-  const isSvgStory =
-    params.templateId === "animated_story" ||
-    params.templateId === "narrative_scenes" ||
-    params.templateId === "hyperframes_motion";
-  const isPixel = params.templateId === "gameplay_pixelated";
+  const isSvgStory = true;
+  const isPixel = false;
 
   const actualDurationSec = params.voice?.audioDurationSec ?? params.script.estimatedDurationSec;
   const desiredWindowCount = resolveDesiredSceneCount(actualDurationSec, params.config.editingPace);
@@ -668,9 +669,7 @@ export async function scenePlannerAgent(params: {
       ? `- Relación de aspecto objetivo: ${params.config.aspectRatio}.`
       : "";
   const stickmanThemeNote =
-    params.config.hyperframesTheme === "stickman_mentality"
-      ? "- ESTILO STICKMAN MENTALITY (OBLIGATORIO): ambientación noir oscura con focos de luz cálida, personajes stickman blancos con trazo limpio y contrastes visuales directos (dos personajes comparados, escalada de metas o raíces subterráneas)."
-      : "";
+    "- ESTILO ÚNICO STICKMAN STUDIO (OBLIGATORIO): define en visualBible.cast de 1 a 5 personajes recurrentes con rol, color, accesorios/vestimenta (crown, royal_robe, shadow_cloak, halo_aura, suit_tie, hoodie, chains_shackles, etc.) y diseño coherente de principio a fin. Cada escena describe escenarios y objetos literales acordes a spokenText (prohibido repetir clichés de gimnasio/bambú/acantilados en historias narrativas).";
   const dominantStyleHint = params.config.dominantStyle
     ? params.config.dominantStyle === "vector_characters"
       ? `- Estilo dominante preferido: "vector_characters" (usa visualStyle="flat_vector" centrado en PERSONAJES expresivos de cuerpo entero definidos en visualBible.characters ejecutando acciones concretas).`
@@ -694,9 +693,10 @@ ${aspectNote}
 
 REGLAS ESTRICTAS DEL PLAN VISUAL:
 1. "visualBible": define:
-   - "artStyle": editorial 2D cel-shaded detallado o el estilo solicitado.
+   - "artStyle": "Stickman Studio — Animación Adaptativa por Guion".
    - "palette": 4-5 colores hex armonizados con buen contraste.
-   - "characters": apariencia concreta, vestimenta y accesorios distintivos si el guion menciona personas/deidades ([] si no hay humanos).
+   - "cast": array de 1 a 5 personajes recurrentes del guion ({ "castId": "slug_corto", "name": "...", "bodyColor": "#f8fafc", "accentColor": "#facc15", "accessories": ["crown"|"fallen_crown"|"halo_aura"|"royal_robe"|"shadow_cloak"|"dark_horns_aura"|"suit_tie"|"hoodie"|"cap"|"headband"|"chains_shackles"|"sword_shield"|"scroll_book"|"staff"|"briefcase"|"glasses"|"apron"], "scale": 1.0, "defaultMood": "neutral"|"focused"|"awe"|"sorrow"|"angry"|"determined"|"anxious"|"triumph" }).
+   - "characters": resumen textual equivalente para compatibilidad.
    - "settings": lista de 2 a 4 AMBIENTES / LOCACIONES recurrentes del guion ({ "name": "...", "architecture": "elementos del lugar, mobiliario, ventanas, paredes o terreno", "lighting": "fuente de luz, sombras y atmósfera" }).
 2. Idioma obligatorio en pantalla ("calloutBadge", "infographicTitle", "infographicData[].label", "propText", "motionGraphic.title"): "${params.config.language}".
 3. Genera EXACTAMENTE ${sceneCountForCall} escenas en orden cronológico. Si recibes "Ventanas reales medidas de la locución", respeta exactamente sus (startSec, endSec) y copia en cada escena su "spokenText".
@@ -761,6 +761,29 @@ REGLAS ESTRICTAS DEL PLAN VISUAL:
                   .map(([k, v]) => `${k}: ${String(v)}`)
                   .join(", ") || "stylized editorial character";
           return c;
+        });
+      }
+      if (Array.isArray(vb.cast)) {
+        vb.cast = vb.cast.slice(0, 5).map((member, ci) => {
+          const m = member && typeof member === "object" ? { ...(member as Record<string, unknown>) } : {};
+          const rawId = typeof m.castId === "string" && m.castId.trim() ? m.castId : `char_${ci + 1}`;
+          const castId = rawId.toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 30) || `char_${ci + 1}`;
+          const rawAcc = Array.isArray(m.accessories) ? m.accessories : [];
+          const accessories = rawAcc
+            .map((a) => StickmanOutfitAccessorySchema.safeParse(String(a).trim()))
+            .filter((r) => r.success)
+            .map((r) => r.data)
+            .slice(0, 3);
+          const moodParsed = StickmanMoodSchema.safeParse(String(m.defaultMood ?? "neutral").trim());
+          return {
+            castId,
+            name: typeof m.name === "string" && m.name.trim() ? m.name.trim().slice(0, 46) : `Personaje ${ci + 1}`,
+            bodyColor: /^#[0-9a-fA-F]{3,8}$/.test(String(m.bodyColor ?? "")) ? String(m.bodyColor) : "#f8fafc",
+            accentColor: /^#[0-9a-fA-F]{3,8}$/.test(String(m.accentColor ?? "")) ? String(m.accentColor) : "#facc15",
+            accessories,
+            scale: typeof m.scale === "number" ? Math.max(0.55, Math.min(1.45, m.scale)) : 1,
+            defaultMood: moodParsed.success ? moodParsed.data : "neutral",
+          };
         });
       }
       obj.visualBible = vb;
@@ -1009,22 +1032,30 @@ ${combinedFeedback ? `Ajuste visual solicitado: ${combinedFeedback}` : ""}`,
     console.info(`[semanticValidator] ${validated.warnings.join(" | ")}`);
   }
 
-  const skipHeavyMultiLayerSvg =
-    Boolean(params.deferSvgArt) ||
-    (params.templateId === "hyperframes_motion" &&
-      params.config.hyperframesTheme === "stickman_mentality");
+  const skipHeavySvg = Boolean(params.deferSvgArt);
 
-  const withSvgArt =
-    isSvgStory && !skipHeavyMultiLayerSvg
-      ? await enrichScenesWithMultiLayerSvgArt(
-          validated.plan.scenes,
-          params.script,
-          validated.plan.visualBible,
-          params.config.aspectRatio,
-          params.config.customVisualStyle,
-          params.config.narratorInstructions,
-        )
-      : validated.plan.scenes;
+  let withSvgArt = validated.plan.scenes;
+  if (isSvgStory && !skipHeavySvg) {
+    const svgMap = await enrichStickmanScenesWithStageSvg({
+      scenes: validated.plan.scenes,
+      script: params.script,
+      aspectRatio: params.config.aspectRatio,
+      cast: validated.plan.visualBible?.cast ?? [],
+      customVisualStyle: params.config.customVisualStyle,
+    });
+    withSvgArt = validated.plan.scenes.map((sc) => {
+      const pair = svgMap.get(sc.id);
+      if (!pair || !sc.animation) return sc;
+      return {
+        ...sc,
+        animation: {
+          ...sc.animation,
+          sceneBackgroundSvg: pair.sceneBackgroundSvg ?? sc.animation.sceneBackgroundSvg,
+          svgMarkup: pair.svgMarkup ?? sc.animation.svgMarkup,
+        },
+      };
+    });
+  }
 
   return {
     ...validated.plan,
@@ -1070,7 +1101,7 @@ Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "H
     startSec: target.startSec,
     endSec: target.endSec,
     spokenText: data.spokenText?.trim() || target.spokenText,
-    pixelEffect: params.templateId === "gameplay_pixelated" ? data.pixelEffect : false,
+    pixelEffect: false,
     overlayText: undefined,
     animation: data.animation
       ? {
@@ -1092,14 +1123,26 @@ Indicaciones del usuario para mejorar esta escena: ${params.feedbackPrompt || "H
     scenes: [cleanTarget],
   });
 
-  const [regeneratedScene] = await enrichScenesWithMultiLayerSvgArt(
-    singleValidated.plan.scenes,
-    params.script,
-    params.existingPlan.visualBible,
-    params.config.aspectRatio,
-    params.config.customVisualStyle,
-    params.config.narratorInstructions,
-  );
+  const regeneratedMap = await enrichStickmanScenesWithStageSvg({
+    scenes: singleValidated.plan.scenes,
+    script: params.script,
+    aspectRatio: params.config.aspectRatio,
+    cast: params.existingPlan.visualBible?.cast ?? [],
+    customVisualStyle: params.config.customVisualStyle,
+  });
+  const baseSc = singleValidated.plan.scenes[0]!;
+  const regenPair = regeneratedMap.get(baseSc.id);
+  const regeneratedScene =
+    regenPair && baseSc.animation
+      ? {
+          ...baseSc,
+          animation: {
+            ...baseSc.animation,
+            sceneBackgroundSvg: regenPair.sceneBackgroundSvg ?? baseSc.animation.sceneBackgroundSvg,
+            svgMarkup: regenPair.svgMarkup ?? baseSc.animation.svgMarkup,
+          },
+        }
+      : baseSc;
 
   return {
     ...params.existingPlan,
@@ -1864,6 +1907,111 @@ export function buildPureSvgSceneAsset(sceneId: string, index: number): Resolved
   };
 }
 
+const StickmanStageSvgBatchSchema = z.object({
+  stages: z.array(
+    z.object({
+      sceneId: z.union([z.string(), z.number()]).transform(String),
+      backdropSvg: z.string().default(""),
+      stagePropSvg: z.string().default(""),
+    }),
+  ),
+});
+
+/**
+ * Generates clean semantic stage environments and script-specific objects in SVG
+ * (`backdropSvg` + `stagePropSvg`) aligned to Stickman Studio aspect dimensions,
+ * strictly excluding embedded characters so v2 modular Stickman actors own foreground acting.
+ */
+export async function enrichStickmanScenesWithStageSvg(params: {
+  scenes: ScenesStageOutput["scenes"];
+  script: ScriptStageOutput;
+  aspectRatio: VideoAspectRatio;
+  cast: StickmanCastMember[];
+  customVisualStyle?: string;
+  onProgress?: (done: number, total: number) => Promise<void>;
+}): Promise<Map<string, { sceneBackgroundSvg?: string; svgMarkup?: string }>> {
+  const result = new Map<string, { sceneBackgroundSvg?: string; svgMarkup?: string }>();
+  if (params.scenes.length === 0) return result;
+
+  const activeKeys = getActiveUserKeys();
+  if (!activeKeys.geminiApiKey) {
+    return result;
+  }
+
+  const stageDims = resolveStickmanStageDimensions(params.aspectRatio);
+  const svgModel = selectSvgArtModel(activeKeys);
+  const batches = chunkScenesForSvgBatch(params.scenes, 4);
+  let completed = 0;
+
+  for (const batch of batches) {
+    const briefs = batch.map((s) => ({
+      sceneId: s.id,
+      spokenText: resolveSceneIllustratorPromptText(params.script, s),
+      imagePrompt: s.imagePrompt,
+      narrativeIntent: s.animation?.narrativeIntent,
+      entities: (s.animation?.entities ?? []).map((e) => `${e.kind}:${e.label}`),
+    }));
+
+    try {
+      const { data } = await generateStructuredJson({
+        model: svgModel,
+        preferQuality: true,
+        maxOutputTokens: 16384,
+        timeoutMs: 65_000,
+        systemPrompt: `Eres Director de Escenografía SVG para Stickman Studio (${params.script.title}).
+Lienzo exacto: viewBox="${stageDims.viewBox}", línea del suelo en y=${stageDims.groundY}.
+Para cada escena entrega:
+1. "backdropSvg": arquitectura ambiental, horizonte, cielo, cámara, pilares, nubes, ciudad, templo o iluminación de fondo usando gradientes y formas limpias (<svg viewBox="${stageDims.viewBox}">...</svg>), SIN un <rect> opaco que tape todo el cuadro.
+2. "stagePropSvg": los OBJETOS ESCENOGRÁFICOS LITERALES mencionados en spokenText (ej. trono de oro sobre el planeta, corona caída, cadenas rotas, balanza judicial, portal de luz descendente, escritorio, libro, etc.) apoyados sobre y=${stageDims.groundY} (<svg viewBox="${stageDims.viewBox}">...</svg>).
+REGLA CRÍTICA: PROHIBIDO dibujar muñecos, stickman, humanos ni siluetas de personas dentro del SVG; tampoco pongas <text>, carteles tipo "ESCENA X" ni <script>. Los personajes Stickman articulados actuarán encima en primer plano.`,
+        userPrompt: `Elenco del guion: ${JSON.stringify(params.cast.map((c) => `${c.name} (${c.castId})`))}${params.customVisualStyle ? `\nEstilo adicional: ${params.customVisualStyle}` : ""}\nEscenas:\n${JSON.stringify(briefs, null, 2)}`,
+        schema: StickmanStageSvgBatchSchema,
+      });
+
+      for (let i = 0; i < data.stages.length; i++) {
+        const st = data.stages[i]!;
+        const targetId = st.sceneId || batch[i]?.id;
+        if (!targetId) continue;
+        const cleanBg = st.backdropSvg
+          ? sanitizeVectorSvg(st.backdropSvg, {
+              defaultViewBox: stageDims.viewBox,
+              preserveAspectRatio: "xMidYMid slice",
+              idPrefix: `${targetId}-bg`,
+              stripUiTextNoise: true,
+              stripLayerBackdrop: true,
+            })
+          : null;
+        const cleanProp = st.stagePropSvg
+          ? sanitizeVectorSvg(st.stagePropSvg, {
+              defaultViewBox: stageDims.viewBox,
+              preserveAspectRatio: "xMidYMid meet",
+              idPrefix: `${targetId}-prop`,
+              stripUiTextNoise: true,
+              stripLayerBackdrop: true,
+            })
+          : null;
+        if (cleanBg || cleanProp) {
+          result.set(targetId, {
+            sceneBackgroundSvg: cleanBg ?? undefined,
+            svgMarkup: cleanProp ?? undefined,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn(
+        `[stickmanStageSvg] Batch fallback:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+    completed += batch.length;
+    if (params.onProgress) {
+      await params.onProgress(completed, params.scenes.length);
+    }
+  }
+
+  return result;
+}
+
 export async function assetDirectorAgent(params: {
   userId: string;
   projectId: string;
@@ -1875,10 +2023,6 @@ export async function assetDirectorAgent(params: {
   const supabase = getSupabaseAdmin();
   const aspectRatio = params.config?.aspectRatio || "9:16";
   const musicEnabled = params.config?.musicEnabled ?? true;
-  const templateId = params.scenesPlan.templateId;
-  const hfTheme = params.config?.hyperframesTheme ?? "editorial_glass";
-  const isStickman =
-    templateId === "hyperframes_motion" && hfTheme === "stickman_mentality";
 
   const { data: userAssets } = await supabase
     .from("assets")
@@ -1896,213 +2040,47 @@ export async function assetDirectorAgent(params: {
   }>;
 
   const musicMatch = library.find((a) => a.kind === "music");
-  const loopMatch = library.find(
-    (a) => a.kind === "gameplay" || a.kind === "pixel_loop",
+  const loopMatch = library.find((a) => a.kind === "gameplay" || a.kind === "pixel_loop");
+  const backgroundLoopUrl = loopMatch?.public_url;
+
+  const sceneAssets: ResolvedSceneAsset[] = params.scenesPlan.scenes.map((scene, i) =>
+    buildPureSvgSceneAsset(scene.id, i),
   );
 
-  let backgroundLoopUrl = loopMatch?.public_url;
-  const pixelClipPool: Array<{ url: string; source: "library" | "pexels" | "pixabay" | "openverse" }> = [];
-  if (templateId === "gameplay_pixelated") {
-    if (backgroundLoopUrl) {
-      pixelClipPool.push({ url: backgroundLoopUrl, source: "library" });
-    } else {
-      const seenQueries = new Set<string>();
-      for (const sc of params.scenesPlan.scenes.slice(0, 6)) {
-        const q = (sc.searchQuery || "neon arcade retro gameplay loop").trim();
-        if (seenQueries.has(q.toLowerCase())) continue;
-        seenQueries.add(q.toLowerCase());
-        const stockLoop = await searchStockMediaFallback(q, true, aspectRatio);
-        if (stockLoop && !pixelClipPool.some((c) => c.url === stockLoop.url)) {
-          pixelClipPool.push({
-            url: stockLoop.url,
-            source: stockLoop.source === "pixabay" ? "pixabay" : stockLoop.source === "openverse" ? "openverse" : "pexels",
-          });
-        }
-      }
-      if (!backgroundLoopUrl && pixelClipPool[0]) {
-        backgroundLoopUrl = pixelClipPool[0].url;
-      }
-    }
-  }
-
-  const sceneAssets: ResolvedSceneAsset[] = params.scenesPlan.scenes.map((scene, i) => {
-    const palette = PALETTES[i % PALETTES.length];
-    if (templateId === "gameplay_pixelated" && pixelClipPool.length > 0) {
-      const picked = pixelClipPool[i % pixelClipPool.length]!;
-      return {
-        sceneId: scene.id,
-        assetType: "video" as const,
-        url: picked.url,
-        source: picked.source,
-        assetId: picked.source === "library" ? loopMatch?.id : undefined,
-        fallbackColors: palette,
-      };
-    }
-    return buildPureSvgSceneAsset(scene.id, i);
-  });
-
-  // Resolve real styled AI illustrations / editorial media across animated_story, narrative_scenes, and non-Stickman HyperFrames
-  const shouldResolveVisualMedia =
-    !isStickman &&
-    (templateId === "animated_story" ||
-      templateId === "narrative_scenes" ||
-      templateId === "hyperframes_motion");
-
-  if (shouldResolveVisualMedia) {
-    const activeStyleKey =
-      templateId === "hyperframes_motion"
-        ? hfTheme
-        : templateId === "narrative_scenes"
-          ? "documentary_board"
-          : (params.config?.dominantStyle ?? params.scenesPlan.dominantStyle ?? "flat_vector");
-    const styleHint = [
-      resolveVisualStylePromptHint(activeStyleKey),
-      params.config?.customVisualStyle?.trim(),
-    ]
-      .filter(Boolean)
-      .join(", ");
-
-    const vbChars = (params.scenesPlan.visualBible?.characters ?? [])
-      .slice(0, 3)
-      .map((c) => `${c.name}: ${c.appearance}`)
-      .join("; ");
-    const vbStylePrefix = vbChars ? `Consistent characters (${vbChars}). ` : "";
-
-    const usedUrls = new Set<string>();
-    let consecAiMisses = 0;
-    let aiImageExhausted = false;
-    const preferStockFirst =
-      templateId === "narrative_scenes" || templateId === "hyperframes_motion";
-
-    for (let i = 0; i < params.scenesPlan.scenes.length; i++) {
-      const scene = params.scenesPlan.scenes[i]!;
-      const palette = PALETTES[i % PALETTES.length];
-      const isPureInfographic =
-        scene.animation?.visualStyle === "infographics" &&
-        ((scene.animation.infographicData?.length ?? 0) > 0 ||
-          Boolean(scene.animation.motionGraphic && scene.animation.motionGraphic.kind !== "none"));
-      const alreadyHasRichSvg = Boolean(
-        scene.animation?.svgMarkup && scene.animation?.sceneBackgroundSvg,
-      );
-      if (isPureInfographic || alreadyHasRichSvg) continue;
-
-      const visualCue = (scene.imagePrompt || scene.searchQuery || scene.spokenText || "").trim();
-      const stockQuery = (scene.searchQuery || visualCue).trim();
-      if (!visualCue) continue;
-
-      const tryStock = async (): Promise<ResolvedSceneAsset | null> => {
-        if (!stockQuery || stockQuery.length < 3) return null;
-        const found = await searchInternetMediaForCue({
-          query: stockQuery,
-          preferVideo: templateId === "narrative_scenes",
-          preferEditorial: !preferStockFirst || /rey|king|queen|war|temple|history|biblic|historic/i.test(visualCue),
-          aspectRatio,
-          excludeUrls: usedUrls,
-        });
-        if (!found) return null;
-        usedUrls.add(found.url);
-        const localUri = await downloadInternetMediaLocally({
-          url: found.url,
-          userId: params.userId,
-          projectId: params.projectId,
-          assetType: found.assetType,
-          slug: `sc-${i + 1}`,
-        });
-        if (!localUri) return null;
-        return {
-          sceneId: scene.id,
-          assetType: found.assetType,
-          url: localUri,
-          source: found.source,
-          fallbackColors: palette,
-        };
-      };
-
-      const tryAiIllustration = async (): Promise<ResolvedSceneAsset | null> => {
-        if (aiImageExhausted) return null;
-        const imgPrompt = `${vbStylePrefix}${visualCue}`;
-        const aiResult = await generateCinematicSceneImage(
-          imgPrompt,
-          i * 97 + 17,
-          aspectRatio,
-          styleHint,
-        );
-        if (!aiResult) {
-          consecAiMisses++;
-          if (consecAiMisses >= 2) aiImageExhausted = true;
-          return null;
-        }
-        consecAiMisses = 0;
-        const localUri = await saveGeneratedImageLocally({
-          buffer: aiResult.buffer,
-          userId: params.userId,
-          projectId: params.projectId,
-          slug: `art-${i + 1}`,
-        });
-        return {
-          sceneId: scene.id,
-          assetType: "image",
-          url: localUri,
-          source: aiResult.source,
-          fallbackColors: palette,
-        };
-      };
-
-      let resolved: ResolvedSceneAsset | null = null;
-      const isStylizedStory =
-        templateId === "animated_story" ||
-        (templateId === "hyperframes_motion" &&
-          (hfTheme === "cosmos_vector" || hfTheme === "blueprint_tech"));
-      if (isStylizedStory) {
-        resolved = await tryAiIllustration();
-      } else {
-        resolved = (await tryStock()) ?? (await tryAiIllustration());
-      }
-      if (resolved) {
-        sceneAssets[i] = resolved;
-      }
-    }
-  }
-
-  // Fallback: if visual scenes on animated_story or editorial HyperFrames still lack image/video, enrich with anti-Lego Multi-Layer SVGs
   let updatedScenesPlan: ScenesStageOutput | undefined;
-  const needsSvgFallback =
-    params.enableSvgFallback &&
-    !isStickman &&
-    params.script &&
-    (templateId === "animated_story" || templateId === "hyperframes_motion");
+  const shouldGenerateStageSvg =
+    params.enableSvgFallback !== false && Boolean(params.script);
 
-  if (needsSvgFallback && params.script) {
-    const gradientIndexes: number[] = [];
-    for (let i = 0; i < params.scenesPlan.scenes.length; i++) {
-      const sc = params.scenesPlan.scenes[i]!;
-      const asset = sceneAssets[i]!;
-      const isPureInfographic =
-        sc.animation?.visualStyle === "infographics" &&
-        (sc.animation.infographicData?.length ?? 0) > 0;
-      if (asset.assetType === "gradient" && !isPureInfographic && (!sc.animation?.svgMarkup || !sc.animation?.sceneBackgroundSvg)) {
-        gradientIndexes.push(i);
-      }
-    }
-
-    if (gradientIndexes.length > 0) {
-      const subsetScenes = gradientIndexes.map((idx) => params.scenesPlan.scenes[idx]!);
-      const enrichedSubset = await enrichScenesWithMultiLayerSvgArt(
-        subsetScenes,
-        params.script,
-        params.scenesPlan.visualBible,
+  if (shouldGenerateStageSvg && params.script) {
+    const missingScenes = params.scenesPlan.scenes.filter(
+      (sc) => !sc.animation?.sceneBackgroundSvg || !sc.animation?.svgMarkup,
+    );
+    if (missingScenes.length > 0) {
+      const svgMap = await enrichStickmanScenesWithStageSvg({
+        scenes: missingScenes,
+        script: params.script,
         aspectRatio,
-        params.config?.customVisualStyle,
-        params.config?.narratorInstructions,
-      );
-      const nextScenes = [...params.scenesPlan.scenes];
-      gradientIndexes.forEach((origIdx, k) => {
-        nextScenes[origIdx] = enrichedSubset[k]!;
+        cast: params.scenesPlan.visualBible?.cast ?? [],
+        customVisualStyle: params.config?.customVisualStyle,
       });
-      updatedScenesPlan = {
-        ...params.scenesPlan,
-        scenes: nextScenes,
-      };
+      if (svgMap.size > 0) {
+        const nextScenes = params.scenesPlan.scenes.map((sc) => {
+          const pair = svgMap.get(sc.id);
+          if (!pair || !sc.animation) return sc;
+          return {
+            ...sc,
+            animation: {
+              ...sc.animation,
+              sceneBackgroundSvg: pair.sceneBackgroundSvg ?? sc.animation.sceneBackgroundSvg,
+              svgMarkup: pair.svgMarkup ?? sc.animation.svgMarkup,
+            },
+          };
+        });
+        updatedScenesPlan = {
+          ...params.scenesPlan,
+          scenes: nextScenes,
+        };
+      }
     }
   }
 

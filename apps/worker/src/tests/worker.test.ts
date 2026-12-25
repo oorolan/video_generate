@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   HyperframesThemeIdSchema,
   ProjectConfigSchema,
+  RemotionVideoPropsSchema,
   ScenesStageOutputSchema,
   TemplateIdSchema,
   buildLocalAssetUri,
@@ -118,10 +119,10 @@ test("buildRemotionProps scales scene frames to measured voice duration", () => 
   const config = ProjectConfigSchema.parse({});
   const props = buildRemotionProps({
     title: "Video Test",
-    templateId: "narrative_scenes",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan: {
-      templateId: "narrative_scenes",
+      templateId: "hyperframes_motion",
       dominantStyle: "flat_vector",
       musicMood: "synthwave",
       pixelIntensity: 4,
@@ -189,10 +190,10 @@ test("buildRemotionProps enforces non-pixelated bottom captions and animation fo
   const config = ProjectConfigSchema.parse({ pixelIntensity: 8, crtEffect: true });
   const props = buildRemotionProps({
     title: "Story Animado",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan: ScenesStageOutputSchema.parse({
-      templateId: "animated_story",
+      templateId: "hyperframes_motion",
       musicMood: "celestial",
       pixelIntensity: 0,
       crtEffect: false,
@@ -300,7 +301,7 @@ test("synthesizeAmbientBedWav generates valid stereo RIFF/WAVE PCM header", () =
 
 test("evaluateSlideshowRisk flags monotonous empty plans and passes varied ones", () => {
   const repetitive = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     musicMood: "dramatic",
     pixelIntensity: 0,
     crtEffect: false,
@@ -380,7 +381,7 @@ test("buildDeterministicScriptSegments preserves full verbatim script without JS
 test("buildRemotionProps preserves shotType framing and strips overlayText on animated_story", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     musicMood: "dramatic",
     pixelIntensity: 0,
     crtEffect: false,
@@ -412,7 +413,7 @@ test("buildRemotionProps preserves shotType framing and strips overlayText on an
 
   const props = buildRemotionProps({
     title: "Prueba Cinematica",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: {
@@ -442,7 +443,7 @@ test("buildRemotionProps preserves shotType framing and strips overlayText on an
 
 test("evaluateSlideshowRisk flags monotonous shotType framing across 5+ scenes", () => {
   const flatShots = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     musicMood: "dramatic",
     pixelIntensity: 0,
     crtEffect: false,
@@ -476,7 +477,7 @@ test("evaluateSlideshowRisk flags monotonous shotType framing across 5+ scenes",
 test("buildRemotionProps preserves SVG motion style, infographicData, and locomotion poses", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "isometric",
     musicMood: "tech",
     scenes: [
@@ -522,7 +523,7 @@ test("buildRemotionProps preserves SVG motion style, infographicData, and locomo
 
   const props = buildRemotionProps({
     title: "SVG Motion Test",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: { sceneAssets: [pureSvg] },
@@ -544,7 +545,7 @@ test("buildRemotionProps preserves SVG motion style, infographicData, and locomo
 
 test("evaluateSlideshowRisk flags repeated svgMotif across 5+ animated_story scenes", () => {
   const sameMotif = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "flat_vector",
     musicMood: "energy",
     scenes: Array.from({ length: 5 }, (_, i) => ({
@@ -584,7 +585,7 @@ test("classifyQuotaError separates daily PerDay exhaustion from FreeTier RPM thr
 test("buildRemotionProps defaults animationLevel to animated_v2 and synthesizeSceneSfxWav produces valid WAV", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "vector_characters",
     musicMood: "dramatic",
     scenes: [
@@ -611,7 +612,7 @@ test("buildRemotionProps defaults animationLevel to animated_v2 and synthesizeSc
 
   const props = buildRemotionProps({
     title: "Test V2",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: { sceneAssets: [buildPureSvgSceneAsset("sc-1", 0)] },
@@ -656,7 +657,7 @@ test("analyzeRawGrayMotionFrames distinguishes frozen vs moving video buffers", 
 test("buildRemotionProps preserves multi-layer SVG artwork and walk_bob footsteps SFX without Alex", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "flat_vector",
     musicMood: "epic",
     visualBible: {
@@ -690,7 +691,7 @@ test("buildRemotionProps preserves multi-layer SVG artwork and walk_bob footstep
 
   const props = buildRemotionProps({
     title: "Multi-Layer SVG",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: { sceneAssets: [buildPureSvgSceneAsset("sc-svg-1", 0)] },
@@ -735,7 +736,7 @@ test("buildGeminiCandidateModels prioritizes primary model then stable GA fallba
 test("buildRemotionProps enforces strictly contiguous scene boundaries and preserves spokenText + triggerPhrase", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "isometric",
     musicMood: "tech",
     scenes: [
@@ -777,7 +778,7 @@ test("buildRemotionProps enforces strictly contiguous scene boundaries and prese
 
   const props = buildRemotionProps({
     title: "Sync Check",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: { sceneAssets: [] },
@@ -827,7 +828,7 @@ test("alignScenesToSpokenWindows binds scene timings/spokenText to measured word
     { word: "nota.", startMs: 5170, endMs: 5600 },
   ];
   const initialScenes = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     musicMood: "tech",
     scenes: [
       { id: "s1", beatId: "b1", startSec: 0, endSec: 3, visualType: "ai_image", searchQuery: "earth", imagePrompt: "Earth spinning" },
@@ -871,7 +872,7 @@ test("buildSvgStyleDirective emits distinct visual aesthetics per MotionVisualSt
 test("buildRemotionProps preserves semantic CharacterRigV2 plan and synthesizeSceneSfxWav locks SFX to phrase words", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "flat_vector",
     musicMood: "tech",
     scenes: [
@@ -957,7 +958,7 @@ test("buildRemotionProps preserves semantic CharacterRigV2 plan and synthesizeSc
 
   const props = buildRemotionProps({
     title: "Tesla Semántico",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: { sceneAssets: [] },
@@ -999,7 +1000,7 @@ test("buildRemotionProps preserves semantic CharacterRigV2 plan and synthesizeSc
 test("buildRemotionProps preserves multi-prop interactions, tilt/dolly cameraBeats, and object-only scenes without Alex", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "flat_vector",
     musicMood: "tech",
     scenes: [
@@ -1031,7 +1032,7 @@ test("buildRemotionProps preserves multi-prop interactions, tilt/dolly cameraBea
 
   const props = buildRemotionProps({
     title: "Física sin Alex",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: { sceneAssets: [] },
@@ -1057,7 +1058,7 @@ test("storytelling pipeline builds coherent multi-scene narrative without Alex, 
   const words = estimateWordTimings(storyScript, 18);
   const config = ProjectConfigSchema.parse({});
   const storyPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "flat_vector",
     musicMood: "mystery",
     scenes: [
@@ -1204,7 +1205,7 @@ test("storytelling pipeline builds coherent multi-scene narrative without Alex, 
 
   const props = buildRemotionProps({
     title: "El Relojero del Tiempo",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan: validatedPlan,
     assets: { sceneAssets: [] },
@@ -1230,7 +1231,7 @@ test("storytelling pipeline builds coherent multi-scene narrative without Alex, 
 test("buildRemotionProps preserves detailed 4-layer SVG environments and svgCueReveals", () => {
   const config = ProjectConfigSchema.parse({});
   const scenesPlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "flat_vector",
     musicMood: "mystery",
     visualBible: {
@@ -1262,7 +1263,7 @@ test("buildRemotionProps preserves detailed 4-layer SVG environments and svgCueR
 
   const props = buildRemotionProps({
     title: "Observatorio Detallado",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config,
     scenesPlan,
     assets: { sceneAssets: [] },
@@ -1299,7 +1300,7 @@ test("resolveSceneIllustratorPromptText prioritizes exact spokenText and multi-l
     cta: "Síguenos",
   };
   const scenePlan = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     dominantStyle: "flat_vector",
     musicMood: "calm",
     scenes: [
@@ -1357,7 +1358,7 @@ test("buildRemotionProps preserves custom_media trim ranges and startLocalMediaB
       brandLogo: { localUri: logoUri, position: "top_left", opacity: 0.85, scale: 1 },
     });
     const scenesPlan = ScenesStageOutputSchema.parse({
-      templateId: "narrative_scenes",
+      templateId: "hyperframes_motion",
       musicMood: "calm",
       scenes: [
         {
@@ -1374,7 +1375,7 @@ test("buildRemotionProps preserves custom_media trim ranges and startLocalMediaB
     });
     const props = buildRemotionProps({
       title: "Tutorial 16:9",
-      templateId: "narrative_scenes",
+      templateId: "hyperframes_motion",
       config: cfg,
       scenesPlan,
       assets: {
@@ -1441,7 +1442,7 @@ test("buildTimelineFromNarrationOnly, pipCard bridge rewriting, and chapterTitle
       "Primero explicamos el contexto del blog. Después comparamos resultados reales y finalmente vemos las conclusiones.";
     const words = estimateWordTimings(narration, 45);
     const blogBase = buildTimelineFromNarrationOnly({
-      templateId: "narrative_scenes",
+      templateId: "hyperframes_motion",
       words,
       durationSec: 45,
       narrationText: narration,
@@ -1470,7 +1471,7 @@ test("buildTimelineFromNarrationOnly, pipCard bridge rewriting, and chapterTitle
       aspectRatio: "16:9",
     });
     const plan = ScenesStageOutputSchema.parse({
-      templateId: "narrative_scenes",
+      templateId: "hyperframes_motion",
       musicMood: "calm",
       scenes: [
         {
@@ -1495,7 +1496,7 @@ test("buildTimelineFromNarrationOnly, pipCard bridge rewriting, and chapterTitle
     });
     const props = buildRemotionProps({
       title: "Pip & Chapters",
-      templateId: "narrative_scenes",
+      templateId: "hyperframes_motion",
       config: cfg,
       scenesPlan: plan,
       assets: { sceneAssets: [] },
@@ -1641,7 +1642,7 @@ test("buildEditorialVectorCard renders structured badges and smart_mix keeps use
   assert.ok(!card.includes("undefined"));
 
   const baseScenes = ScenesStageOutputSchema.parse({
-    templateId: "narrative_scenes",
+    templateId: "hyperframes_motion",
     musicMood: "calm",
     scenes: [
       {
@@ -1846,7 +1847,7 @@ test("buildVisualTimelineFromMedia aligns beats to scene cuts and sentence bound
     ],
     totalDurationSec: 65,
     strictVideoLengths: true,
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     sceneCutTimesByVisual: new Map([[0, [20.5]]]),
     words: [
       { word: "Hola", startMs: 500, endMs: 900 },
@@ -1891,10 +1892,10 @@ test("resolveAdaptiveCustomResolution downscales 360p/720p uploads to 720p unles
 
   const props = buildRemotionProps({
     title: "Test Zoom",
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     config: ProjectConfigSchema.parse({ aspectRatio: "16:9", resolution: "720p" }),
     scenesPlan: ScenesStageOutputSchema.parse({
-      templateId: "animated_story",
+      templateId: "hyperframes_motion",
       musicMood: "documentary",
       pixelIntensity: 0,
       crtEffect: false,
@@ -2453,16 +2454,16 @@ test("countSvgPrimitives counts <use> instances and HyperFrames animates data-ro
   assert.ok(compiled.html.includes('"cues":['));
 });
 
-test("HyperframesThemeIdSchema, paper_halftone / documentary_board blocks, and detectHyperframesBoxCollisions work cleanly", () => {
-  assert.equal(HyperframesThemeIdSchema.parse("paper_halftone"), "paper_halftone");
-  assert.equal(HyperframesThemeIdSchema.parse("documentary_board"), "documentary_board");
+test("HyperframesThemeIdSchema legacy themes coerce to stickman_mentality and detectHyperframesBoxCollisions works cleanly", () => {
+  assert.equal(HyperframesThemeIdSchema.parse("paper_halftone"), "stickman_mentality");
+  assert.equal(HyperframesThemeIdSchema.parse("documentary_board"), "stickman_mentality");
   const cfg = ProjectConfigSchema.parse({});
-  assert.equal(cfg.hyperframesTheme, "editorial_glass");
+  assert.equal(cfg.hyperframesTheme, "stickman_mentality");
 
   const doc = renderHyperframesHtmlDocument({
     props: {
       templateId: "hyperframes_motion",
-      hyperframesTheme: "documentary_board",
+      hyperframesTheme: HyperframesThemeIdSchema.parse("documentary_board"),
       title: "Historia del Cine",
       width: 1080,
       height: 1920,
@@ -2532,7 +2533,7 @@ test("HyperframesThemeIdSchema, paper_halftone / documentary_board blocks, and d
     },
   });
 
-  assert.ok(doc.html.includes('data-hf-theme="documentary_board"'));
+  assert.ok(doc.html.includes('data-hf-theme="stickman_mentality"'));
   assert.ok(doc.html.includes("hf-evidence-pin"));
   assert.ok(doc.html.includes("hf-counter-val"));
   assert.ok(doc.html.includes("__HF_READCHECK__"));
@@ -2609,11 +2610,11 @@ test("enrichPropsForHyperframes maps Stickman Mentality theme deterministically"
   });
 
   assert.equal(enriched.hyperframesPlan?.length, 2);
-  assert.equal(enriched.hyperframesPlan?.[0]?.blockType, "stacked_split");
+  assert.equal(enriched.hyperframesPlan?.[0]?.blockType, "svg_stage_beat");
   assert.equal(enriched.hyperframesPlan?.[0]?.leftLabel, "MOTIVACIÓN");
   assert.equal(enriched.hyperframesPlan?.[0]?.rightLabel, "DISCIPLINA");
-  assert.equal(enriched.hyperframesPlan?.[0]?.environment, "gym");
-  assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "iceberg_roots");
+  assert.ok((enriched.hyperframesPlan?.[0]?.actors?.length ?? 0) >= 1);
+  assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "svg_stage_beat");
 });
 
 test("buildHyperframesChildEnv forwards HYPERFRAMES_BROWSER_PATH from REMOTION_BROWSER_EXECUTABLE", async () => {
@@ -2681,10 +2682,9 @@ test("enrichPropsForHyperframes adapts Stickman environment and labels to financ
     scriptText: "Ahorro real vs gasto impulsivo cada mes. Ignora la distracción en redes sociales para avanzar.",
   });
 
-  assert.equal(enriched.hyperframesPlan?.[0]?.environment, "finance");
-  assert.equal(enriched.hyperframesPlan?.[0]?.metricLabel, "RIESGO");
-  assert.equal(enriched.hyperframesPlan?.[0]?.calloutTag, undefined);
-  assert.equal(enriched.hyperframesPlan?.[1]?.environment, "social");
+  assert.equal(enriched.hyperframesPlan?.[0]?.paletteMood, "urban_neutral");
+  assert.ok((enriched.hyperframesPlan?.[0]?.actors?.length ?? 0) >= 1);
+  assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "svg_stage_beat");
 });
 
 test("Stickman Phase 2-3: director maps acting beats/new metaphors and sfxSynthesizer emits diegetic action audio", async () => {
@@ -2752,15 +2752,13 @@ test("Stickman Phase 2-3: director maps acting beats/new metaphors and sfxSynthe
     scriptText: "Efecto compuesto, multitud y túnel de foco.",
   });
 
-  assert.equal(enriched.hyperframesPlan?.[0]?.blockType, "domino_chain");
-  assert.equal(enriched.hyperframesPlan?.[0]?.leftPose, "pushing_domino");
-  assert.equal(enriched.hyperframesPlan?.[0]?.endLeftPose, "celebrating");
+  assert.equal(enriched.hyperframesPlan?.[0]?.blockType, "svg_stage_beat");
+  assert.ok((enriched.hyperframesPlan?.[0]?.actors?.length ?? 0) >= 1);
   assert.ok(enriched.hyperframesPlan?.[0]?.pivotPhrase);
-  assert.equal(enriched.hyperframesPlan?.[0]?.cameraFraming, "punch_in");
 
-  assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "crowd_breakout");
-  assert.equal(enriched.hyperframesPlan?.[1]?.endRightPose, "sprinting");
-  assert.equal(enriched.hyperframesPlan?.[2]?.blockType, "tunnel_focus");
+  assert.equal(enriched.hyperframesPlan?.[1]?.blockType, "svg_stage_beat");
+  assert.ok((enriched.hyperframesPlan?.[1]?.crowdCount ?? 0) >= 1);
+  assert.equal(enriched.hyperframesPlan?.[2]?.blockType, "svg_stage_beat");
 
   const wav = synthesizeSceneSfxWav(enriched);
   assert.equal(wav.subarray(0, 4).toString("ascii"), "RIFF");
@@ -2796,7 +2794,7 @@ test("selectSvgArtModel prioritizes user quality model and stable GA models over
   );
 
   const scene = ScenesStageOutputSchema.parse({
-    templateId: "animated_story",
+    templateId: "hyperframes_motion",
     musicMood: "mystery",
     scenes: [
       {
@@ -2897,14 +2895,14 @@ test("HyperFrames director and web B-roll director scale consistently up to 100 
     endMs: i * 5000 + 4200,
   }));
   const scaledTimeline = buildTimelineFromNarrationOnly({
-    templateId: "narrative_scenes",
+    templateId: "hyperframes_motion",
     words: longWords,
     durationSec: 1200,
     narrationText: longWords.map((w) => w.word).join(" "),
   });
   assert.ok(scaledTimeline.scenes.length >= 60 && scaledTimeline.scenes.length <= 100);
 
-  // 3. Stickman and Cosmos produce full 100-scene & 60-scene plans without consecutive identical fallback blocks
+  // 3. Stickman Studio scales cleanly to 100 scenes with varied mood/camera framing and zero productivity repetition
   const stickCfg = ProjectConfigSchema.parse({
     productionMode: "short_auto",
     hyperframesTheme: "stickman_mentality",
@@ -2943,46 +2941,9 @@ test("HyperFrames director and web B-roll director scale consistently up to 100 
   assert.equal(stick100.hyperframesPlan?.length, 100);
   for (let i = 1; i < stick100.hyperframesPlan!.length; i++) {
     assert.notEqual(
-      stick100.hyperframesPlan![i]!.blockType,
-      stick100.hyperframesPlan![i - 1]!.blockType,
-      `Adjacent Stickman fallback scenes ${i - 1} and ${i} must vary blockType`,
-    );
-  }
-
-  const cosmosCfg = ProjectConfigSchema.parse({
-    productionMode: "short_auto",
-    hyperframesTheme: "cosmos_vector",
-  });
-  const cosmos60 = await enrichPropsForHyperframes({
-    props: {
-      templateId: "hyperframes_motion",
-      hyperframesTheme: "cosmos_vector",
-      title: "Cosmos 60 Escenas",
-      width: 1080,
-      height: 1920,
-      fps: 30,
-      durationInFrames: 3600,
-      musicVolume: 0.14,
-      sfxVolume: 0.28,
-      pixelIntensity: 0,
-      crtEffect: false,
-      subtitleStyle: cosmosCfg.subtitleStyle,
-      words: [],
-      scenes: baseScenes.slice(0, 60).map((s, i) => ({
-        ...s,
-        id: `c60-${i + 1}`,
-        spokenText: `El planeta número ${i + 1} orbita la estrella central.`,
-      })),
-    },
-    config: cosmosCfg,
-    scriptText: "Exploración espacial de 60 bloques.",
-  });
-  assert.equal(cosmos60.hyperframesPlan?.length, 60);
-  for (let i = 1; i < cosmos60.hyperframesPlan!.length; i++) {
-    assert.notEqual(
-      cosmos60.hyperframesPlan![i]!.blockType,
-      cosmos60.hyperframesPlan![i - 1]!.blockType,
-      `Adjacent Cosmos fallback scenes ${i - 1} and ${i} must vary blockType`,
+      stick100.hyperframesPlan![i]!.cameraFraming,
+      stick100.hyperframesPlan![i - 1]!.cameraFraming,
+      `Adjacent Stickman adaptive scenes ${i - 1} and ${i} must vary camera framing`,
     );
   }
 });
@@ -3054,10 +3015,85 @@ test("Stickman director adapts historical/narrative scripts without monitors, Me
       assert.notEqual(s.kicker.trim().toUpperCase(), s.headline.trim().toUpperCase());
     }
     if (i > 0) {
-      assert.notEqual(s.blockType, plan[i - 1]!.blockType, `Scenes ${i - 1} and ${i} must not repeat blockType`);
+      assert.notEqual(s.cameraFraming, plan[i - 1]!.cameraFraming, `Scenes ${i - 1} and ${i} must vary camera framing`);
     }
-    for (const b of s.bullets ?? []) {
-      assert.ok(b.length <= 14, `Bullet "${b}" too long for Stickman vector slots`);
-    }
+    assert.equal(s.blockType, "svg_stage_beat");
+    assert.equal(s.bullets.length, 0);
+    assert.ok((s.actors?.length ?? 0) >= 1);
   }
+});
+
+test("Stickman narrative director fallback produces zero productivity clichés or ESCENA labels on Biblical story", async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "";
+  try {
+    const props = RemotionVideoPropsSchema.parse({
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "El Plan Eterno",
+      width: 1080,
+      height: 1920,
+      durationInFrames: 270,
+      scenes: [
+        {
+          id: "sc_1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          spokenText: "Imagina un trono de oro vacío en la cima del mundo",
+        },
+        {
+          id: "sc_2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          spokenText: "El creador hizo lo impensable y dejó su gloria",
+        },
+        {
+          id: "sc_3",
+          startFrame: 180,
+          endFrame: 270,
+          assetType: "gradient",
+          assetUrl: "",
+          spokenText: "Alguien con la misma sangre podía pagar el rescate",
+        },
+      ],
+    });
+
+    const enriched = await enrichPropsForHyperframes({
+      props,
+      config: ProjectConfigSchema.parse({}),
+      scriptText: props.scenes.map((s) => s.spokenText).join(" "),
+    });
+
+    const serialized = JSON.stringify(enriched.hyperframesPlan);
+    assert.ok(!serialized.includes("SOBREPENSADOR"));
+    assert.ok(!serialized.includes("EJECUTOR"));
+    assert.ok(!serialized.includes("iceberg_roots"));
+    assert.ok(!serialized.includes("ESCENA 1"));
+    assert.ok(!serialized.includes("Mentality."));
+    for (const sp of enriched.hyperframesPlan ?? []) {
+      assert.equal(sp.bullets.length, 0);
+      assert.ok((sp.actors?.length ?? 0) >= 1);
+    }
+  } finally {
+    process.env.GEMINI_API_KEY = prevKey ?? "";
+  }
+});
+
+test("sanitizeStickmanStageSvg strips full-canvas opaque backdrop rects, scripts and UI text", () => {
+  const dirty =
+    '<svg viewBox="0 0 900 1100"><script>bad()</script><rect x="0" y="0" width="900" height="1100" fill="#000"/><text x="20" y="40">ESCENA 1</text><path d="M200 700 L700 700 L650 840 L250 840 Z" fill="#facc15"/></svg>';
+  const cleaned = sanitizeVectorSvg(dirty, {
+    defaultViewBox: "0 0 900 1100",
+    stripUiTextNoise: true,
+    stripLayerBackdrop: true,
+  });
+  assert.ok(cleaned);
+  assert.ok(!cleaned.includes("<script>"));
+  assert.ok(!cleaned.includes("ESCENA 1"));
+  assert.ok(!cleaned.includes('height="1100" fill="#000"'));
+  assert.ok(cleaned.includes("#facc15"));
 });

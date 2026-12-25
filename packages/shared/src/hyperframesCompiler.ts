@@ -393,7 +393,7 @@ function renderBlockMarkup(
   const showsDedicatedMediaCard =
     spec.blockType === "broll_split" ||
     spec.blockType === "evidence_board" ||
-    spec.blockType === "svg_stage_beat";
+    (spec.blockType === "svg_stage_beat" && (!stickmanContext || isMediaOnlyBroll));
 
   return `
     <section class="hf-scene" data-scene-id="${escapeHtml(scene.id)}" data-start="${startSec}" data-duration="${durationSec}" style="--scene-accent:${accent};--bg-a:${safeHex(bgA, "#0f172a")};--bg-b:${safeHex(bgB, "#1e1b4b")};">

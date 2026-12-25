@@ -74,7 +74,7 @@ export async function validateCompositionBeforeRender(
   if (props.durationInFrames < 30) {
     errors.push(`durationInFrames inválido (${props.durationInFrames}).`);
   }
-  if (props.scenes.length === 0 && props.templateId !== "gameplay_pixelated") {
+  if (props.scenes.length === 0) {
     errors.push("No hay escenas para renderizar.");
   }
 

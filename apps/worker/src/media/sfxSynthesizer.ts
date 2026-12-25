@@ -311,6 +311,7 @@ export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
           planSpec.rightPose,
           planSpec.endLeftPose,
           planSpec.endRightPose,
+          ...(planSpec.actors ?? []).flatMap((a) => [a.startPose, a.endPose]),
         ].filter(Boolean);
 
         if (planSpec.blockType === "domino_chain") {
@@ -333,13 +334,21 @@ export function synthesizeSceneSfxWav(props: RemotionVideoProps): Buffer {
         if (poses.includes("typing")) {
           emitKeystrokeBursts(tStart, tEnd, 0.11);
         }
-        if (poses.includes("sprinting") || poses.includes("walking") || planSpec.blockType === "crowd_breakout") {
+        if (
+          poses.includes("sprinting") ||
+          poses.includes("walking") ||
+          planSpec.blockType === "crowd_breakout" ||
+          (planSpec.crowdCount ?? 0) > 0
+        ) {
           const fast = poses.includes("sprinting");
           emitSteps(tStart + 0.1, tEnd - 0.08, fast ? 0.28 : 0.48, fast ? 0.24 : 0.15);
         }
-        if (poses.includes("lifting")) {
+        if (poses.includes("lifting") || poses.includes("falling")) {
           emitBoom(Math.min(N - 1, i0 + Math.floor(0.45 * sr)), 0.35);
           emitDing(pivotSample, true, 0.18);
+        }
+        if (poses.includes("kneeling") || poses.includes("chained_hunched")) {
+          emitGasp(Math.min(N - 1, i0 + Math.floor(0.25 * sr)), 0.16);
         }
         if (planSpec.pivotPhrase) {
           if (planSpec.endLeftPose === "celebrating" || planSpec.endRightPose === "sprinting" || planSpec.rightMood === "triumph") {

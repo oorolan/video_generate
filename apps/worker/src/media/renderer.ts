@@ -254,12 +254,6 @@ export async function postProcessRenderedVideo(params: {
       : null;
 
   const videoFilters: string[] = [];
-  if (params.props.templateId === "gameplay_pixelated" && params.props.pixelIntensity >= 4) {
-    const factor = Math.max(2, Math.min(8, Math.round(params.props.pixelIntensity / 2)));
-    videoFilters.push(
-      `scale=iw/${factor}:ih/${factor}:flags=neighbor,scale=${params.props.width}:${params.props.height}:flags=neighbor`,
-    );
-  }
   if (params.cinemaFinish) {
     videoFilters.push("eq=contrast=1.03:saturation=1.05");
   }

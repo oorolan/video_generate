@@ -128,8 +128,8 @@ export function buildRemotionProps(params: {
       assetUrl: resolved?.url ?? `gradient://${idx}`,
       fallbackColors: resolved?.fallbackColors ?? (["#0f172a", "#312e81"] as [string, string]),
       transition: scene.transition,
-      pixelEffect: params.templateId === "gameplay_pixelated" ? scene.pixelEffect : false,
-      overlayText: params.templateId === "animated_story" ? undefined : scene.overlayText,
+      pixelEffect: false,
+      overlayText: undefined,
       spokenText: scene.spokenText,
       chapterTitle: scene.chapterTitle,
       trimStartSec: resolved?.trimStartSec,
@@ -142,11 +142,7 @@ export function buildRemotionProps(params: {
     };
   });
 
-  const isPixel = params.templateId === "gameplay_pixelated";
-  const subtitleStyle =
-    params.templateId === "animated_story" && params.config.subtitleStyle.position === "center"
-      ? { ...params.config.subtitleStyle, position: "bottom" as const }
-      : params.config.subtitleStyle;
+  const subtitleStyle = params.config.subtitleStyle;
 
   const { width, height } = resolveDimensionsFromFormat(
     params.config.aspectRatio,
@@ -171,14 +167,15 @@ export function buildRemotionProps(params: {
     musicVolume,
     sfxVolume,
     backgroundLoopUrl: params.assets.backgroundLoopUrl,
-    pixelIntensity: isPixel ? params.config.pixelIntensity : 0,
-    crtEffect: isPixel ? params.config.crtEffect : false,
+    pixelIntensity: 0,
+    crtEffect: false,
     subtitlesEnabled: params.config.subtitlesEnabled ?? true,
     subtitleStyle,
     brandLogo: params.config.brandLogo,
     words: params.voice.words,
     scenes: remotionScenes,
-    hyperframesTheme: params.config.hyperframesTheme,
+    hyperframesTheme: params.config.hyperframesTheme ?? "stickman_mentality",
+    stickmanCast: params.scenesPlan.visualBible?.cast,
   };
 }
 
@@ -242,12 +239,13 @@ async function runRenderStage(params: {
   thumbnailUrl: string;
   mediaQa: MediaQaInspection;
 }> {
-  const activeProps =
-    params.props.templateId === "hyperframes_motion" && !params.props.hyperframesPlan?.length
+    const activeProps =
+    !params.props.hyperframesPlan?.length
       ? await enrichPropsForHyperframes({
           props: params.props,
           config: params.config ?? ProjectConfigSchema.parse({}),
           scriptText: params.props.scenes.map((s) => s.spokenText || s.overlayText || "").join(" "),
+          stickmanCast: params.props.stickmanCast,
         })
       : params.props;
 
@@ -469,7 +467,7 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       prompt: batch.prompt,
       count: batch.requested_count,
       enableResearch: batch.enable_research,
-      defaultTemplate: payload.templateId || prefs?.default_template || "animated_story",
+      defaultTemplate: "hyperframes_motion",
       language: prefs?.default_language || "es",
     });
 
@@ -638,7 +636,10 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
   const rawSub = (prefs?.default_subtitle_style as Record<string, unknown> | undefined) ?? {};
   const defaultSubStyle = {
     ...rawSub,
-    position: rawSub.position === "center" || !rawSub.position ? "top" : rawSub.position,
+    position:
+      rawSub.position === "top" || rawSub.position === "center" || rawSub.position === "bottom"
+        ? rawSub.position
+        : "bottom",
     uppercase: typeof rawSub.uppercase === "boolean" ? rawSub.uppercase : false,
     backgroundColor:
       typeof rawSub.backgroundColor === "string" &&
@@ -864,14 +865,12 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
         assets,
         voice,
       });
-      const props =
-        project.template_id === "hyperframes_motion"
-          ? await enrichPropsForHyperframes({
-              props: rawProps,
-              config,
-              scriptText: rawProps.scenes.map((s) => s.spokenText || s.overlayText || "").join(" "),
-            })
-          : rawProps;
+      const props = await enrichPropsForHyperframes({
+        props: rawProps,
+        config,
+        scriptText: rawProps.scenes.map((s) => s.spokenText || s.overlayText || "").join(" "),
+        stickmanCast: scenesPlan.visualBible?.cast,
+      });
       const rendered = await runRenderStage({
         project,
         props,
@@ -1142,14 +1141,12 @@ async function processWorkerJobInternal(job: JobRow): Promise<void> {
       assets: assetsOut,
       voice: voiceOut,
     });
-    const remotionProps =
-      project.template_id === "hyperframes_motion"
-        ? await enrichPropsForHyperframes({
-            props: rawRemotionProps,
-            config,
-            scriptText: scriptOut.fullNarration,
-          })
-        : rawRemotionProps;
+    const remotionProps = await enrichPropsForHyperframes({
+      props: rawRemotionProps,
+      config,
+      scriptText: scriptOut.fullNarration,
+      stickmanCast: scenesOut.visualBible?.cast,
+    });
     await supabase
       .from("projects")
       .update({
