@@ -14,6 +14,7 @@ import {
   STAGE_ORDER,
   ScenesStageOutputSchema,
   StudioPreferencesSchema,
+  SubtitleStyleSchema,
   TemplateIdSchema,
   VisualBibleSchema,
   type StickmanCastMember,
@@ -33,6 +34,7 @@ import {
   parseYoutubeVideoId,
   regionToXPercent,
   renderAdaptiveStickmanStageHtml,
+  renderHyperframesHtmlDocument,
   renderStickmanActorV2Svg,
   resolvePhraseTriggerFrame,
   resolveStickmanStageDimensions,
@@ -1438,4 +1440,74 @@ test("renderAdaptiveStickmanStageHtml avoids ESCENA X noise, renders multi-cast 
   assert.ok(!html.includes(">SANGRE<"));
   assert.ok(html.includes('data-stage-prop="throne"'));
   assert.equal((html.match(/data-stick-actor="true"/g) ?? []).length, 2);
+});
+
+test("renderHyperframesHtmlDocument eliminates opacity-0 hero dark flash and honors aspect-aware bottom subtitles", () => {
+  const compiled = renderHyperframesHtmlDocument({
+    props: RemotionVideoPropsSchema.parse({
+      templateId: "hyperframes_motion",
+      hyperframesTheme: "stickman_mentality",
+      title: "Historia de prueba",
+      width: 1920,
+      height: 1080,
+      fps: 30,
+      durationInFrames: 180,
+      subtitleStyle: SubtitleStyleSchema.parse({}),
+      words: [
+        { word: "Imagina", startMs: 100, endMs: 500 },
+        { word: "un", startMs: 500, endMs: 800 },
+        { word: "trono", startMs: 800, endMs: 1300 },
+      ],
+      scenes: [
+        {
+          id: "s1",
+          startFrame: 0,
+          endFrame: 90,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#0f172a", "#1e1b4b"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Imagina un trono",
+        },
+        {
+          id: "s2",
+          startFrame: 90,
+          endFrame: 180,
+          assetType: "gradient",
+          assetUrl: "",
+          fallbackColors: ["#0f172a", "#1e1b4b"],
+          transition: "fade",
+          pixelEffect: false,
+          spokenText: "Adán cayó",
+        },
+      ],
+      hyperframesPlan: [
+        {
+          sceneId: "s1",
+          blockType: "svg_stage_beat",
+          headline: "El trono",
+          accentColor: "#facc15",
+          metrics: [],
+          bullets: [],
+          paletteMood: "gold_glory",
+          omitLabels: true,
+        },
+        {
+          sceneId: "s2",
+          blockType: "svg_stage_beat",
+          headline: "La caída",
+          accentColor: "#ef4444",
+          metrics: [],
+          bullets: [],
+          paletteMood: "dark_conflict",
+          omitLabels: true,
+        },
+      ],
+    }),
+  });
+
+  assert.ok(!compiled.html.includes("{ y: 38, scale: 0.92, opacity: 0 }"));
+  assert.ok(compiled.html.includes('viewBox="0 0 1600 900"'));
+  assert.ok(compiled.html.includes("bottom: 6.5%"));
 });

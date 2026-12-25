@@ -1,13 +1,21 @@
-import type {
-  HyperframesBlockType,
-  HyperframesSceneSpec,
-  HyperframesThemeId,
-  RemotionSceneProp,
-  RemotionVideoProps,
-  WordTiming,
+import {
+  resolveStickmanStageDimensions,
+  type HyperframesBlockType,
+  type HyperframesSceneSpec,
+  type HyperframesThemeId,
+  type RemotionSceneProp,
+  type RemotionVideoProps,
+  type StickmanCastMember,
+  type StickmanPaletteMood,
+  type VideoAspectRatio,
+  type WordTiming,
 } from "./schemas.js";
 import { extractAnchorPhraseFromText, resolvePhraseTriggerFrame } from "./speechSync.js";
-import { renderStickmanCompositionHtml, renderStickmanRuntimeJs } from "./stickmanRig.js";
+import {
+  renderAdaptiveStickmanStageHtml,
+  renderStickmanCompositionHtml,
+  renderStickmanRuntimeJs,
+} from "./stickmanRig.js";
 import { sanitizeVectorSvg } from "./svg.js";
 
 export interface HyperframesTextBox {
@@ -101,147 +109,56 @@ function safeJsonForScript(data: unknown): string {
 function inferDefaultSpec(
   scene: RemotionSceneProp,
   index: number,
-  theme?: HyperframesThemeId,
+  _theme?: HyperframesThemeId,
 ): HyperframesSceneSpec {
   const rawSpoken = (scene.spokenText || scene.overlayText || `Escena ${index + 1}`).trim();
   const words = rawSpoken.split(/\s+/).filter(Boolean);
-  const headline = (scene.overlayText || words.slice(0, 6).join(" ") || `Paso ${index + 1}`).slice(0, 96);
+  const headline = (scene.overlayText || words.slice(0, 6).join(" ") || `Momento ${index + 1}`).slice(0, 96);
   const subline = words.length > 6 ? words.slice(6, 22).join(" ") : undefined;
   const hasSvg = Boolean(scene.animation?.svgMarkup || scene.animation?.sceneBackgroundSvg);
   const hasMedia = Boolean(scene.assetUrl && (scene.assetType === "image" || scene.assetType === "video"));
 
-  if (theme === "stickman_mentality") {
-    let blockType: HyperframesBlockType = "spotlight_desk";
-    if (/\b(vs\.?|contra|iniciador|terminador|motivaci[oó]n|disciplina|perfeccionista|acci[oó]n|sobrepens|overthink|doer|ejecutor|alarma|despertar|antes|despu[eé]s)\b/i.test(rawSpoken)) {
-      blockType = "stacked_split";
-    } else if (/\b(domin[oó]|efecto compuesto|cadena|peque[nñ]a acci[oó]n|bola de nieve)\b/i.test(rawSpoken)) {
-      blockType = "domino_chain";
-    } else if (/\b(multitud|masa|reban[oó]|todo el mundo|mayoria|mayor[ií]a|romper|destacar|sobresalir)\b/i.test(rawSpoken) && !/\bescal/i.test(rawSpoken)) {
-      blockType = "crowd_breakout";
-    } else if (/\b(balanza|placer inmediato|recompensa|sacrificio|equilibrio|costo|beneficio)\b/i.test(rawSpoken)) {
-      blockType = "scale_balance";
-    } else if (/\b(t[uú]nel|foco|concentraci[oó]n|ruido|distracci[oó]n|enfoque absoluto)\b/i.test(rawSpoken)) {
-      blockType = "tunnel_focus";
-    } else if (/\b(ra[ií]ces?|bamb[uú]|invisible|subterr[aá]ne|paciencia|proceso|nada pasa|tiempo)\b/i.test(rawSpoken)) {
-      blockType = "iceberg_roots";
-    } else if (/\b(cima|escalar|acantilado|[eé]xito|multitud|meta|pelda[nñ]o|subir|bandera)\b/i.test(rawSpoken)) {
-      blockType = "cliff_climb";
-    } else {
-      const cycle: HyperframesBlockType[] = [
-        "stacked_split",
-        "versus_split",
-        "iceberg_roots",
-        "cliff_climb",
-        "domino_chain",
-        "crowd_breakout",
-        "scale_balance",
-        "tunnel_focus",
-        "spotlight_desk",
-      ];
-      blockType = cycle[index % cycle.length]!;
-    }
-    const useBedroom = /\b(alarma|dormir|cama|despertar|posponer|snooze|ma[nñ]ana)\b/i.test(rawSpoken);
-    const useFinance = /\b(dinero|ahorr|invers|riqueza|deuda|pobre|rico|gast|banco|negocio)\b/i.test(rawSpoken);
-    const useSocial = /\b(red(es)?|celular|tel[eé]fono|notificaci|ansiedad social)\b/i.test(rawSpoken);
-    const useGym = /\b(gimnasio|entrenar|m[uú]sculo|ejercicio|disciplina f[ií]sica)\b/i.test(rawSpoken);
-    const env = useBedroom
-      ? "bedroom"
-      : useFinance
-        ? "finance"
-        : useSocial
-          ? "social"
-          : useGym
-            ? "gym"
-            : "desk";
+  const isExplicitAlarmCompare = /\b(sobrepensador|posponer la alarma|alarma.*ejecutor)\b/i.test(rawSpoken);
+  const isExplicitRootsMetaphor = /\b(ra[ií]ces crecen|nada pasa.*ra[ií]ces|bamb[uú])\b/i.test(rawSpoken);
+
+  if (isExplicitAlarmCompare || isExplicitRootsMetaphor) {
+    const blockType: HyperframesBlockType = isExplicitAlarmCompare ? "stacked_split" : "iceberg_roots";
     const pivotPhrase = scene.animation?.triggerPhrase || extractAnchorPhraseFromText(rawSpoken);
-    const rawKicker = scene.chapterTitle || `ESCENA ${index + 1}`;
-    const kicker =
-      headline.toUpperCase().includes(rawKicker.toUpperCase())
-        ? `ESCENA ${index + 1}`
-        : rawKicker.slice(0, 42);
     return {
       sceneId: scene.id,
       blockType,
-      kicker,
       headline,
       subline,
       accentColor: safeHex(scene.animation?.accentColor, "#22D3EE"),
       metrics: [],
       bullets: [],
-      environment: env,
-      metricLabel: useFinance ? "RIESGO" : "IMPACTO",
-      calloutTag: useBedroom ? "POSPONER" : undefined,
-      counterSteps: useBedroom ? ["×1", "×2", "×3", "×4", "×5"] : undefined,
+      environment: isExplicitAlarmCompare ? "bedroom" : "soil",
+      metricLabel: "IMPACTO",
+      calloutTag: isExplicitAlarmCompare ? "POSPONER" : undefined,
+      counterSteps: isExplicitAlarmCompare ? ["×1", "×2", "×3", "×4", "×5"] : undefined,
       pivotPhrase,
-      cameraFraming:
-        blockType === "cliff_climb"
-          ? "tracking"
-          : blockType === "tunnel_focus" || blockType === "domino_chain"
-            ? "punch_in"
-            : index % 4 === 2
-              ? "close_up"
-              : "medium",
+      cameraFraming: "medium",
       actionIntensity: 1,
-      leftPose:
-        blockType === "stacked_split"
-          ? useBedroom
-            ? "lying_bed"
-            : "sitting_anxious"
-          : blockType === "versus_split"
-            ? "digging"
-            : blockType === "domino_chain"
-              ? "pushing_domino"
-              : blockType === "scale_balance"
-                ? "balancing"
-                : blockType === "tunnel_focus"
-                  ? "walking"
-                  : "standing_focus",
-      rightPose:
-        blockType === "stacked_split"
-          ? useBedroom
-            ? "drinking_water"
-            : useGym
-              ? "lifting"
-              : "standing_focus"
-          : blockType === "versus_split"
-            ? "digging"
-            : blockType === "crowd_breakout"
-              ? "standing_focus"
-              : "standing_focus",
-      endLeftPose:
-        blockType === "domino_chain" || blockType === "scale_balance"
-          ? "celebrating"
-          : blockType === "tunnel_focus"
-            ? "standing_focus"
-            : blockType === "versus_split"
-              ? "exhausted"
-              : undefined,
-      endRightPose:
-        blockType === "crowd_breakout" ? "sprinting" : undefined,
+      leftPose: isExplicitAlarmCompare ? "lying_bed" : "standing_focus",
+      rightPose: isExplicitAlarmCompare ? "drinking_water" : "standing_focus",
     };
   }
 
-  let blockType: HyperframesBlockType = "typography_hero";
-  if (hasSvg) blockType = "svg_stage_beat";
-  else if (hasMedia) blockType = "broll_split";
-  else if (scene.animation?.infographicData && scene.animation.infographicData.length > 0) {
-    blockType = "stat_callout";
-  } else if (index % 3 === 1) {
-    blockType = "ui_feature_card";
-  }
+  const moodCycle: StickmanPaletteMood[] = ["dark_conflict", "gold_glory", "cold_mystery"];
+  const paletteMood: StickmanPaletteMood = moodCycle[index % moodCycle.length]!;
+  const blockType: HyperframesBlockType = hasMedia && !hasSvg ? "broll_split" : "svg_stage_beat";
 
   return {
     sceneId: scene.id,
     blockType,
-    kicker: `${String(index + 1).padStart(2, "0")} / ${scene.chapterTitle || "ESCENA"}`.slice(0, 42),
     headline,
     subline,
     accentColor: safeHex(scene.animation?.accentColor, index % 2 === 0 ? "#38BDF8" : "#FACC15"),
-    metrics: (scene.animation?.infographicData ?? []).slice(0, 3).map((d) => ({
-      label: d.label,
-      value: `${d.value}${d.unit ?? ""}`,
-    })),
-    bullets: subline ? [subline.slice(0, 88)] : [],
+    metrics: [],
+    bullets: [],
+    paletteMood,
+    omitLabels: true,
+    pivotPhrase: scene.animation?.triggerPhrase || extractAnchorPhraseFromText(rawSpoken),
   };
 }
 
@@ -252,6 +169,7 @@ function renderBlockMarkup(
   durationSec: number,
   rewriteAssetUrl: (uri: string) => string,
   warnings: string[],
+  stickmanContext?: { aspectRatio: VideoAspectRatio; castById: Map<string, StickmanCastMember> },
 ): string {
   const accent = safeHex(spec.accentColor, "#38BDF8");
   const kicker = escapeHtml(spec.kicker || "");
@@ -323,9 +241,21 @@ function renderBlockMarkup(
       : "";
 
   let inner = "";
+  const isMediaOnlyBroll = Boolean(mediaTag && !scene.animation?.svgMarkup && !spec.actors?.length);
   switch (spec.blockType) {
     case "svg_stage_beat":
-      inner = `
+      if (stickmanContext && !isMediaOnlyBroll) {
+        inner = renderAdaptiveStickmanStageHtml({
+          spec,
+          stageDims: resolveStickmanStageDimensions(stickmanContext.aspectRatio),
+          castById: stickmanContext.castById,
+          kicker: spec.kicker,
+          headline: spec.headline,
+          customBgSvg: spec.stageBgSvg ?? scene.animation?.sceneBackgroundSvg,
+          customPropSvg: spec.stagePropSvg ?? scene.animation?.svgMarkup,
+        });
+      } else {
+        inner = `
         <div class="hf-split-col">
           ${kicker ? `<div class="hf-kicker" data-hf-in>${kicker}</div>` : ""}
           <h1 class="hf-h1" data-hf-in>${headline}</h1>
@@ -338,6 +268,7 @@ function renderBlockMarkup(
           </div>
           ${bulletsHtml}
         </div>`;
+      }
       break;
 
     case "broll_split":
@@ -518,6 +449,12 @@ export function renderHyperframesHtmlDocument(
   }
 
   const theme: HyperframesThemeId = props.hyperframesTheme ?? "stickman_mentality";
+  const aspectRatio: VideoAspectRatio =
+    width > height ? "16:9" : width === height ? "1:1" : "9:16";
+  const castById = new Map<string, StickmanCastMember>();
+  for (const member of props.stickmanCast ?? []) {
+    castById.set(member.castId, member);
+  }
   const timelineSpecs = scenes.map((sc, idx) => {
     const startSec = Number((sc.startFrame / fps).toFixed(3));
     const endSec = Math.max(startSec + 0.3, Number((sc.endFrame / fps).toFixed(3)));
@@ -534,7 +471,15 @@ export function renderHyperframesHtmlDocument(
 
   const sectionsHtml = timelineSpecs
     .map((entry) =>
-      renderBlockMarkup(entry.scene, entry.spec, entry.startSec, entry.durationSec, rewriteAssetUrl, warnings),
+      renderBlockMarkup(
+        entry.scene,
+        entry.spec,
+        entry.startSec,
+        entry.durationSec,
+        rewriteAssetUrl,
+        warnings,
+        { aspectRatio, castById },
+      ),
     )
     .join("\n");
 
@@ -546,15 +491,19 @@ export function renderHyperframesHtmlDocument(
     ? `<script>${params.gsapInlineCode}</script>`
     : `<script src="${escapeHtml(params.gsapScriptSrc || "/vendor/gsap.min.js")}"></script>`;
 
-  const subPos = props.subtitleStyle?.position === "top" ? "top" : "bottom";
+  const subPos = props.subtitleStyle?.position ?? "bottom";
   const subAlignCss =
     subPos === "top"
       ? "top: 6.5%; bottom: auto;"
-      : "bottom: 6.5%; top: auto;";
+      : subPos === "center"
+        ? "top: 50%; transform: translate(-50%, -50%);"
+        : "bottom: 6.5%; top: auto;";
+  const bottomSafePct =
+    aspectRatio === "16:9" ? "0.11" : aspectRatio === "1:1" ? "0.14" : "0.18";
   const scenePadCss =
     subPos === "top"
-      ? "padding: calc(var(--hf-height) * 0.16) calc(var(--hf-width) * 0.08) calc(var(--hf-height) * 0.08);"
-      : "padding: calc(var(--hf-height) * 0.07) calc(var(--hf-width) * 0.08) calc(var(--hf-height) * 0.17);";
+      ? "padding: calc(var(--hf-height) * 0.16) calc(var(--hf-width) * 0.06) calc(var(--hf-height) * 0.06);"
+      : `padding: calc(var(--hf-height) * 0.05) calc(var(--hf-width) * 0.05) calc(var(--hf-height) * ${bottomSafePct});`;
 
   const html = `<!doctype html>
 <html lang="es">
@@ -915,78 +864,7 @@ export function renderHyperframesHtmlDocument(
     height: 54px;
     opacity: 0.85;
   }
-  /* Theme variants (Editorial Glass | Paper Halftone | Blueprint Tech | Documentary Board | Cosmos Vector) */
-  #hf-root[data-hf-theme="paper_halftone"] .hf-scene {
-    background: radial-gradient(120% 90% at 15% 10%, #fcf8ef 0%, #f4ede0 65%, #e7decb 100%);
-    color: #18181b;
-  }
-  #hf-root[data-hf-theme="paper_halftone"] .hf-grid-overlay {
-    background-image: radial-gradient(rgba(24, 24, 27, 0.14) 1.5px, transparent 1.5px);
-    background-size: 26px 26px;
-  }
-  #hf-root[data-hf-theme="paper_halftone"] .hf-h1,
-  #hf-root[data-hf-theme="paper_halftone"] .hf-h2 {
-    color: #18181b;
-    text-shadow: none;
-  }
-  #hf-root[data-hf-theme="paper_halftone"] .hf-sub {
-    color: #3f3f46;
-  }
-  #hf-root[data-hf-theme="paper_halftone"] .hf-glass-window,
-  #hf-root[data-hf-theme="paper_halftone"] .hf-glass-card,
-  #hf-root[data-hf-theme="paper_halftone"] .hf-metric-card,
-  #hf-root[data-hf-theme="paper_halftone"] .hf-evidence-card {
-    background: #ffffff;
-    color: #18181b;
-    border: 2px solid #18181b;
-    box-shadow: 10px 10px 0px #18181b;
-  }
-  #hf-root[data-hf-theme="paper_halftone"] .hf-bullet {
-    background: #fef9c3;
-    border: 1.5px solid #18181b;
-    color: #18181b;
-  }
-  #hf-root[data-hf-theme="paper_halftone"] .hf-kicker {
-    background: #facc15;
-    color: #18181b;
-    border: 2px solid #18181b;
-    box-shadow: 4px 4px 0px #18181b;
-  }
-  #hf-root[data-hf-theme="paper_halftone"] .hf-metric-lbl { color: #3f3f46; }
-  #hf-root[data-hf-theme="blueprint_tech"] .hf-scene {
-    background: radial-gradient(120% 90% at 30% 15%, #113a6e 0%, #0b2545 60%, #06162b 100%);
-    font-family: ui-monospace, "Cascadia Code", "Segoe UI", monospace;
-  }
-  #hf-root[data-hf-theme="blueprint_tech"] .hf-grid-overlay {
-    background-image:
-      linear-gradient(rgba(56, 189, 248, 0.16) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(56, 189, 248, 0.16) 1px, transparent 1px);
-    background-size: 48px 48px;
-    mask-image: none;
-  }
-  #hf-root[data-hf-theme="blueprint_tech"] .hf-glass-window,
-  #hf-root[data-hf-theme="blueprint_tech"] .hf-glass-card,
-  #hf-root[data-hf-theme="blueprint_tech"] .hf-metric-card {
-    background: rgba(8, 28, 56, 0.84);
-    border: 1.5px solid rgba(56, 189, 248, 0.55);
-    border-radius: 10px;
-  }
-  #hf-root[data-hf-theme="documentary_board"] .hf-scene {
-    background: radial-gradient(100% 90% at 50% 35%, #232127 0%, #141518 65%, #090a0d 100%);
-  }
-  #hf-root[data-hf-theme="documentary_board"] .hf-grid-overlay {
-    background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-    background-size: 20px 20px;
-  }
-  #hf-root[data-hf-theme="cosmos_vector"] .hf-scene {
-    background: radial-gradient(110% 90% at 50% 15%, #2e1065 0%, #0b1026 55%, #030712 100%);
-  }
-  #hf-root[data-hf-theme="cosmos_vector"] .hf-glow-orb {
-    width: 78%;
-    left: 11%;
-    top: 8%;
-    background: radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(192, 132, 252, 0.14) 45%, transparent 72%);
-  }
+  /* Stickman Studio unified responsive layout */
   .hf-stick-stage {
     width: 100%;
     height: 100%;
@@ -994,8 +872,47 @@ export function renderHyperframesHtmlDocument(
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 14px;
+    gap: 12px;
     text-align: center;
+  }
+  .hf-stick-header-clean {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    z-index: 4;
+  }
+  .hf-stick-compare-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 20px;
+    border-radius: 999px;
+    background: rgba(10, 12, 20, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    font-size: calc(min(var(--hf-width), var(--hf-height)) * 0.026);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .hf-stick-vs {
+    color: var(--hf-accent);
+    font-size: 0.85em;
+  }
+  .hf-stick-stat-chip {
+    padding: 6px 16px;
+    border-radius: 999px;
+    background: rgba(250, 204, 21, 0.14);
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    color: #fef08a;
+    font-size: calc(min(var(--hf-width), var(--hf-height)) * 0.024);
+    font-weight: 800;
+  }
+  .hf-stick-canvas-adaptive {
+    width: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    margin-inline: 0;
   }
   .hf-stick-top-pair {
     width: 100%;
@@ -1221,29 +1138,27 @@ ${renderStickmanRuntimeJs()}
         if (sIdx === 0) {
           master.set(el, { autoAlpha: 1, opacity: 1, zIndex: zIdx }, 0);
         } else {
-          // Crossfade incoming scene ON TOP while previous scene remains solid underneath (zero black flash frames)
-          master.set(el, { autoAlpha: 1, zIndex: zIdx }, st);
-          master.fromTo(el, { opacity: 0 }, { opacity: 1, duration: fadeDur, ease: "power2.out" }, st);
+          // Crisp immediate cut with full luminance (zero dim/black fade intermediate frames)
+          master.set(el, { autoAlpha: 1, opacity: 1, zIndex: zIdx }, st);
         }
 
         var hero = el.querySelector("[data-hf-hero]");
         if (hero) {
           master.fromTo(
             hero,
-            { y: 38, scale: 0.92, opacity: 0 },
-            { y: 0, scale: 1, opacity: 1, duration: Math.min(0.65, dur * 0.45), ease: "power3.out" },
+            { scale: 0.985, opacity: 1 },
+            { scale: 1, opacity: 1, duration: Math.min(0.42, dur * 0.35), ease: "power2.out" },
             st,
           );
-          master.to(hero, { y: -8, duration: Math.max(0.3, dur - 0.35), ease: "sine.inOut" }, st + 0.3);
         }
 
         var ins = el.querySelectorAll("[data-hf-in]");
         if (ins.length > 0) {
           master.fromTo(
             ins,
-            { y: 24, opacity: 0 },
-            { y: 0, opacity: 1, duration: 0.45, stagger: 0.08, ease: "power3.out" },
-            st + 0.06,
+            { y: 10, opacity: 1 },
+            { y: 0, opacity: 1, duration: 0.32, stagger: 0.05, ease: "power2.out" },
+            st,
           );
         }
 
@@ -1251,9 +1166,9 @@ ${renderStickmanRuntimeJs()}
         if (staggers.length > 0) {
           master.fromTo(
             staggers,
-            { y: 22, opacity: 0, scale: 0.96 },
-            { y: 0, opacity: 1, scale: 1, duration: 0.42, stagger: 0.1, ease: "back.out(1.4)" },
-            st + 0.14,
+            { y: 10, opacity: 1, scale: 0.98 },
+            { y: 0, opacity: 1, scale: 1, duration: 0.3, stagger: 0.06, ease: "power2.out" },
+            st,
           );
         }
 
