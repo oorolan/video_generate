@@ -149,7 +149,7 @@ export function validateSemanticScenePlan(plan: ScenesStageOutput): SemanticVali
     }
 
     // 5. Ensure opening shot uses hookImpact for immediate retention in first 1.5s
-    if (index === 0 && plan.templateId === "animated_story" && nextAnim.hookImpact === undefined) {
+    if (index === 0 && nextAnim.hookImpact === undefined) {
       nextAnim.hookImpact = true;
       adjustments++;
     }

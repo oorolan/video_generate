@@ -1,11 +1,27 @@
 import { z } from "zod";
 
-export const TemplateIdSchema = z.enum([
+const LEGACY_TEMPLATE_IDS = new Set([
   "animated_story",
   "narrative_scenes",
   "gameplay_pixelated",
   "hyperframes_motion",
+  "stickman_studio",
 ]);
+
+export function normalizeTemplateId(raw: unknown): "hyperframes_motion" | unknown {
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase();
+    if (LEGACY_TEMPLATE_IDS.has(clean)) {
+      return "hyperframes_motion";
+    }
+  }
+  return raw;
+}
+
+export const TemplateIdSchema = z.preprocess(
+  normalizeTemplateId,
+  z.enum(["hyperframes_motion"]),
+);
 export type TemplateId = z.infer<typeof TemplateIdSchema>;
 
 export const CharacterArchetypeSchema = z.enum([
@@ -296,11 +312,115 @@ export const VisualBibleSettingSchema = z.object({
 });
 export type VisualBibleSetting = z.infer<typeof VisualBibleSettingSchema>;
 
+export const StickmanOutfitAccessorySchema = z.enum([
+  "none",
+  "crown",
+  "fallen_crown",
+  "halo_aura",
+  "royal_robe",
+  "shadow_cloak",
+  "dark_horns_aura",
+  "suit_tie",
+  "hoodie",
+  "cap",
+  "headband",
+  "chains_shackles",
+  "sword_shield",
+  "scroll_book",
+  "staff",
+  "briefcase",
+  "glasses",
+  "apron",
+]);
+export type StickmanOutfitAccessory = z.infer<typeof StickmanOutfitAccessorySchema>;
+
+export const StickmanPaletteMoodSchema = z.enum([
+  "dark_conflict",
+  "gold_glory",
+  "cold_mystery",
+  "warm_dawn",
+  "urban_neutral",
+]);
+export type StickmanPaletteMood = z.infer<typeof StickmanPaletteMoodSchema>;
+
+export const StickmanPoseSchema = z.enum([
+  "digging",
+  "typing",
+  "lifting",
+  "climbing",
+  "sprinting",
+  "sitting_anxious",
+  "standing_focus",
+  "crowned_standing",
+  "watching",
+  "lying_bed",
+  "reaching_alarm",
+  "drinking_water",
+  "thinking",
+  "celebrating",
+  "exhausted",
+  "walking",
+  "pushing_domino",
+  "balancing",
+  "enthroned",
+  "kneeling",
+  "reaching_up",
+  "pointing",
+  "chained_hunched",
+  "shielding",
+  "conversing",
+  "falling",
+]);
+export type StickmanPose = z.infer<typeof StickmanPoseSchema>;
+
+export const StickmanMoodSchema = z.enum([
+  "neutral",
+  "anxious",
+  "focused",
+  "strain",
+  "triumph",
+  "sleepy",
+  "sorrow",
+  "awe",
+  "angry",
+  "determined",
+]);
+export type StickmanMood = z.infer<typeof StickmanMoodSchema>;
+
+export const StickmanCastMemberSchema = z.object({
+  castId: z.string().min(1).max(32),
+  name: z.string().min(1).max(48),
+  bodyColor: z.string().default("#f8fafc"),
+  accentColor: z.string().default("#facc15"),
+  accessories: z.array(StickmanOutfitAccessorySchema).max(3).default([]),
+  scale: z.number().min(0.5).max(1.5).default(1),
+  defaultMood: StickmanMoodSchema.default("neutral"),
+});
+export type StickmanCastMember = z.infer<typeof StickmanCastMemberSchema>;
+
+export const AdaptiveStickmanActorPlacementSchema = z.object({
+  castId: z.string().min(1).max(32).optional(),
+  x: z.number().min(-100).max(1750),
+  y: z.number().min(80).max(1150),
+  scale: z.number().min(0.45).max(1.75).optional(),
+  flipX: z.boolean().optional(),
+  startPose: StickmanPoseSchema.default("standing_focus"),
+  endPose: StickmanPoseSchema.optional(),
+  pivotPhrase: z.string().max(48).optional(),
+  startMood: StickmanMoodSchema.optional(),
+  endMood: StickmanMoodSchema.optional(),
+  propOverride: z.string().max(32).optional(),
+  lookDir: z.union([z.literal(-1), z.literal(0), z.literal(1)]).optional(),
+  actionIntensity: z.number().min(0.3).max(2.0).optional(),
+});
+export type AdaptiveStickmanActorPlacement = z.infer<typeof AdaptiveStickmanActorPlacementSchema>;
+
 export const VisualBibleSchema = z.object({
   artStyle: z.string(),
   palette: z.array(z.string()).max(6).default([]),
   characters: z.array(VisualBibleCharacterSchema).max(8).default([]),
   settings: z.array(VisualBibleSettingSchema).max(6).default([]),
+  cast: z.array(StickmanCastMemberSchema).max(6).optional(),
 });
 export type VisualBible = z.infer<typeof VisualBibleSchema>;
 
@@ -539,7 +659,7 @@ export const SubtitleStyleSchema = z.object({
   textColor: z.string().default("#FFFFFF"),
   strokeColor: z.string().default("#000000"),
   backgroundColor: z.string().default("rgba(0,0,0,0.45)"),
-  position: z.enum(["top", "center", "bottom"]).default("center"),
+  position: z.enum(["top", "center", "bottom"]).default("bottom"),
   wordsPerLine: z.number().int().min(1).max(6).default(3),
   uppercase: z.boolean().default(true),
 });
@@ -766,7 +886,7 @@ export const RemotionScenePropSchema = z.object({
 });
 export type RemotionSceneProp = z.infer<typeof RemotionScenePropSchema>;
 
-export const HyperframesThemeIdSchema = z.enum([
+const LEGACY_HYPERFRAMES_THEMES = new Set([
   "editorial_glass",
   "paper_halftone",
   "blueprint_tech",
@@ -774,38 +894,22 @@ export const HyperframesThemeIdSchema = z.enum([
   "cosmos_vector",
   "stickman_mentality",
 ]);
+
+export function normalizeHyperframesTheme(raw: unknown): "stickman_mentality" | unknown {
+  if (typeof raw === "string") {
+    const clean = raw.trim().toLowerCase();
+    if (LEGACY_HYPERFRAMES_THEMES.has(clean)) {
+      return "stickman_mentality";
+    }
+  }
+  return raw;
+}
+
+export const HyperframesThemeIdSchema = z.preprocess(
+  normalizeHyperframesTheme,
+  z.enum(["stickman_mentality"]),
+);
 export type HyperframesThemeId = z.infer<typeof HyperframesThemeIdSchema>;
-
-export const StickmanPoseSchema = z.enum([
-  "digging",
-  "typing",
-  "lifting",
-  "climbing",
-  "sprinting",
-  "sitting_anxious",
-  "standing_focus",
-  "watching",
-  "lying_bed",
-  "reaching_alarm",
-  "drinking_water",
-  "thinking",
-  "celebrating",
-  "exhausted",
-  "walking",
-  "pushing_domino",
-  "balancing",
-]);
-export type StickmanPose = z.infer<typeof StickmanPoseSchema>;
-
-export const StickmanMoodSchema = z.enum([
-  "neutral",
-  "anxious",
-  "focused",
-  "strain",
-  "triumph",
-  "sleepy",
-]);
-export type StickmanMood = z.infer<typeof StickmanMoodSchema>;
 
 export const StickmanCameraFramingSchema = z.enum([
   "wide",
@@ -884,11 +988,19 @@ export const HyperframesSceneSpecSchema = z.object({
   bottomBubble: z.string().max(48).optional(),
   environment: StickmanEnvironmentSchema.optional(),
   counterSteps: z.array(z.string().max(12)).max(6).optional(),
+  paletteMood: StickmanPaletteMoodSchema.optional(),
+  stageBgSvg: z.string().optional(),
+  stagePropSvg: z.string().optional(),
+  actors: z.array(AdaptiveStickmanActorPlacementSchema).max(6).optional(),
+  crowdCount: z.number().int().min(0).max(20).optional(),
+  crowdTint: z.string().optional(),
+  conceptTag: z.string().max(48).optional(),
+  omitLabels: z.boolean().optional(),
 });
 export type HyperframesSceneSpec = z.infer<typeof HyperframesSceneSpecSchema>;
 
 export const RemotionVideoPropsSchema = z.object({
-  templateId: TemplateIdSchema,
+  templateId: TemplateIdSchema.default("hyperframes_motion"),
   animationLevel: AnimationLevelSchema.optional(),
   title: z.string(),
   width: z.number().int().default(1080),
@@ -908,6 +1020,7 @@ export const RemotionVideoPropsSchema = z.object({
   words: z.array(WordTimingSchema).default([]),
   scenes: z.array(RemotionScenePropSchema).default([]),
   hyperframesTheme: HyperframesThemeIdSchema.optional(),
+  stickmanCast: z.array(StickmanCastMemberSchema).max(6).optional(),
   hyperframesPlan: z.array(HyperframesSceneSpecSchema).optional(),
 });
 export type RemotionVideoProps = z.infer<typeof RemotionVideoPropsSchema>;
@@ -919,7 +1032,7 @@ export const ProjectConfigSchema = z.object({
   silenceTrimMode: SilenceTrimModeSchema.default("off"),
   denoiseAudio: z.boolean().default(false),
   optimizeHeavyClips: z.boolean().default(true),
-  hyperframesTheme: HyperframesThemeIdSchema.default("editorial_glass"),
+  hyperframesTheme: HyperframesThemeIdSchema.default("stickman_mentality"),
   voicePolish: z.boolean().default(true),
   cinemaFinish: z.boolean().default(false),
   burnSubtitles: z.boolean().default(false),
@@ -960,7 +1073,7 @@ export type ProjectConfig = z.infer<typeof ProjectConfigSchema>;
 
 export const StudioPreferencesSchema = z.object({
   preferenceMode: PreferenceModeSchema.default("smart"),
-  visualPreset: VisualPresetIdSchema.default("2d_flat"),
+  visualPreset: VisualPresetIdSchema.default("hyperframes_editorial"),
   customVisualStyle: z.string().max(400).default(""),
   primaryTone: PrimaryToneIdSchema.default("cinematografico"),
   secondaryTones: z.array(SecondaryToneTraitSchema).max(3).default(["directo"]),
@@ -977,9 +1090,21 @@ export const StudioPreferencesSchema = z.object({
   musicDb: z.number().min(-36).max(-4).default(-16),
   sfxVolume: z.number().min(0).max(1).default(0.28),
   crtEffect: z.boolean().default(false),
-  hyperframesTheme: HyperframesThemeIdSchema.default("editorial_glass"),
+  hyperframesTheme: HyperframesThemeIdSchema.default("stickman_mentality"),
 });
 export type StudioPreferences = z.infer<typeof StudioPreferencesSchema>;
+
+export function resolveStickmanStageDimensions(
+  aspectRatio: VideoAspectRatio = "9:16",
+): { width: number; height: number; viewBox: string; groundY: number } {
+  if (aspectRatio === "16:9") {
+    return { width: 1600, height: 900, viewBox: "0 0 1600 900", groundY: 710 };
+  }
+  if (aspectRatio === "1:1") {
+    return { width: 1000, height: 1000, viewBox: "0 0 1000 1000", groundY: 770 };
+  }
+  return { width: 900, height: 1100, viewBox: "0 0 900 1100", groundY: 840 };
+}
 
 export function resolveDimensionsFromFormat(
   aspectRatio: VideoAspectRatio = "9:16",
@@ -995,33 +1120,12 @@ export function resolveDimensionsFromFormat(
   return is720 ? { width: 720, height: 1280 } : { width: 1080, height: 1920 };
 }
 
-export function resolveVisualPresetMapping(preset: VisualPresetId): {
+export function resolveVisualPresetMapping(_preset: VisualPresetId): {
   templateId: TemplateId;
   dominantStyle: MotionVisualStyle;
   pixelIntensity: number;
 } {
-  switch (preset) {
-    case "2d_characters":
-      return { templateId: "animated_story", dominantStyle: "vector_characters", pixelIntensity: 0 };
-    case "isometric_3d":
-      return { templateId: "animated_story", dominantStyle: "isometric", pixelIntensity: 0 };
-    case "whiteboard":
-      return { templateId: "animated_story", dominantStyle: "whiteboard", pixelIntensity: 0 };
-    case "infographics":
-      return { templateId: "animated_story", dominantStyle: "infographics", pixelIntensity: 0 };
-    case "line_art":
-      return { templateId: "animated_story", dominantStyle: "line_art", pixelIntensity: 0 };
-    case "documentary_realistic":
-      return { templateId: "narrative_scenes", dominantStyle: "flat_vector", pixelIntensity: 0 };
-    case "pixel_gameplay":
-      return { templateId: "gameplay_pixelated", dominantStyle: "flat_vector", pixelIntensity: 6 };
-    case "hyperframes_editorial":
-      return { templateId: "hyperframes_motion", dominantStyle: "motion_graphics", pixelIntensity: 0 };
-    case "custom":
-    case "2d_flat":
-    default:
-      return { templateId: "animated_story", dominantStyle: "flat_vector", pixelIntensity: 0 };
-  }
+  return { templateId: "hyperframes_motion", dominantStyle: "motion_graphics", pixelIntensity: 0 };
 }
 
 export function composeToneDescription(
@@ -1109,7 +1213,7 @@ export type EnhancePromptOutput = z.infer<typeof EnhancePromptOutputSchema>;
 export const CreateProjectInputSchema = z.object({
   topic: z.string().min(3).max(240),
   userInstruction: z.string().min(3).max(4000),
-  templateId: TemplateIdSchema.default("animated_story"),
+  templateId: TemplateIdSchema.default("hyperframes_motion"),
   publishMode: PublishModeSchema.default("review_first"),
   scheduledFor: z.string().datetime().nullable().optional(),
   targetPlatforms: z.array(PlatformSchema).min(1).default(["youtube"]),
@@ -1121,7 +1225,7 @@ export const CreateBatchInputSchema = z.object({
   prompt: z.string().min(5).max(2000),
   count: z.number().int().min(2).max(5).default(3),
   enableResearch: z.boolean().default(true),
-  templateId: TemplateIdSchema.default("animated_story"),
+  templateId: TemplateIdSchema.default("hyperframes_motion"),
   publishMode: PublishModeSchema.default("review_first"),
   targetPlatforms: z.array(PlatformSchema).min(1).default(["youtube"]),
   config: ProjectConfigSchema.partial().optional(),

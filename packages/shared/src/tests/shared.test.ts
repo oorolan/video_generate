@@ -6,12 +6,16 @@ import {
   CreateBatchInputSchema,
   CreateFromPromptInputSchema,
   EnhancePromptOutputSchema,
+  HyperframesSceneSpecSchema,
+  HyperframesThemeIdSchema,
   ProjectConfigSchema,
   RemotionVideoPropsSchema,
   ResearchStageOutputSchema,
   STAGE_ORDER,
   ScenesStageOutputSchema,
   StudioPreferencesSchema,
+  TemplateIdSchema,
+  VisualBibleSchema,
   analyzeTextLength,
   buildLocalAssetUri,
   buildSpokenSentenceWindows,
@@ -28,6 +32,7 @@ import {
   parseYoutubeVideoId,
   regionToXPercent,
   resolvePhraseTriggerFrame,
+  resolveStickmanStageDimensions,
   sanitizeSourceTextForPrompt,
   sanitizeVectorSvg,
   splitScriptIntoContinuousParts,
@@ -1163,7 +1168,7 @@ test("renderHyperframesHtmlDocument compiles 100 Stickman Mentality scenes and 6
   const cosmosDoc = renderHyperframesHtmlDocument({
     props: {
       templateId: "hyperframes_motion",
-      hyperframesTheme: "cosmos_vector",
+      hyperframesTheme: HyperframesThemeIdSchema.parse("cosmos_vector"),
       title: "60 Escenas Cosmos",
       width: 1080,
       height: 1920,
@@ -1267,4 +1272,79 @@ test("Stickman narrative rendering avoids Mentality watermark, stray watering_ca
     stripLayerBackdrop: true,
   });
   assert.ok(stripped && !stripped.includes('width="1080"') && stripped.includes("circle"));
+});
+
+test("legacy templateId, hyperframesTheme and visualPreset normalize to unified Stickman Studio", () => {
+  assert.equal(TemplateIdSchema.parse("animated_story"), "hyperframes_motion");
+  assert.equal(TemplateIdSchema.parse("gameplay_pixelated"), "hyperframes_motion");
+  assert.equal(HyperframesThemeIdSchema.parse("editorial_glass"), "stickman_mentality");
+  const cfg = ProjectConfigSchema.parse({ hyperframesTheme: "paper_halftone" });
+  assert.equal(cfg.hyperframesTheme, "stickman_mentality");
+  assert.equal(cfg.subtitleStyle.position, "bottom");
+  const studio = StudioPreferencesSchema.parse({
+    visualPreset: "2d_flat",
+    hyperframesTheme: "blueprint_tech",
+  });
+  assert.equal(studio.hyperframesTheme, "stickman_mentality");
+});
+
+test("resolveStickmanStageDimensions adapts viewBox and groundY per aspect ratio", () => {
+  assert.deepEqual(resolveStickmanStageDimensions("9:16"), {
+    width: 900,
+    height: 1100,
+    viewBox: "0 0 900 1100",
+    groundY: 840,
+  });
+  assert.deepEqual(resolveStickmanStageDimensions("1:1"), {
+    width: 1000,
+    height: 1000,
+    viewBox: "0 0 1000 1000",
+    groundY: 770,
+  });
+  assert.deepEqual(resolveStickmanStageDimensions("16:9"), {
+    width: 1600,
+    height: 900,
+    viewBox: "0 0 1600 900",
+    groundY: 710,
+  });
+});
+
+test("Stickman v2 cast bible, outfits, poses and actor placements validate cleanly", () => {
+  const bible = VisualBibleSchema.parse({
+    artStyle: "Stickman Studio",
+    palette: ["#07080d", "#facc15", "#f8fafc"],
+    cast: [
+      {
+        castId: "adam",
+        name: "Adán",
+        bodyColor: "#f8fafc",
+        accentColor: "#facc15",
+        accessories: ["crown", "royal_robe"],
+        scale: 1.05,
+        defaultMood: "awe",
+      },
+    ],
+  });
+  assert.equal(bible.cast?.length, 1);
+
+  const spec = HyperframesSceneSpecSchema.parse({
+    sceneId: "scene_1",
+    blockType: "svg_stage_beat",
+    headline: "El trono vacío",
+    paletteMood: "gold_glory",
+    omitLabels: true,
+    actors: [
+      {
+        castId: "adam",
+        x: 450,
+        y: 840,
+        startPose: "enthroned",
+        endPose: "kneeling",
+        pivotPhrase: "al caer",
+        startMood: "awe",
+        endMood: "sorrow",
+      },
+    ],
+  });
+  assert.equal(spec.actors?.[0]?.startPose, "enthroned");
 });

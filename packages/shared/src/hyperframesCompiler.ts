@@ -517,7 +517,7 @@ export function renderHyperframesHtmlDocument(
     planById.set(item.sceneId, item);
   }
 
-  const theme: HyperframesThemeId = props.hyperframesTheme ?? "editorial_glass";
+  const theme: HyperframesThemeId = props.hyperframesTheme ?? "stickman_mentality";
   const timelineSpecs = scenes.map((sc, idx) => {
     const startSec = Number((sc.startFrame / fps).toFixed(3));
     const endSec = Math.max(startSec + 0.3, Number((sc.endFrame / fps).toFixed(3)));
